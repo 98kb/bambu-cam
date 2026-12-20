@@ -19,6 +19,7 @@ On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 
 import concurrent.futures
 import json
+import math
 import os
 import socket
 import ssl
@@ -33,7 +34,8 @@ from PySide6.QtCore import (QEasingCurve, QPointF, QRectF, QSettings, QSize, Qt,
                             QTimer, QVariantAnimation, Signal)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QFont, QFontMetricsF, QIcon, QImage,
-                           QLinearGradient, QPainter, QPainterPath, QPen, QPixmap)
+                           QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+                           QRadialGradient)
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QLabel,
                                QLineEdit, QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout,
                                QWidget)
@@ -41,6 +43,10 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QL
 CONFIG = Path.home() / ".config/bambu-cam/config.toml"
 AUTOSTART = Path.home() / ".config/autostart/bambu-cam.desktop"
 SIZES = (("Small", 320), ("Medium", 480), ("Large", 960))
+LEVELS = ("Off", "Subtle", "Medium", "Strong")
+# per level: radial falloff start, corner alpha, band alpha, band height
+SHADOWS = (None, (0.50, 70, 34, 0.14), (0.42, 110, 55, 0.18), (0.35, 150, 80, 0.22))
+GRAIN = (0.0, 0.04, 0.07, 0.10)  # overlay opacity per level
 ASPECT = 16 / 9
 MIN_W, MAX_W = 240, 1920
 
@@ -201,6 +207,8 @@ class CamWidget(QWidget):
         self.fade.valueChanged.connect(self._set_ui)
 
         self.settings = QSettings("bambu-cam", "widget")
+        self.shadows = self.settings.value("shadows", 1, type=int)
+        self.grain = self.settings.value("grain", 1, type=int)
         if not self.restoreGeometry(self.settings.value("geometry", b"")):
             self.resize(480, 338)
             scr = QApplication.primaryScreen().availableGeometry()
@@ -356,6 +364,51 @@ class CamWidget(QWidget):
                             QPointF(c.x() + 3.2, c.y() + 1.6)])
         p.restore()
 
+    @staticmethod
+    def _eased(gradient, start, peak, steps=16):
+        """Fill gradient stops with a smoothstep ramp from 0 (at `start`) to `peak` alpha."""
+        gradient.setColorAt(0.0, QColor(0, 0, 0, 0))
+        for i in range(steps + 1):
+            t = i / steps
+            f = t * t * (3 - 2 * t)
+            gradient.setColorAt(start + (1 - start) * t, QColor(0, 0, 0, round(peak * f)))
+
+    def _grain_tile(self):
+        """128 px tile of random grey, one texel per device pixel."""
+        if getattr(self, "_grain", None) is None:
+            n = 128
+            img = QImage(os.urandom(n * n), n, n, n, QImage.Format_Grayscale8).copy()
+            self._grain = QPixmap.fromImage(img)
+        self._grain.setDevicePixelRatio(self.devicePixelRatioF())
+        return self._grain
+
+    def _paint_look(self, p):
+        """Cinema look: smooth edge shadows and pixel grain, each at its own level."""
+        w, h = self.width(), self.height()
+        shadow = SHADOWS[self.shadows]
+        if shadow:
+            start, corner, edge, height = shadow
+            radial = QRadialGradient(QPointF(w / 2, h / 2), math.hypot(w, h) / 2)
+            self._eased(radial, start, corner)
+            p.fillRect(self.rect(), radial)
+            band = h * height
+            for y0, y1 in ((0, band), (h, h - band)):
+                g = QLinearGradient(0, y1, 0, y0)  # clear at the inner edge, dark at the rim
+                self._eased(g, 0.0, edge)
+                p.fillRect(QRectF(0, min(y0, y1), w, band), g)
+        if GRAIN[self.grain]:  # also breaks gradient banding
+            p.save()
+            p.setRenderHint(QPainter.SmoothPixmapTransform, False)
+            p.setCompositionMode(QPainter.CompositionMode_Overlay)
+            p.setOpacity(GRAIN[self.grain])
+            p.drawTiledPixmap(self.rect(), self._grain_tile())
+            p.restore()
+
+    def set_look(self, key, level):
+        setattr(self, key, level)
+        self.settings.setValue(key, level)
+        self.update()
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
@@ -364,6 +417,7 @@ class CamWidget(QWidget):
         p.setClipPath(frame)
         if self.cover is not None:
             p.drawImage(QPointF(0, 0), self.cover)
+            self._paint_look(p)
         else:
             g = QLinearGradient(0, 0, 0, self.height())
             g.setColorAt(0, QColor(38, 40, 46))
@@ -611,6 +665,15 @@ class App:
         top.setCheckable(True)
         top.setChecked(w._on_top())
         top.toggled.connect(lambda on: (w.set_on_top(on), self.refresh_menu()))
+        for title, key in (("Shadows", "shadows"), ("Texture", "grain")):
+            sub = m.addMenu(title)
+            group = QActionGroup(sub)
+            for level, label in enumerate(LEVELS):
+                a = sub.addAction(label)
+                a.setCheckable(True)
+                a.setChecked(getattr(w, key) == level)
+                group.addAction(a)
+                a.triggered.connect(lambda _=False, k=key, lv=level: w.set_look(k, lv))
         size = m.addMenu("Size")
         group = QActionGroup(size)
         for label, px in SIZES:
