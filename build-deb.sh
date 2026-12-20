@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Build dist/bambu-cam_<version>_amd64.deb with a bundled Python + PySide6 in /opt/bambu-cam.
 set -euo pipefail
+umask 022  # package files must not be group- or world-writable
 cd "$(dirname "$0")"
 VERSION="${VERSION:-1.0.0}"
 PY="3.12"
+# Exact interpreter build (python-build-standalone via uv, which checks its SHA-256).
+# Bump deliberately; the build stops if the bundled versions differ.
+PY_VERSION="3.12.11"
+OPENSSL_VERSION="OpenSSL 3.0.16 11 Feb 2025"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 PKG="$STAGE/pkg"
@@ -12,12 +17,14 @@ mkdir -p "$OPT" "$PKG/usr/bin" "$PKG/usr/share/applications" \
          "$PKG/usr/share/icons/hicolor/scalable/apps" "$PKG/DEBIAN"
 
 # Relocatable standalone Python (python-build-standalone) via uv
-UV_PYTHON_INSTALL_DIR="$STAGE/py" uv python install "$PY" --quiet
-PYDIR="$(find "$STAGE/py" -maxdepth 1 -type d -name "cpython-$PY*" | head -1)"
+UV_PYTHON_INSTALL_DIR="$STAGE/py" uv python install "cpython-$PY_VERSION-linux-x86_64-gnu" --quiet
+PYDIR="$(find "$STAGE/py" -maxdepth 1 -type d -name "cpython-$PY_VERSION-*" | head -1)"
 cp -a "$PYDIR" "$OPT/python"
 rm -f "$OPT/python/lib/python$PY/EXTERNALLY-MANAGED"
+got="$("$OPT/python/bin/python3" -I -c 'import platform, ssl; print(platform.python_version()); print(ssl.OPENSSL_VERSION)')"
+[ "$got" = "$PY_VERSION"$'\n'"$OPENSSL_VERSION" ] || { echo "unexpected bundled Python: $got" >&2; exit 1; }
 uv pip install --quiet --python "$OPT/python/bin/python3" --break-system-packages \
-    "PySide6-Essentials>=6.7"
+    --require-hashes --no-deps -r packaging/requirements.txt
 find "$OPT/python" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # Prune Qt parts the widget never loads (QML/Quick, Designer, tools, dev files)
@@ -53,6 +60,8 @@ rm -rf "$PYLIB"/test "$PYLIB"/idlelib "$PYLIB"/tkinter "$PYLIB"/turtledemo "$PYL
        "$PYLIB"/lib2to3 "$PYLIB"/pydoc_data "$PYLIB"/lib-dynload/_tkinter* "$PYLIB"/lib-dynload/_ctypes_test* \
        "$PYLIB"/lib-dynload/_test*
 find "$OPT/python/lib" -maxdepth 1 \( -name 'libtcl*' -o -name 'libtk*' -o -name 'tcl*' -o -name 'tk*' -o -name '*.a' \) -exec rm -rf {} +
+# Console scripts and pip launchers keep the build path in their shebang; the widget needs none.
+find "$OPT/python/bin" -mindepth 1 ! -name 'python3' ! -name "python$PY" -delete
 # The python binary has the interpreter built in; nothing links the shared libpython.
 rm -f "$OPT"/python/lib/libpython3*.so*
 find "$OPT/python" -type f \( -name '*.so' -o -name '*.so.*' \) -exec strip --strip-unneeded {} + 2>/dev/null
