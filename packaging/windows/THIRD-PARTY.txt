@@ -1,0 +1,17 @@
+Bambu Cam for Windows bundles these programs. Each keeps its own license.
+
+Python 3.12 (python-build-standalone)
+  License: Python Software Foundation License
+  Source: https://www.python.org/downloads/source/
+
+Qt 6 and PySide6 (Qt for Python), version in packaging/requirements.txt
+  License: GNU LGPL 3.0, text in LGPL-3.0.txt
+  Source: https://download.qt.io/official_releases/QtForPython/
+
+FFmpeg 8.1 (ffmpeg.exe, *.dll), LGPL build from https://github.com/BtbN/FFmpeg-Builds
+  License: GNU LGPL 3.0, text in LGPL-3.0.txt
+  Source: https://git.ffmpeg.org/ffmpeg.git (the commit is in the version
+  string: ffmpeg -version), build scripts in the BtbN/FFmpeg-Builds repository
+
+You can replace the Qt and FFmpeg DLLs in the installation folder with your
+own builds of the same version.

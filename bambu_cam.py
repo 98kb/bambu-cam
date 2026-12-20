@@ -1380,7 +1380,9 @@ def local_prefix():
         return s.getsockname()[0].rsplit(".", 1)[0]
 
 
-BAMBU_CA = Path(__file__).with_name("bambu_ca.pem")
+# Data files: next to this script, or in the PyInstaller bundle
+APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+BAMBU_CA = APP_DIR / "bambu_ca.pem"
 
 
 def subject_cn(der):
@@ -1758,7 +1760,7 @@ def main():
     qapp.setApplicationName("bambu-cam")
     qapp.setApplicationDisplayName("Bambu Cam")
     qapp.setDesktopFileName("bambu-cam")
-    qapp.setWindowIcon(QIcon.fromTheme("bambu-cam"))
+    qapp.setWindowIcon(QIcon.fromTheme("bambu-cam", QIcon(str(APP_DIR / "bambu-cam.svg"))))
     qapp.setQuitOnLastWindowClosed(False)
 
     # single instance: a second launch asks the first to show itself
