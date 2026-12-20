@@ -41,15 +41,27 @@ rm -f "$QT"/libpyside6qml* "$QT"/Qt/plugins/imageformats/libqpdf.so
 rm -rf "$QT"/Qt/plugins/wayland-graphics-integration-server "$QT"/Qt/plugins/wayland-hardware-layer-integration
 find "$QT/Qt/plugins" \( -name '*compositor*' -o -name '*virtualkeyboard*' \) -delete
 rm -f "$QT"/QtLabsStyleKit*
+# Keep only the xcb and wayland platforms. Drop the GTK3 theme: it loads all of GTK into memory.
+find "$QT/Qt/plugins/platforms" -name '*.so' ! -name 'libqxcb.so' ! -name 'libqwayland.so' -delete
+rm -rf "$QT"/Qt/plugins/egldeviceintegrations "$QT"/Qt/plugins/generic \
+       "$QT"/Qt/plugins/platformthemes/libqgtk3.so
+rm -f "$QT"/Qt/lib/libQt6EglFs* "$QT"/Qt/lib/libQt6EglFSDeviceIntegration*
 # Prune the bundled Python: tests, static lib, Tk, pip
 PYLIB="$OPT/python/lib/python$PY"
 rm -rf "$PYLIB"/test "$PYLIB"/idlelib "$PYLIB"/tkinter "$PYLIB"/turtledemo "$PYLIB"/ensurepip \
-       "$PYLIB"/site-packages/pip* "$PYLIB"/config-* "$OPT/python/include" "$OPT/python/share"
+       "$PYLIB"/site-packages/pip* "$PYLIB"/config-* "$OPT/python/include" "$OPT/python/share" \
+       "$PYLIB"/lib2to3 "$PYLIB"/pydoc_data "$PYLIB"/lib-dynload/_tkinter* "$PYLIB"/lib-dynload/_ctypes_test* \
+       "$PYLIB"/lib-dynload/_test*
 find "$OPT/python/lib" -maxdepth 1 \( -name 'libtcl*' -o -name 'libtk*' -o -name 'tcl*' -o -name 'tk*' -o -name '*.a' \) -exec rm -rf {} +
+# The python binary has the interpreter built in; nothing links the shared libpython.
+rm -f "$OPT"/python/lib/libpython3*.so*
+find "$OPT/python" -type f \( -name '*.so' -o -name '*.so.*' \) -exec strip --strip-unneeded {} + 2>/dev/null
 
 install -m 0644 bambu_cam.py "$OPT/bambu_cam.py"
 cat > "$PKG/usr/bin/bambu-cam" <<'SH'
 #!/bin/sh
+# Fewer malloc arenas: the app has 5 threads, each would get its own.
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 exec /opt/bambu-cam/python/bin/python3 -I /opt/bambu-cam/bambu_cam.py "$@"
 SH
 chmod 0755 "$PKG/usr/bin/bambu-cam"
