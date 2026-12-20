@@ -33,14 +33,12 @@
 
 <table>
   <tr>
-    <td width="33%" valign="top"><b>📷 Live camera</b><br>Straight from the printer on your local network. No cloud account.</td>
-    <td width="33%" valign="top"><b>📊 Print status</b><br>Hover to see the state, job, progress, time left, and nozzle and bed temperature.</td>
-    <td width="33%" valign="top"><b>💡 Chamber light</b><br>Switch the light on and off from the toolbar.</td>
+    <td width="50%" valign="top"><b>📷 Live camera</b><br>Straight from the printer on your local network. No cloud account.</td>
+    <td width="50%" valign="top"><b>📊 Print status</b><br>Hover to see the state, job, progress, time left, and nozzle and bed temperature.</td>
   </tr>
   <tr>
-    <td valign="top"><b>📌 Stays out of the way</b><br>Keep on top, three sizes, resize with the wheel. Clicks on the shadow pass through.</td>
-    <td valign="top"><b>🫧 Liquid glass</b><br>Controls appear only on hover, in glass that bends the image behind it.</td>
-    <td valign="top"><b>🔍 Quick setup</b><br>Finds printers on your network and reads the access code from Bambu Studio or OrcaSlicer.</td>
+    <td valign="top"><b>💡 Chamber light</b><br>Switch the light on and off from the toolbar.</td>
+    <td valign="top"><b>📌 Stays out of the way</b><br>Keep on top, in one of three sizes.</td>
   </tr>
 </table>
 
