@@ -1,20 +1,48 @@
-# Bambu Cam
+<p align="center">
+  <img src="packaging/bambu-cam.svg" width="112" alt="Bambu Cam icon">
+</p>
 
-A floating, always-on-top camera widget for Bambu Lab printers on Linux.
+<h1 align="center">Bambu Cam</h1>
 
-It shows the printer camera in a small rounded window that you can drag
-anywhere. Move the pointer over it to see the print status and the controls.
+<p align="center">
+  <b>Your Bambu Lab printer, always in view.</b><br>
+  A floating, always-on-top camera widget for Linux.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/printers-X1%20%C2%B7%20P1%20%C2%B7%20A1-00AE42?style=flat-square&labelColor=24292f" alt="Printers: X1, P1, A1">
+  <img src="https://img.shields.io/badge/platform-Linux-3b434b?style=flat-square&labelColor=24292f" alt="Platform: Linux">
+  <img src="https://img.shields.io/badge/python-3.11%2B-3b434b?style=flat-square&labelColor=24292f" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/Qt-PySide6-3b434b?style=flat-square&labelColor=24292f" alt="Qt: PySide6">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3b434b?style=flat-square&labelColor=24292f" alt="License: MIT"></a>
+</p>
+
+<p align="center">
+  <img src="docs/preview.svg" width="680" alt="Bambu Cam on hover: printer state, temperatures, toolbar and print progress">
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#use">Use</a> ·
+  <a href="#configuration">Configuration</a>
+</p>
+
+---
 
 ## Features
 
-- Live camera from the printer on your local network. No cloud account is necessary.
-- Printer status on hover: model, state, nozzle and bed temperature, job name,
-  progress and time left.
-- Chamber light on/off from the toolbar.
-- Keep on top, three sizes, and resize with the mouse wheel.
-- Tray icon with the full menu. Hide to tray, start at login.
-- Setup window that finds printers on your network and reads the access code
-  from Bambu Studio or OrcaSlicer if they have it.
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>📷 Live camera</b><br>Straight from the printer on your local network. No cloud account.</td>
+    <td width="33%" valign="top"><b>📊 Print status</b><br>Hover to see the state, job, progress, time left, and nozzle and bed temperature.</td>
+    <td width="33%" valign="top"><b>💡 Chamber light</b><br>Switch the light on and off from the toolbar.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>📌 Stays out of the way</b><br>Keep on top, three sizes, resize with the wheel. Clicks on the shadow pass through.</td>
+    <td valign="top"><b>🫧 Liquid glass</b><br>Controls appear only on hover, in glass that bends the image behind it.</td>
+    <td valign="top"><b>🔍 Quick setup</b><br>Finds printers on your network and reads the access code from Bambu Studio or OrcaSlicer.</td>
+  </tr>
+</table>
 
 ## Supported printers
 
