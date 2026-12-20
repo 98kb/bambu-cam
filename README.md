@@ -59,15 +59,25 @@ settings.
 
 ### Debian / Ubuntu package
 
-The package bundles Python and Qt in `/opt/bambu-cam`, so it has no Python
-dependencies on the system.
+Download `bambu-cam_<version>_amd64.deb` from the
+[latest release](https://github.com/98kb/bambu-cam/releases/latest), then
+install it:
 
 ```sh
-VERSION=1.5.1 ./build-deb.sh          # needs uv and dpkg-deb
-sudo apt-get install ./dist/bambu-cam_1.5.1_amd64.deb
+sudo apt install ./bambu-cam_1.6.0_amd64.deb
 ```
 
 Then start **Bambu Cam** from the application menu.
+
+The package bundles Python and Qt in `/opt/bambu-cam`, so it has no Python
+dependencies on the system.
+
+### Build the package
+
+```sh
+VERSION=1.6.0 ./build-deb.sh          # needs uv and dpkg-deb
+sudo apt install ./dist/bambu-cam_1.6.0_amd64.deb
+```
 
 ### Run from source
 
