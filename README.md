@@ -64,7 +64,7 @@ Download `bambu-cam_<version>_amd64.deb` from the
 install it:
 
 ```sh
-sudo apt install ./bambu-cam_1.6.0_amd64.deb
+sudo apt install ./bambu-cam_1.8.0_amd64.deb
 ```
 
 Then start **Bambu Cam** from the application menu.
@@ -75,8 +75,8 @@ dependencies on the system.
 ### Build the package
 
 ```sh
-VERSION=1.6.0 ./build-deb.sh          # needs uv and dpkg-deb
-sudo apt install ./dist/bambu-cam_1.6.0_amd64.deb
+VERSION=1.8.0 ./build-deb.sh          # needs uv and dpkg-deb
+sudo apt install ./dist/bambu-cam_1.8.0_amd64.deb
 ```
 
 ### Run from source
