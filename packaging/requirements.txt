@@ -1,6 +1,6 @@
 # Bundled Qt bindings, pinned with hashes. Regenerate after a version bump:
-#   uv pip compile requirements.in --python-version 3.12 --python-platform x86_64-manylinux_2_34 \
-#     --generate-hashes --no-header --no-annotate
+#   printf 'PySide6-Essentials==X\nshiboken6==X\n' | uv pip compile - --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_34 --generate-hashes --no-header --no-annotate
 pyside6-essentials==6.12.1 \
     --hash=sha256:4974e608791e40f5280a5f6f001151705be0a3f5624c789b953a54ca56939b55 \
     --hash=sha256:57145211a3d42fef0e03053e2e95558e9f46e719a7144533b04d50820666c66c \
