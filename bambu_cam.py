@@ -14,6 +14,7 @@ Controls: drag = move, wheel = resize, double-click = toggle size,
 hover = glass toolbar (keep on top, size, close),
 right-click or tray icon = full menu, Esc = hide to tray.
 Only one instance runs; launching again shows the widget.
+On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 """
 
 import concurrent.futures
@@ -1017,7 +1018,15 @@ class SetupDialog(QDialog):
         super().done(r)
 
 
+def prefer_xwayland(env):
+    """On Wayland, run through XWayland: Wayland lets no app keep itself on top
+    or restore its position. A user-set QT_QPA_PLATFORM always wins."""
+    if env.get("WAYLAND_DISPLAY") and env.get("DISPLAY") and "QT_QPA_PLATFORM" not in env:
+        env["QT_QPA_PLATFORM"] = "xcb"
+
+
 def main():
+    prefer_xwayland(os.environ)
     qapp = QApplication(sys.argv)
     qapp.setApplicationName("bambu-cam")
     qapp.setApplicationDisplayName("Bambu Cam")
