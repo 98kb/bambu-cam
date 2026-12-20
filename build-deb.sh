@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Build dist/bambu-cam_<version>_amd64.deb with a bundled Python + PySide6 in /opt/bambu-cam.
+set -euo pipefail
+cd "$(dirname "$0")"
+VERSION="${VERSION:-1.0.0}"
+PY="3.12"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+PKG="$STAGE/pkg"
+OPT="$PKG/opt/bambu-cam"
+mkdir -p "$OPT" "$PKG/usr/bin" "$PKG/usr/share/applications" \
+         "$PKG/usr/share/icons/hicolor/scalable/apps" "$PKG/DEBIAN"
+
+# Relocatable standalone Python (python-build-standalone) via uv
+UV_PYTHON_INSTALL_DIR="$STAGE/py" uv python install "$PY" --quiet
+PYDIR="$(find "$STAGE/py" -maxdepth 1 -type d -name "cpython-$PY*" | head -1)"
+cp -a "$PYDIR" "$OPT/python"
+rm -f "$OPT/python/lib/python$PY/EXTERNALLY-MANAGED"
+uv pip install --quiet --python "$OPT/python/bin/python3" --break-system-packages \
+    "PySide6-Essentials>=6.7"
+find "$OPT/python" -name __pycache__ -type d -prune -exec rm -rf {} +
+
+# Prune Qt parts the widget never loads (QML/Quick, Designer, tools, dev files)
+QT="$OPT/python/lib/python$PY/site-packages/PySide6"
+rm -rf "$QT"/Qt/qml "$QT"/Qt/translations "$QT"/Qt/metatypes "$QT"/Qt/libexec \
+       "$QT"/include "$QT"/typesystems "$QT"/glue "$QT"/scripts \
+       "$QT"/assistant "$QT"/designer "$QT"/linguist "$QT"/lupdate "$QT"/lrelease \
+       "$QT"/qmlformat "$QT"/qmllint "$QT"/qmlls "$QT"/balsam* "$QT"/Qt/plugins/qmltooling \
+       "$QT"/Qt/plugins/designer "$QT"/Qt/plugins/qmllint
+find "$QT" -maxdepth 1 -name '*.pyi' -delete
+find "$QT" -maxdepth 1 \( -name 'QtQml*' -o -name 'QtQuick*' -o -name 'QtDesigner*' \
+     -o -name 'QtUiTools*' -o -name 'QtTest*' -o -name 'QtSql*' -o -name 'QtHelp*' \
+     -o -name 'QtConcurrent*' -o -name 'QtXml*' -o -name 'QtPrintSupport*' \) -delete
+find "$QT/Qt/lib" \( -name 'libQt6Qml*' -o -name 'libQt6Quick*' -o -name 'libQt6Labs*' \
+     -o -name 'libQt6Designer*' -o -name 'libQt6UiTools*' -o -name 'libQt6Test*' \
+     -o -name 'libQt6Sql*' -o -name 'libQt6Help*' -o -name 'libQt6ShaderTools*' \
+     -o -name 'libQt6Concurrent*' -o -name 'libQt6PrintSupport*' -o -name 'libQt6Xml*' -o -name 'libQt6Lottie*' -o -name 'libQt6Pdf*' -o -name 'libQt6WaylandCompositor*' -o -name 'libQt6WaylandEglCompositor*' \) -delete
+find "$QT/Qt/plugins" -name '*sqldriver*' -prune -exec rm -rf {} + 2>/dev/null || true
+rm -rf "$QT"/Qt/plugins/sqldrivers "$QT"/Qt/plugins/printsupport "$QT"/Qt/plugins/vectorimageformats
+rm -f "$QT"/libpyside6qml* "$QT"/Qt/plugins/imageformats/libqpdf.so
+rm -rf "$QT"/Qt/plugins/wayland-graphics-integration-server "$QT"/Qt/plugins/wayland-hardware-layer-integration
+find "$QT/Qt/plugins" \( -name '*compositor*' -o -name '*virtualkeyboard*' \) -delete
+rm -f "$QT"/QtLabsStyleKit*
+# Prune the bundled Python: tests, static lib, Tk, pip
+PYLIB="$OPT/python/lib/python$PY"
+rm -rf "$PYLIB"/test "$PYLIB"/idlelib "$PYLIB"/tkinter "$PYLIB"/turtledemo "$PYLIB"/ensurepip \
+       "$PYLIB"/site-packages/pip* "$PYLIB"/config-* "$OPT/python/include" "$OPT/python/share"
+find "$OPT/python/lib" -maxdepth 1 \( -name 'libtcl*' -o -name 'libtk*' -o -name 'tcl*' -o -name 'tk*' -o -name '*.a' \) -exec rm -rf {} +
+
+install -m 0644 bambu_cam.py "$OPT/bambu_cam.py"
+cat > "$PKG/usr/bin/bambu-cam" <<'SH'
+#!/bin/sh
+exec /opt/bambu-cam/python/bin/python3 -I /opt/bambu-cam/bambu_cam.py "$@"
+SH
+chmod 0755 "$PKG/usr/bin/bambu-cam"
+install -m 0644 packaging/bambu-cam.desktop "$PKG/usr/share/applications/"
+install -m 0644 packaging/bambu-cam.svg "$PKG/usr/share/icons/hicolor/scalable/apps/"
+
+SIZE_KB="$(du -sk "$PKG" | cut -f1)"
+cat > "$PKG/DEBIAN/control" <<CTL
+Package: bambu-cam
+Version: $VERSION
+Section: graphics
+Priority: optional
+Architecture: amd64
+Maintainer: bambu-cam <noreply@localhost>
+Installed-Size: $SIZE_KB
+Depends: libxcb-cursor0, libxkbcommon-x11-0, libegl1, libfontconfig1
+Recommends: ffmpeg
+Description: Floating camera widget for Bambu Lab printers
+ Always-on-top, draggable camera view with tray controls.
+ Supports X1 (RTSP) and P1/A1 (JPEG) camera streams.
+CTL
+cat > "$PKG/DEBIAN/postinst" <<'SH'
+#!/bin/sh
+set -e
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qtf /usr/share/icons/hicolor || true
+command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+SH
+cp "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
+chmod 0755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
+
+mkdir -p dist
+dpkg-deb --root-owner-group --build -Zxz "$PKG" "dist/bambu-cam_${VERSION}_amd64.deb" >/dev/null
+echo "dist/bambu-cam_${VERSION}_amd64.deb"
