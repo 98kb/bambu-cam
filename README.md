@@ -109,15 +109,22 @@ The setup window writes `~/.config/bambu-cam/config.toml`:
 ip = "192.168.1.50"
 access_code = "12345678"
 model = "auto"   # auto | x1 | p1  (p1 also covers the A1 series)
+cert_sha256 = "…"  # the printer's TLS certificate, pinned at the first connection
 ```
 
 To change it later, use *Printer settings…* in the menu.
+
+The app sends the access code only to the printer with the pinned certificate.
+If the printer gets a new certificate (for example, after a reset), the widget
+shows *printer certificate changed*. Then use *Printer settings…* to connect
+again.
 
 ## Notes
 
 - On Wayland the widget runs through XWayland, so it can stay on top and
   position itself. Set `QT_QPA_PLATFORM=wayland` to opt out.
-- The whole app is one file, `bambu_cam.py`.
+- The app is one file, `bambu_cam.py`, plus `bambu_ca.pem`: Bambu Lab's
+  printer CA certificates, which discovery uses to tell real printers from fakes.
 
 ## License
 

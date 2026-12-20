@@ -9,6 +9,7 @@ Config: ~/.config/bambu-cam/config.toml (written by the setup window)
     ip = "192.168.1.50"
     access_code = "12345678"
     model = "auto"   # auto | x1 (RTSP :322) | p1 (JPEG :6000, also A1)
+    cert_sha256 = "…" # printer TLS certificate, pinned at the first connection
 
 Controls: drag = move, wheel = resize, double-click = toggle size,
 hover = glass toolbar (lamp, keep on top, size, close) and printer status (MQTT :8883),
@@ -21,14 +22,18 @@ import collections
 import concurrent.futures
 import ctypes
 import ctypes.util
+import hashlib
 import json
 import math
 import os
+import select
 import socket
 import ssl
 import struct
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import tomllib
 from pathlib import Path
@@ -65,52 +70,132 @@ def port_open(ip, port, timeout=2.0):
         return False
 
 
-def p1_frames(ip, code, stop, on_close):
-    """P1/A1 proprietary stream: TLS on :6000, 80-byte auth, 16-byte header + JPEG."""
-    ctx = ssl.create_default_context()
+class CertificateChanged(ConnectionError):
+    pass
+
+
+PIN_LOCK = threading.Lock()
+
+
+def pin_trust(cfg, persist=True):
+    """Trust on first use: remember the printer's first certificate in `cfg`, then accept
+    only that one. The check runs before the access code is sent."""
+    def trust(der):
+        fp = hashlib.sha256(der).hexdigest()
+        with PIN_LOCK:
+            pinned = cfg.get("cert_sha256")
+            if not pinned:
+                cfg["cert_sha256"] = fp
+                if persist:
+                    save_config(cfg)
+            elif fp != pinned:
+                raise CertificateChanged("printer certificate changed, open Printer settings")
+    return trust
+
+
+def printer_tls(ip, port, trust, on_close, timeout=10):
+    """TLS socket to the printer whose certificate `trust` accepted."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+    ctx.verify_mode = ssl.CERT_NONE  # printers use their own CA; `trust` pins the certificate
+    raw = socket.create_connection((ip, port), timeout=timeout)
+    on_close(lambda: raw.shutdown(socket.SHUT_RDWR))
+    try:
+        s = ctx.wrap_socket(raw, server_hostname=ip)
+        trust(s.getpeercert(binary_form=True) or b"")
+        return s
+    except BaseException:
+        raw.close()
+        raise
+
+
+def p1_frames(connect, code, stop, on_close):
+    """P1/A1 proprietary stream: TLS on :6000, 80-byte auth, 16-byte header + JPEG."""
     auth = struct.pack("<IIII", 0x40, 0x3000, 0, 0)
     auth += b"bblp".ljust(32, b"\0") + code.encode().ljust(32, b"\0")
+    got_frame = False
 
-    with socket.create_connection((ip, 6000), timeout=10) as raw:
-        on_close(lambda: raw.shutdown(socket.SHUT_RDWR))
-        with ctx.wrap_socket(raw, server_hostname=ip) as s:
-            s.sendall(auth)
+    with connect(6000) as s:
+        def read(n):
+            buf = bytearray()
+            while len(buf) < n:
+                chunk = s.recv(n - len(buf))
+                if not chunk:
+                    if not got_frame:  # printer drops bad credentials at once
+                        raise PermissionError("access code rejected")
+                    raise ConnectionError("stream closed")
+                buf += chunk
+            return bytes(buf)
 
-            got_frame = False
-
-            def read(n):
-                buf = bytearray()
-                while len(buf) < n:
-                    chunk = s.recv(n - len(buf))
-                    if not chunk:
-                        if not got_frame:  # printer drops bad credentials at once
-                            raise PermissionError("access code rejected")
-                        raise ConnectionError("stream closed")
-                    buf += chunk
-                return bytes(buf)
-
-            while not stop():
-                size = struct.unpack_from("<I", read(16))[0]
-                if not 0 < size < 16_000_000:
-                    raise ConnectionError(f"bad frame size {size}")
-                jpg = read(size)
-                got_frame = True
-                if jpg[:2] == b"\xff\xd8":
-                    yield jpg
+        s.sendall(auth)
+        while not stop():
+            size = struct.unpack_from("<I", read(16))[0]
+            if not 0 < size < 16_000_000:
+                raise ConnectionError(f"bad frame size {size}")
+            jpg = read(size)
+            got_frame = True
+            if jpg[:2] == b"\xff\xd8":
+                yield jpg
 
 
-def x1_frames(ip, code, stop, on_close):
-    """X1 RTSPS on :322, transcoded to MJPEG by ffmpeg."""
-    url = f"rtsps://bblp:{code}@{ip}:322/streaming/live/1"
-    cmd = ["ffmpeg", "-loglevel", "error", "-rtsp_transport", "tcp",
-           "-fflags", "nobuffer", "-flags", "low_delay", "-i", url,
-           "-an", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe", "-"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    on_close(proc.kill)
-    buf = bytearray()
+def relay(a, b):
+    """Copy bytes both ways between two sockets until one side closes. One thread
+    owns both sockets, because a TLS socket must not be used from two threads."""
     try:
+        while True:
+            ready = [s for s in (a, b) if getattr(s, "pending", lambda: 0)()]
+            ready = ready or select.select([a, b], [], [])[0]
+            for src in ready:
+                chunk = src.recv(65536)
+                if not chunk:
+                    return
+                (b if src is a else a).sendall(chunk)
+    except OSError:
+        pass
+    finally:
+        for s in (a, b):
+            s.close()
+
+
+def x1_frames(connect, code, stop, on_close):
+    """X1 RTSPS on :322, transcoded to MJPEG by ffmpeg. The app owns the pinned TLS
+    connection and relays it on localhost. ffmpeg reads the URL with the access code
+    from a private file, so the code is not in its command line."""
+    printer = connect(322)
+    printer.settimeout(None)
+    server = socket.create_server(("127.0.0.1", 0))
+    server.settimeout(10)
+    proc = None
+
+    def close():
+        if proc:
+            proc.kill()
+        for s in (server, printer):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    on_close(close)
+    try:
+        url = f"rtsp://bblp:{code}@127.0.0.1:{server.getsockname()[1]}/streaming/live/1"
+        fd, playlist = tempfile.mkstemp(".ffconcat", dir=os.environ.get("XDG_RUNTIME_DIR"))
+        try:
+            with os.fdopen(fd, "w") as f:  # mode 0600
+                f.write("ffconcat version 1.0\nfile '%s'\noption rtsp_transport tcp\n"
+                        "option fflags nobuffer\n" % url.replace("'", "'\\''"))
+            proc = subprocess.Popen(
+                ["ffmpeg", "-loglevel", "error", "-flags", "low_delay", "-f", "concat",
+                 "-safe", "0", "-protocol_whitelist", "file,rtsp,tcp,udp", "-i", playlist,
+                 "-an", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe", "-"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            client, _ = server.accept()  # ffmpeg reads the whole playlist before it connects
+        finally:
+            server.close()
+            os.unlink(playlist)
+        client.settimeout(None)
+        threading.Thread(target=relay, args=(client, printer), daemon=True).start()
+        buf = bytearray()
         while not stop():
             chunk = proc.stdout.read1(65536)
             if not chunk:
@@ -124,8 +209,10 @@ def x1_frames(ip, code, stop, on_close):
                 yield bytes(buf[start:end + 2])
                 del buf[:end + 2]
     finally:
-        proc.kill()
-        proc.wait()
+        close()
+        if proc:
+            proc.wait()
+        printer.close()
 
 
 class Stream(QThread):
@@ -153,6 +240,7 @@ class Stream(QThread):
     def run(self):
         ip, code = self.cfg["ip"], str(self.cfg["access_code"])
         model = self.cfg.get("model", "auto").lower()
+        trust = pin_trust(self.cfg)
         backoff = 1
         while not self._stop:
             try:
@@ -161,7 +249,8 @@ class Stream(QThread):
                     model = "x1" if port_open(ip, 322) else "p1"
                 source = x1_frames if model == "x1" else p1_frames
                 self.status.emit("Connecting…")
-                for jpg in source(ip, code, lambda: self._stop, self._set_closer):
+                connect = lambda port: printer_tls(ip, port, trust, self._set_closer)
+                for jpg in source(connect, code, lambda: self._stop, self._set_closer):
                     img = QImage.fromData(jpg, "JPG")
                     if not img.isNull():
                         self.frame.emit(img)
@@ -192,75 +281,70 @@ def _mqtt_str(b):
     return struct.pack(">H", len(b)) + b
 
 
-def printer_reports(ip, code, serial, stop, on_close, outbox, keepalive=30):
+def printer_reports(connect, code, serial, stop, outbox, keepalive=30):
     """Yield the `print` dict of each report the printer publishes on :8883.
     Commands queued in `outbox` (deque of dicts) are published from this thread."""
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    with socket.create_connection((ip, 8883), timeout=10) as raw:
-        on_close(lambda: raw.shutdown(socket.SHUT_RDWR))
-        with ctx.wrap_socket(raw, server_hostname=ip) as s:
-            last_rx = last_tx = time.monotonic()
+    with connect(8883) as s:
+        last_rx = last_tx = time.monotonic()
 
-            def send(kind, body):
-                nonlocal last_tx
-                s.sendall(_mqtt_packet(kind, body))
-                last_tx = time.monotonic()
+        def send(kind, body):
+            nonlocal last_tx
+            s.sendall(_mqtt_packet(kind, body))
+            last_tx = time.monotonic()
 
-            def read(n):
-                nonlocal last_rx
-                buf = bytearray()
-                while len(buf) < n:
-                    while outbox:
-                        send(0x30, request + json.dumps(outbox.popleft()).encode())
-                    try:
-                        chunk = s.recv(n - len(buf))
-                    except TimeoutError:
-                        if stop():
-                            raise ConnectionError("stopped")
-                        now = time.monotonic()
-                        if now - last_rx > keepalive * 2:
-                            raise ConnectionError("no reply")
-                        if now - last_tx > keepalive:
-                            send(0xC0, b"")  # PINGREQ
-                        continue
-                    if not chunk:
-                        raise ConnectionError("closed")
-                    buf += chunk
-                    last_rx = time.monotonic()
-                return bytes(buf)
-
-            def packet():
-                kind, size, shift = read(1)[0], 0, 0
-                while True:
-                    b = read(1)[0]
-                    size |= (b & 0x7F) << shift
-                    shift += 7
-                    if not b & 0x80:
-                        return kind >> 4, read(size)
-
-            request = _mqtt_str(f"device/{serial}/request".encode())
-            s.settimeout(0.25)  # also how fast queued commands go out
-            send(0x10, _mqtt_str(b"MQTT") + b"\x04\xc2" + struct.pack(">H", keepalive)
-                 + _mqtt_str(f"bambu-cam-{os.getpid()}".encode())
-                 + _mqtt_str(b"bblp") + _mqtt_str(code.encode()))
-            kind, body = packet()
-            if kind != 2 or len(body) < 2 or body[1] != 0:  # CONNACK
-                raise PermissionError("access code rejected")
-            send(0x82, b"\x00\x01" + _mqtt_str(f"device/{serial}/report".encode()) + b"\x00")
-            outbox.appendleft({"pushing": {"sequence_id": "0", "command": "pushall"}})
-            while not stop():
-                kind, body = packet()
-                if kind != 3:  # PUBLISH (QoS 0: topic, then payload)
-                    continue
-                topic_len = struct.unpack_from(">H", body)[0]
+        def read(n):
+            nonlocal last_rx
+            buf = bytearray()
+            while len(buf) < n:
+                while outbox:
+                    send(0x30, request + json.dumps(outbox.popleft()).encode())
                 try:
-                    report = json.loads(body[2 + topic_len:])
-                except ValueError:
+                    chunk = s.recv(n - len(buf))
+                except TimeoutError:
+                    if stop():
+                        raise ConnectionError("stopped")
+                    now = time.monotonic()
+                    if now - last_rx > keepalive * 2:
+                        raise ConnectionError("no reply")
+                    if now - last_tx > keepalive:
+                        send(0xC0, b"")  # PINGREQ
                     continue
-                if isinstance(report.get("print"), dict):
-                    yield report["print"]
+                if not chunk:
+                    raise ConnectionError("closed")
+                buf += chunk
+                last_rx = time.monotonic()
+            return bytes(buf)
+
+        def packet():
+            kind, size, shift = read(1)[0], 0, 0
+            while True:
+                b = read(1)[0]
+                size |= (b & 0x7F) << shift
+                shift += 7
+                if not b & 0x80:
+                    return kind >> 4, read(size)
+
+        request = _mqtt_str(f"device/{serial}/request".encode())
+        s.settimeout(0.25)  # also how fast queued commands go out
+        send(0x10, _mqtt_str(b"MQTT") + b"\x04\xc2" + struct.pack(">H", keepalive)
+             + _mqtt_str(f"bambu-cam-{os.getpid()}".encode())
+             + _mqtt_str(b"bblp") + _mqtt_str(code.encode()))
+        kind, body = packet()
+        if kind != 2 or len(body) < 2 or body[1] != 0:  # CONNACK
+            raise PermissionError("access code rejected")
+        send(0x82, b"\x00\x01" + _mqtt_str(f"device/{serial}/report".encode()) + b"\x00")
+        outbox.appendleft({"pushing": {"sequence_id": "0", "command": "pushall"}})
+        while not stop():
+            kind, body = packet()
+            if kind != 3:  # PUBLISH (QoS 0: topic, then payload)
+                continue
+            topic_len = struct.unpack_from(">H", body)[0]
+            try:
+                report = json.loads(body[2 + topic_len:])
+            except ValueError:
+                continue
+            if isinstance(report.get("print"), dict):
+                yield report["print"]
 
 
 class Status(QThread):
@@ -293,15 +377,16 @@ class Status(QThread):
 
     def run(self):
         ip, code = self.cfg["ip"], str(self.cfg["access_code"])
+        trust = pin_trust(self.cfg)
         serial, backoff = None, 1
         while not self._stop:
             try:
-                serial = serial or printer_serial(ip)
+                serial = serial or (printer_identity(ip) or (None,))[0]
                 if not serial:
                     raise ConnectionError("no serial")
                 state = {"_model": model_name(serial)}
-                for part in printer_reports(ip, code, serial, lambda: self._stop, self._set_closer,
-                                            self.outbox):
+                connect = lambda port: printer_tls(ip, port, trust, self._set_closer)
+                for part in printer_reports(connect, code, serial, lambda: self._stop, self.outbox):
                     state.update(part)
                     self.report.emit(dict(state))
                     backoff = 1
@@ -1181,7 +1266,8 @@ def load_config():
 def save_config(cfg):
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(CONFIG.parent, 0o700)
-    body = "".join(f"{k} = {json.dumps(str(cfg[k]))}\n" for k in ("ip", "access_code", "model"))
+    body = "".join(f"{k} = {json.dumps(str(cfg[k]))}\n"
+                   for k in ("ip", "access_code", "model", "cert_sha256") if k in cfg)
     fd = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(body)
@@ -1214,27 +1300,49 @@ def local_prefix():
         return s.getsockname()[0].rsplit(".", 1)[0]
 
 
-def printer_serial(ip):
-    """Bambu printers present a BBL-issued TLS cert whose CN is the serial."""
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
-    der = b""
-    for port in (8883, 6000):  # slow printers can take ~1 s per handshake
-        try:
-            with socket.create_connection((ip, port), timeout=5) as raw:
-                with ctx.wrap_socket(raw, server_hostname=ip) as s:
-                    der = s.getpeercert(binary_form=True) or b""
-                    break
-        except OSError:
-            continue
-    if b"BBL" not in der:
-        return None
-    i = der.rfind(b"\x06\x03\x55\x04\x03")  # last CN in the cert = subject CN
-    if i < 0:
+BAMBU_CA = Path(__file__).with_name("bambu_ca.pem")
+
+
+def subject_cn(der):
+    """Subject CN of a DER certificate, read without a parser: the last CN is the subject's."""
+    i = der.rfind(b"\x06\x03\x55\x04\x03")
+    if i < 0 or i + 7 > len(der):
         return None
     n = der[i + 6]
-    return der[i + 7:i + 7 + n].decode(errors="ignore") or None
+    cn = der[i + 7:i + 7 + n]
+    if len(cn) != n:
+        return None
+    return cn.decode(errors="ignore") or None
+
+
+def printer_identity(ip):
+    """(serial, verified) from the printer's TLS certificate, or None. `verified` is True
+    when the certificate chains to Bambu Lab's printer CA, so the host is a real printer
+    and not one that copied a printer's serial. The serial is the certificate's CN."""
+    verify = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    verify.check_hostname = False
+    try:
+        verify.load_verify_locations(BAMBU_CA)
+    except OSError:
+        verify = None
+    insecure = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    insecure.check_hostname = False
+    insecure.verify_mode = ssl.CERT_NONE
+    for port in (8883, 6000):  # slow printers can take ~1 s per handshake
+        for ctx in filter(None, (verify, insecure)):
+            try:
+                with socket.create_connection((ip, port), timeout=5) as raw, \
+                        ctx.wrap_socket(raw, server_hostname=ip) as s:
+                    der = s.getpeercert(binary_form=True) or b""
+            except ssl.SSLCertVerificationError:
+                continue  # not Bambu-issued: read the serial without trust
+            except OSError:
+                break  # port closed: try the next one
+            serial = subject_cn(der)
+            if ctx is verify:
+                return (serial, True) if serial else None
+            return (serial, False) if serial and b"BBL" in der else None
+    return None
 
 
 class Discovery(QThread):
@@ -1248,8 +1356,9 @@ class Discovery(QThread):
         ips = [f"{prefix}.{i}" for i in range(1, 255)]
         with concurrent.futures.ThreadPoolExecutor(64) as ex:
             hits = [ip for ip, ok in zip(ips, ex.map(lambda ip: port_open(ip, 8883, 0.4), ips)) if ok]
-            for ip, serial in zip(hits, ex.map(printer_serial, hits)):
-                if serial:
+            for ip, ident in zip(hits, ex.map(printer_identity, hits)):
+                if ident and ident[1]:  # only real printers: the slicer's code is filled in for them
+                    serial = ident[0]
                     self.found.emit({"ip": ip, "serial": serial, "name": model_name(serial)})
 
 
@@ -1260,6 +1369,7 @@ class Probe(QThread):
     def __init__(self, ip, code):
         super().__init__()
         self.ip, self.code = ip, code
+        self.pin = {}  # the certificate seen while testing, saved with the config
         self._stop = False
         self._closer = None
 
@@ -1280,8 +1390,10 @@ class Probe(QThread):
             self.done.emit(False, "No printer answered at this address.", QImage(), "")
             return
         source = x1_frames if model == "x1" else p1_frames
+        trust = pin_trust(self.pin, persist=False)
+        connect = lambda port: printer_tls(self.ip, port, trust, self._set_closer)
         try:
-            for jpg in source(self.ip, self.code, lambda: self._stop, self._set_closer):
+            for jpg in source(connect, self.code, lambda: self._stop, self._set_closer):
                 img = QImage.fromData(jpg, "JPG")
                 if not img.isNull():
                     self.done.emit(True, "Connected.", img, model)
@@ -1504,9 +1616,9 @@ class SetupDialog(QDialog):
         if ok:
             self.preview.setPixmap(QPixmap.fromImage(img).scaled(
                 self.preview.size() - QSize(2, 2), Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            ip, code = self.selected_ip(), self.code.text().strip()
-            QTimer.singleShot(700, lambda: self.finish({"ip": ip, "access_code": code,
-                                                        "model": model}))
+            cfg = {"ip": self.selected_ip(), "access_code": self.code.text().strip(),
+                   "model": model, **self.probe.pin}
+            QTimer.singleShot(700, lambda: self.finish(cfg))
         else:
             self.show_message(msg)
             self.saved_unverified = True

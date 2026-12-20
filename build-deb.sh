@@ -57,7 +57,7 @@ find "$OPT/python/lib" -maxdepth 1 \( -name 'libtcl*' -o -name 'libtk*' -o -name
 rm -f "$OPT"/python/lib/libpython3*.so*
 find "$OPT/python" -type f \( -name '*.so' -o -name '*.so.*' \) -exec strip --strip-unneeded {} + 2>/dev/null
 
-install -m 0644 bambu_cam.py "$OPT/bambu_cam.py"
+install -m 0644 bambu_cam.py bambu_ca.pem "$OPT/"
 cat > "$PKG/usr/bin/bambu-cam" <<'SH'
 #!/bin/sh
 # Fewer malloc arenas: the app has 5 threads, each would get its own.
