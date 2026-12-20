@@ -5,7 +5,7 @@
 # ///
 """Floating, draggable, always-on-top camera widget for Bambu Lab printers.
 
-Config: ~/.config/bambu-cam/config.toml
+Config: ~/.config/bambu-cam/config.toml (written by the setup window)
     ip = "192.168.1.50"
     access_code = "12345678"
     model = "auto"   # auto | x1 (RTSP :322) | p1 (JPEG :6000, also A1)
@@ -16,6 +16,9 @@ right-click or tray icon = full menu, Esc = hide to tray.
 Only one instance runs; launching again shows the widget.
 """
 
+import concurrent.futures
+import json
+import os
 import socket
 import ssl
 import struct
@@ -30,7 +33,9 @@ from PySide6.QtCore import (QEasingCurve, QPointF, QRectF, QSettings, QSize, Qt,
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QFont, QFontMetricsF, QIcon, QImage,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap)
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QLabel,
+                               QLineEdit, QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout,
+                               QWidget)
 
 CONFIG = Path.home() / ".config/bambu-cam/config.toml"
 AUTOSTART = Path.home() / ".config/autostart/bambu-cam.desktop"
@@ -62,11 +67,15 @@ def p1_frames(ip, code, stop, on_close):
         with ctx.wrap_socket(raw, server_hostname=ip) as s:
             s.sendall(auth)
 
+            got_frame = False
+
             def read(n):
                 buf = bytearray()
                 while len(buf) < n:
                     chunk = s.recv(n - len(buf))
                     if not chunk:
+                        if not got_frame:  # printer drops bad credentials at once
+                            raise PermissionError("access code rejected")
                         raise ConnectionError("stream closed")
                     buf += chunk
                 return bytes(buf)
@@ -76,6 +85,7 @@ def p1_frames(ip, code, stop, on_close):
                 if not 0 < size < 16_000_000:
                     raise ConnectionError(f"bad frame size {size}")
                 jpg = read(size)
+                got_frame = True
                 if jpg[:2] == b"\xff\xd8":
                     yield jpg
 
@@ -587,6 +597,12 @@ class App:
     def toggle(self):
         self.hide() if self.widget.isVisible() else self.show()
 
+    def edit_printer(self):
+        dlg = SetupDialog(self.widget.cfg)
+        if dlg.exec() == QDialog.Accepted:
+            self.widget.cfg = dlg.config
+            self.widget.reconnect()
+
     def fill_menu(self, m):
         w = self.widget
         m.addAction("Hide widget" if w.isVisible() else "Show widget", self.toggle)
@@ -604,6 +620,7 @@ class App:
             a.triggered.connect(lambda _=False, px=px: w.set_width(px))
         m.addAction("Reset position", w.reset_position)
         m.addAction("Reconnect", w.reconnect).setEnabled(w.isVisible())
+        m.addAction("Printer settings…", self.edit_printer)
         m.addSeparator()
         auto = m.addAction("Start at login")
         auto.setCheckable(True)
@@ -613,11 +630,394 @@ class App:
         m.addAction("Quit Bambu Cam", self.qapp.quit)
 
 
+# ---------- config, discovery, setup ----------
+
+MODELS = {"00M": "X1 Carbon", "00W": "X1", "03W": "X1E", "01S": "P1P", "01P": "P1S",
+          "030": "A1 mini", "039": "A1", "094": "H2D"}
+SLICER_CONFIGS = [
+    ".var/app/com.bambulab.BambuStudio/config/BambuStudio/BambuStudio.conf",
+    ".config/BambuStudio/BambuStudio.conf",
+    ".var/app/io.github.softfever.OrcaSlicer/config/OrcaSlicer/OrcaSlicer.conf",
+    ".config/OrcaSlicer/OrcaSlicer.conf",
+]
+
+
+def load_config():
+    """Return the config dict, or None when it is missing or incomplete."""
+    try:
+        cfg = tomllib.loads(CONFIG.read_text())
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    return cfg if cfg.get("ip") and cfg.get("access_code") else None
+
+
+def save_config(cfg):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(CONFIG.parent, 0o700)
+    body = "".join(f"{k} = {json.dumps(str(cfg[k]))}\n" for k in ("ip", "access_code", "model"))
+    fd = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(body)
+
+
+def model_name(serial):
+    return MODELS.get((serial or "")[:3], "Bambu Lab printer")
+
+
+def slicer_access_codes():
+    """Access codes that Bambu Studio / OrcaSlicer saved, keyed by printer serial."""
+    codes = {}
+    for rel in SLICER_CONFIGS:
+        try:
+            text = (Path.home() / rel).read_text()
+            data = json.loads(text[text.index("{"):text.rindex("}") + 1])
+        except (OSError, ValueError):
+            continue
+        for key in ("access_code", "user_access_code"):
+            for serial, code in (data.get(key) or {}).items():
+                if code:
+                    codes.setdefault(serial, code)
+    return codes
+
+
+def local_prefix():
+    """First three octets of this machine's LAN address (no packets are sent)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("10.254.254.254", 1))
+        return s.getsockname()[0].rsplit(".", 1)[0]
+
+
+def printer_serial(ip):
+    """Bambu printers present a BBL-issued TLS cert whose CN is the serial."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    der = b""
+    for port in (8883, 6000):  # slow printers can take ~1 s per handshake
+        try:
+            with socket.create_connection((ip, port), timeout=5) as raw:
+                with ctx.wrap_socket(raw, server_hostname=ip) as s:
+                    der = s.getpeercert(binary_form=True) or b""
+                    break
+        except OSError:
+            continue
+    if b"BBL" not in der:
+        return None
+    i = der.rfind(b"\x06\x03\x55\x04\x03")  # last CN in the cert = subject CN
+    if i < 0:
+        return None
+    n = der[i + 6]
+    return der[i + 7:i + 7 + n].decode(errors="ignore") or None
+
+
+class Discovery(QThread):
+    found = Signal(dict)
+
+    def run(self):
+        try:
+            prefix = local_prefix()
+        except OSError:
+            return
+        ips = [f"{prefix}.{i}" for i in range(1, 255)]
+        with concurrent.futures.ThreadPoolExecutor(64) as ex:
+            hits = [ip for ip, ok in zip(ips, ex.map(lambda ip: port_open(ip, 8883, 0.4), ips)) if ok]
+            for ip, serial in zip(hits, ex.map(printer_serial, hits)):
+                if serial:
+                    self.found.emit({"ip": ip, "serial": serial, "name": model_name(serial)})
+
+
+class Probe(QThread):
+    """Try to fetch one camera frame with the given settings."""
+    done = Signal(bool, str, QImage, str)  # ok, message, frame, model
+
+    def __init__(self, ip, code):
+        super().__init__()
+        self.ip, self.code = ip, code
+        self._stop = False
+        self._closer = None
+
+    def _set_closer(self, fn):
+        self._closer = fn
+
+    def cancel(self):
+        self._stop = True
+        try:
+            if self._closer:
+                self._closer()
+        except OSError:
+            pass
+
+    def run(self):
+        model = "x1" if port_open(self.ip, 322, 1.5) else "p1" if port_open(self.ip, 6000, 1.5) else ""
+        if not model:
+            self.done.emit(False, "No printer answered at this address.", QImage(), "")
+            return
+        source = x1_frames if model == "x1" else p1_frames
+        try:
+            for jpg in source(self.ip, self.code, lambda: self._stop, self._set_closer):
+                img = QImage.fromData(jpg, "JPG")
+                if not img.isNull():
+                    self.done.emit(True, "Connected.", img, model)
+                    return
+        except PermissionError:
+            self.done.emit(False, "The printer rejected this access code.", QImage(), model)
+            return
+        except Exception as e:
+            if self._stop:
+                return
+            msg = ("Could not open the camera. Check the access code and turn on "
+                   "LAN Mode Liveview on the printer." if model == "x1"
+                   else f"Could not connect: {e}")
+            self.done.emit(False, msg, QImage(), model)
+
+
+SETUP_STYLE = """
+QDialog { background: #17181c; }
+QLabel { color: #e8e8ea; font-size: 13px; }
+QLabel#title { font-size: 18px; font-weight: 600; }
+QLabel#muted, QLabel#hint { color: #9a9ca3; font-size: 12px; }
+QLabel#preview { background: #0f1013; border: 1px solid #2c2e34; border-radius: 12px;
+                 color: #9a9ca3; }
+QComboBox, QLineEdit { background: #23252b; color: #f2f2f3; border: 1px solid #34363d;
+                       border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+QComboBox:focus, QLineEdit:focus { border-color: #34d378; }
+QComboBox::drop-down { border: none; width: 26px; }
+QComboBox QAbstractItemView { background: #23252b; color: #f2f2f3;
+                              selection-background-color: #2f3d35; }
+QPushButton { background: #2a2c33; color: #f2f2f3; border: 1px solid #3a3c44;
+              border-radius: 8px; padding: 7px 16px; font-size: 13px; }
+QPushButton:hover { background: #33363e; }
+QPushButton#primary { background: #34d378; color: #0e1a13; border: none; font-weight: 600; }
+QPushButton#primary:hover { background: #4be08a; }
+QPushButton:disabled { color: #6b6d74; }
+QPushButton#primary:disabled { background: #2a4a37; color: #6f8a79; }
+"""
+
+
+def glyph_icon(kind):
+    """Small line icons drawn in code, so they work without an icon theme."""
+    pm = QPixmap(48, 48)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(200, 202, 208), 3.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    if kind == "arrow":
+        p.setPen(QPen(QColor(200, 202, 208), 5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawPolyline([QPointF(8, 16), QPointF(24, 32), QPointF(40, 16)])
+    else:
+        eye = QPainterPath(QPointF(6, 24))
+        eye.quadTo(24, 6, 42, 24)
+        eye.quadTo(24, 42, 6, 24)
+        p.drawPath(eye)
+        p.drawEllipse(QPointF(24, 24), 5.5, 5.5)
+        if kind == "eye-off":
+            p.drawLine(QPointF(10, 38), QPointF(38, 10))
+    p.end()
+    return QIcon(pm)
+
+
+class SetupDialog(QDialog):
+    """First-run (and 'Printer settings…') window: find printer, enter code, test, save."""
+
+    def __init__(self, cfg=None):
+        super().__init__()
+        self.setWindowTitle("Connect your printer")
+        arrow = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "bambu-cam-arrow.png"
+        glyph_icon("arrow").pixmap(24, 24).save(str(arrow))
+        self.setStyleSheet(SETUP_STYLE + "QComboBox::down-arrow { image: url(%s); width: 12px;"
+                           " height: 12px; }" % arrow.as_posix())
+        self.setMinimumWidth(440)
+        self.config = None
+        self.codes = slicer_access_codes()
+        self.probe = None
+        self.discovery = None
+        self.saved_unverified = False
+
+        title = QLabel("Connect your printer", objectName="title")
+        sub = QLabel("Your printer and this computer must be on the same network.",
+                     objectName="muted", wordWrap=True)
+
+        self.printer = QComboBox(editable=True)
+        self.printer.lineEdit().setPlaceholderText("Searching the network…")
+        self.printer.currentIndexChanged.connect(self.on_printer_picked)
+        self.printer.editTextChanged.connect(self.on_input_changed)
+        self.rescan = QPushButton("Search again")
+        self.rescan.clicked.connect(self.scan)
+        row = QHBoxLayout()
+        row.addWidget(self.printer, 1)
+        row.addWidget(self.rescan)
+
+        self.code = QLineEdit(echoMode=QLineEdit.Password, placeholderText="8 characters")
+        self.code.textEdited.connect(self.on_input_changed)
+        self.reveal = self.code.addAction(glyph_icon("eye"), QLineEdit.TrailingPosition)
+        self.reveal.setToolTip("Show access code")
+        self.reveal.triggered.connect(self.toggle_reveal)
+        self.code_hint = QLabel("On the printer screen: Settings → Network (WLAN) → Access Code.",
+                                objectName="hint", wordWrap=True)
+
+        self.preview = QLabel("Pick your printer and enter its access code.",
+                              objectName="preview", alignment=Qt.AlignCenter, wordWrap=True)
+        self.preview.setFixedHeight(230)
+
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.clicked.connect(self.reject)
+        self.connect_btn = QPushButton("Connect", objectName="primary", default=True)
+        self.connect_btn.clicked.connect(self.on_connect)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        buttons.addWidget(self.cancel_btn)
+        buttons.addWidget(self.connect_btn)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(6)
+        lay.addWidget(title)
+        lay.addWidget(sub)
+        lay.addSpacing(12)
+        lay.addWidget(QLabel("Printer"))
+        lay.addLayout(row)
+        lay.addSpacing(10)
+        lay.addWidget(QLabel("Access code"))
+        lay.addWidget(self.code)
+        lay.addWidget(self.code_hint)
+        lay.addSpacing(12)
+        lay.addWidget(self.preview)
+        lay.addSpacing(10)
+        lay.addLayout(buttons)
+
+        self.timeout = QTimer(self, singleShot=True, interval=20000)
+        self.timeout.timeout.connect(self.on_timeout)
+
+        if cfg:
+            self.printer.setEditText(cfg.get("ip", ""))
+            self.code.setText(str(cfg.get("access_code", "")))
+        self.scan()
+
+    # --- discovery ---
+
+    def scan(self):
+        if self.discovery and self.discovery.isRunning():
+            return
+        self.rescan.setEnabled(False)
+        self.rescan.setText("Searching…")
+        self.discovery = Discovery()
+        self.discovery.found.connect(self.on_found)
+        self.discovery.finished.connect(self.on_scan_done)
+        self.discovery.start()
+
+    def on_found(self, d):
+        for i in range(self.printer.count()):
+            if self.printer.itemData(i)["ip"] == d["ip"]:
+                return
+        typed = self.printer.currentText().strip()
+        self.printer.addItem(f"{d['name']}  ·  {d['ip']}", d)
+        if not typed or typed == d["ip"]:
+            self.printer.setCurrentIndex(self.printer.count() - 1)
+
+    def on_scan_done(self):
+        self.rescan.setEnabled(True)
+        self.rescan.setText("Search again")
+        self.printer.lineEdit().setPlaceholderText(
+            "Printer IP address, e.g. 192.168.1.50" if self.printer.count() == 0
+            else "Pick a printer or type its IP address")
+
+    def selected_ip(self):
+        text = self.printer.currentText().strip()
+        i = self.printer.currentIndex()
+        if i >= 0 and self.printer.itemText(i) == text:
+            return self.printer.itemData(i)["ip"]
+        return text.split("·")[-1].strip()
+
+    def on_printer_picked(self, i):
+        if i < 0:
+            return
+        d = self.printer.itemData(i)
+        code = self.codes.get(d["serial"])
+        autofilled = bool(code) and self.code.text() in ("", code)
+        if autofilled:
+            self.code.setText(code)
+        hint = ("Filled in from your Bambu Studio settings." if autofilled
+                else "On the printer screen: Settings → Network (WLAN) → Access Code.")
+        if d["serial"][:3] in ("00M", "00W", "03W"):
+            hint += " On X1 printers, also turn on LAN Mode Liveview."
+        self.code_hint.setText(hint)
+        self.on_input_changed()
+
+    def toggle_reveal(self):
+        hidden = self.code.echoMode() == QLineEdit.Password
+        self.code.setEchoMode(QLineEdit.Normal if hidden else QLineEdit.Password)
+        self.reveal.setIcon(glyph_icon("eye-off" if hidden else "eye"))
+        self.reveal.setToolTip("Hide access code" if hidden else "Show access code")
+
+    def on_input_changed(self, *_):
+        if self.saved_unverified:
+            self.saved_unverified = False
+            self.connect_btn.setText("Connect")
+
+    # --- test + save ---
+
+    def on_connect(self):
+        ip, code = self.selected_ip(), self.code.text().strip()
+        if self.saved_unverified:
+            self.finish({"ip": ip, "access_code": code, "model": "auto"})
+            return
+        if not ip or not code:
+            self.show_message("Pick a printer and enter its access code.")
+            return
+        self.set_busy(True)
+        self.show_message("Connecting to the camera…")
+        self.probe = Probe(ip, code)
+        self.probe.done.connect(self.on_probe_done)
+        self.probe.start()
+        self.timeout.start()
+
+    def on_probe_done(self, ok, msg, img, model):
+        self.timeout.stop()
+        self.set_busy(False)
+        if ok:
+            self.preview.setPixmap(QPixmap.fromImage(img).scaled(
+                self.preview.size() - QSize(2, 2), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            ip, code = self.selected_ip(), self.code.text().strip()
+            QTimer.singleShot(700, lambda: self.finish({"ip": ip, "access_code": code,
+                                                        "model": model}))
+        else:
+            self.show_message(msg)
+            self.saved_unverified = True
+            self.connect_btn.setText("Save anyway")
+
+    def on_timeout(self):
+        if self.probe:
+            self.probe.done.disconnect(self.on_probe_done)
+            self.probe.cancel()
+        self.set_busy(False)
+        self.show_message("The printer did not send a picture in 20 seconds.")
+        self.saved_unverified = True
+        self.connect_btn.setText("Save anyway")
+
+    def finish(self, cfg):
+        save_config(cfg)
+        self.config = cfg
+        self.accept()
+
+    def set_busy(self, busy):
+        self.connect_btn.setEnabled(not busy)
+        self.printer.setEnabled(not busy)
+        self.code.setEnabled(not busy)
+
+    def show_message(self, text):
+        self.preview.setPixmap(QPixmap())
+        self.preview.setText(text)
+
+    def done(self, r):
+        for t in (self.probe, self.discovery):
+            if t and t.isRunning():
+                if t is self.probe:
+                    t.cancel()
+                t.wait(3000)
+        super().done(r)
+
+
 def main():
-    if not CONFIG.exists():
-        sys.exit(f"Missing {CONFIG}. Create it with:\n"
-                 'ip = "PRINTER_IP"\naccess_code = "ACCESS_CODE"\nmodel = "auto"')
-    cfg = tomllib.loads(CONFIG.read_text())
     qapp = QApplication(sys.argv)
     qapp.setApplicationName("bambu-cam")
     qapp.setApplicationDisplayName("Bambu Cam")
@@ -637,6 +1037,12 @@ def main():
     server = QLocalServer()
     server.listen(name)
 
+    cfg = load_config()
+    if cfg is None:
+        dlg = SetupDialog()
+        if dlg.exec() != QDialog.Accepted:
+            return
+        cfg = dlg.config
     app = App(qapp, cfg)
     server.newConnection.connect(lambda: (server.nextPendingConnection(), app.show()))
     app.show()
