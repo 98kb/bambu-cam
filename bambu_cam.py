@@ -11,12 +11,13 @@ Config: ~/.config/bambu-cam/config.toml (written by the setup window)
     model = "auto"   # auto | x1 (RTSP :322) | p1 (JPEG :6000, also A1)
 
 Controls: drag = move, wheel = resize, double-click = toggle size,
-hover = glass toolbar (keep on top, size, close),
+hover = glass toolbar (lamp, keep on top, size, close) and printer status (MQTT :8883),
 right-click or tray icon = full menu, Esc = hide to tray.
 Only one instance runs; launching again shows the widget.
 On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 """
 
+import collections
 import concurrent.futures
 import ctypes
 import ctypes.util
@@ -176,6 +177,162 @@ class Stream(QThread):
                 backoff = min(backoff * 2, 30)
 
 
+# ---------- printer status: minimal MQTT 3.1.1 client (QoS 0) ----------
+
+def _mqtt_packet(kind, body):
+    n, length = len(body), bytearray()
+    while True:
+        n, digit = divmod(n, 128)
+        length.append(digit | (0x80 if n else 0))
+        if not n:
+            return bytes([kind]) + bytes(length) + body
+
+
+def _mqtt_str(b):
+    return struct.pack(">H", len(b)) + b
+
+
+def printer_reports(ip, code, serial, stop, on_close, outbox, keepalive=30):
+    """Yield the `print` dict of each report the printer publishes on :8883.
+    Commands queued in `outbox` (deque of dicts) are published from this thread."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    with socket.create_connection((ip, 8883), timeout=10) as raw:
+        on_close(lambda: raw.shutdown(socket.SHUT_RDWR))
+        with ctx.wrap_socket(raw, server_hostname=ip) as s:
+            last_rx = last_tx = time.monotonic()
+
+            def send(kind, body):
+                nonlocal last_tx
+                s.sendall(_mqtt_packet(kind, body))
+                last_tx = time.monotonic()
+
+            def read(n):
+                nonlocal last_rx
+                buf = bytearray()
+                while len(buf) < n:
+                    while outbox:
+                        send(0x30, request + json.dumps(outbox.popleft()).encode())
+                    try:
+                        chunk = s.recv(n - len(buf))
+                    except TimeoutError:
+                        if stop():
+                            raise ConnectionError("stopped")
+                        now = time.monotonic()
+                        if now - last_rx > keepalive * 2:
+                            raise ConnectionError("no reply")
+                        if now - last_tx > keepalive:
+                            send(0xC0, b"")  # PINGREQ
+                        continue
+                    if not chunk:
+                        raise ConnectionError("closed")
+                    buf += chunk
+                    last_rx = time.monotonic()
+                return bytes(buf)
+
+            def packet():
+                kind, size, shift = read(1)[0], 0, 0
+                while True:
+                    b = read(1)[0]
+                    size |= (b & 0x7F) << shift
+                    shift += 7
+                    if not b & 0x80:
+                        return kind >> 4, read(size)
+
+            request = _mqtt_str(f"device/{serial}/request".encode())
+            s.settimeout(0.25)  # also how fast queued commands go out
+            send(0x10, _mqtt_str(b"MQTT") + b"\x04\xc2" + struct.pack(">H", keepalive)
+                 + _mqtt_str(f"bambu-cam-{os.getpid()}".encode())
+                 + _mqtt_str(b"bblp") + _mqtt_str(code.encode()))
+            kind, body = packet()
+            if kind != 2 or len(body) < 2 or body[1] != 0:  # CONNACK
+                raise PermissionError("access code rejected")
+            send(0x82, b"\x00\x01" + _mqtt_str(f"device/{serial}/report".encode()) + b"\x00")
+            outbox.appendleft({"pushing": {"sequence_id": "0", "command": "pushall"}})
+            while not stop():
+                kind, body = packet()
+                if kind != 3:  # PUBLISH (QoS 0: topic, then payload)
+                    continue
+                topic_len = struct.unpack_from(">H", body)[0]
+                try:
+                    report = json.loads(body[2 + topic_len:])
+                except ValueError:
+                    continue
+                if isinstance(report.get("print"), dict):
+                    yield report["print"]
+
+
+class Status(QThread):
+    """Keeps the merged printer report; the printer sends partial updates after the first."""
+    report = Signal(dict)
+
+    def __init__(self, cfg):
+        super().__init__()
+        self.cfg = cfg
+        self._stop = False
+        self._closer = None
+        self.outbox = collections.deque()
+
+    def _set_closer(self, fn):
+        self._closer = fn
+
+    def stop(self):
+        self._stop = True
+        try:
+            if self._closer:
+                self._closer()
+        except OSError:
+            pass
+
+    def set_light(self, on):
+        self.outbox.append({"system": {
+            "sequence_id": "0", "command": "ledctrl", "led_node": "chamber_light",
+            "led_mode": "on" if on else "off", "led_on_time": 500, "led_off_time": 500,
+            "loop_times": 0, "interval_time": 0}})
+
+    def run(self):
+        ip, code = self.cfg["ip"], str(self.cfg["access_code"])
+        serial, backoff = None, 1
+        while not self._stop:
+            try:
+                serial = serial or printer_serial(ip)
+                if not serial:
+                    raise ConnectionError("no serial")
+                state = {"_model": model_name(serial)}
+                for part in printer_reports(ip, code, serial, lambda: self._stop, self._set_closer,
+                                            self.outbox):
+                    state.update(part)
+                    self.report.emit(dict(state))
+                    backoff = 1
+            except Exception:  # reconnect on any failure; the widget keeps the last report
+                if self._stop:
+                    break
+                for _ in range(backoff * 10):
+                    if self._stop:
+                        return
+                    time.sleep(0.1)
+                backoff = min(backoff * 2, 60)
+
+
+ACTIVE = {"PREPARE", "RUNNING", "PAUSE"}
+STATES = {"IDLE": "Idle", "PREPARE": "Preparing", "RUNNING": "Printing", "PAUSE": "Paused",
+          "FINISH": "Finished", "FAILED": "Error"}
+
+
+def light_on(report):
+    """Chamber light state, or None when the printer has not reported it."""
+    for light in report.get("lights_report") or ():
+        if light.get("node") == "chamber_light":
+            return light.get("mode") == "on"
+    return None
+
+
+def remaining_text(minutes):
+    h, m = divmod(max(0, int(minutes or 0)), 60)
+    return f"{h}h {m}m left" if h else f"{m}m left" if m else ""
+
+
 # ---------- widget ----------
 
 RADIUS = 16
@@ -279,6 +436,8 @@ class CamWidget(QWidget):
 
         self.cfg = cfg
         self.stream = None
+        self.status = None
+        self.printer = {}  # merged printer report
         self.retired = set()  # stopped streams still finishing a blocking read
 
     # --- stream lifecycle ---
@@ -289,16 +448,25 @@ class CamWidget(QWidget):
         self.stream.frame.connect(self.on_frame)
         self.stream.status.connect(self.on_status)
         self.stream.start()
+        self.status = Status(self.cfg)
+        self.status.report.connect(self.on_report)
+        self.status.start()
 
     def stop_stream(self):
         old, self.stream = self.stream, None
-        if old is None:
-            return
-        old.frame.disconnect(self.on_frame)
-        old.status.disconnect(self.on_status)
-        old.stop()
-        self.retired.add(old)
-        old.finished.connect(lambda: self.retired.discard(old))
+        if old is not None:
+            old.frame.disconnect(self.on_frame)
+            old.status.disconnect(self.on_status)
+            self._retire(old)
+        old, self.status = self.status, None
+        if old is not None:
+            old.report.disconnect(self.on_report)
+            self._retire(old)
+
+    def _retire(self, thread):
+        thread.stop()
+        self.retired.add(thread)
+        thread.finished.connect(lambda: self.retired.discard(thread))
 
     def reconnect(self):
         if self.isVisible():
@@ -372,6 +540,20 @@ class CamWidget(QWidget):
         self._rebuild()
         self.update()
 
+    def on_report(self, report):
+        self.printer = report
+        if self.ui > 0.01:
+            self.update()
+
+    def toggle_light(self):
+        on = not light_on(self.printer)
+        if self.status is not None:
+            self.status.set_light(on)
+            # show the new state now; the printer confirms in its next report
+            self.printer = dict(self.printer, lights_report=[{"node": "chamber_light",
+                                                              "mode": "on" if on else "off"}])
+            self.update()
+
     def on_status(self, text):
         self.text = text
         self.state_changed.emit("offline")
@@ -411,19 +593,20 @@ class CamWidget(QWidget):
     # --- layout ---
 
     def _buttons(self):
-        """Toolbar buttons, right to left: close, size, pin."""
+        """Toolbar buttons, right to left: close, size, pin, and lamp once the printer reports it."""
         top = 10
         x = self.cw() - 10 - PAD - BTN
         out = {}
-        for name in ("close", "size", "pin"):
+        names = ("close", "size", "pin") + (("lamp",) if light_on(self.printer) is not None else ())
+        for name in names:
             out[name] = QRectF(x, top + PAD, BTN, BTN)
             x -= BTN
         return out
 
     def _toolbar_rect(self):
-        b = self._buttons()
-        return QRectF(b["pin"].left() - PAD, b["pin"].top() - PAD,
-                      3 * BTN + 2 * PAD, BTN + 2 * PAD)
+        b = list(self._buttons().values())
+        return QRectF(b[-1].left() - PAD, b[-1].top() - PAD,
+                      len(b) * BTN + 2 * PAD, BTN + 2 * PAD)
 
     def _on_top(self):
         return bool(self.windowFlags() & Qt.WindowStaysOnTopHint)
@@ -448,6 +631,15 @@ class CamWidget(QWidget):
         p.drawPath(rounded(rect.adjusted(0.5, 0.5, -0.5, -0.5), r))
         p.restore()
 
+    @staticmethod
+    def _label(p, rect, font, color, text):
+        """Text without glass: a soft dark shadow keeps it legible on a bright frame."""
+        p.setFont(font)
+        p.setPen(QColor(0, 0, 0, 110))
+        p.drawText(rect.translated(0, 1), Qt.AlignVCenter | Qt.AlignLeft, text)
+        p.setPen(color)
+        p.drawText(rect, Qt.AlignVCenter | Qt.AlignLeft, text)
+
     def _icon(self, p, name, r):
         c = r.center()
         p.save()
@@ -466,6 +658,11 @@ class CamWidget(QWidget):
                     tip = QPointF(c.x() + sx * 1.2, c.y() + sy * 1.2)
                 kx, ky = (-sx * k, -sy * k) if grow else (sx * k, sy * k)
                 p.drawPolyline([QPointF(tip.x() + kx, tip.y()), tip, QPointF(tip.x(), tip.y() + ky)])
+        elif name == "lamp":
+            # bulb with a two-line base
+            p.drawEllipse(QPointF(c.x(), c.y() - 1.6), 4.4, 4.4)
+            p.drawLine(QPointF(c.x() - 2.2, c.y() + 4.6), QPointF(c.x() + 2.2, c.y() + 4.6))
+            p.drawLine(QPointF(c.x() - 1.2, c.y() + 6.6), QPointF(c.x() + 1.2, c.y() + 6.6))
         elif name == "pin":
             # bar with an upward arrow: "keep on top"
             p.drawLine(QPointF(c.x() - 5, c.y() - 5), QPointF(c.x() + 5, c.y() - 5))
@@ -558,12 +755,15 @@ class CamWidget(QWidget):
         p.setPen(ICON_PEN)
         p.drawText(chip.adjusted(23, 0, -8, 0), Qt.AlignVCenter | Qt.AlignLeft, label)
 
+        if self.ui > 0.01 and self.printer:
+            self._paint_printer(p, chip.right() + 6)
+
         # toolbar, top-right, fades in on hover
         if self.ui > 0.01:
             self._glass(p, self._toolbar_rect(), (BTN + 2 * PAD) / 2, self.ui)
             p.setOpacity(self.ui)
             for name, r in self._buttons().items():
-                active = name == "pin" and self._on_top()
+                active = (name == "pin" and self._on_top()) or (name == "lamp" and light_on(self.printer))
                 if name == self.hovered or active:
                     alpha = 70 if name == self.pressed else 45 if name == self.hovered else 30
                     p.setPen(Qt.NoPen)
@@ -576,6 +776,70 @@ class CamWidget(QWidget):
         p.setPen(QPen(QColor(255, 255, 255, 38), 1))
         p.setBrush(Qt.NoBrush)
         p.drawPath(rounded(QRectF(self.crect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS))
+
+    def _paint_printer(self, p, job_left):
+        """Hover info: printer and state as plain text at top left; the job beside the status chip."""
+        info = self.printer
+        code = info.get("gcode_state", "")
+        state = STATES.get(code, "")
+        tone = {"PAUSE": QColor(245, 180, 60), "FAILED": QColor(255, 105, 97)}.get(
+            code, QColor(255, 255, 255, 165))
+        bold, plain = QFont(self.font()), QFont(self.font())
+        for f in (bold, plain):
+            f.setPixelSize(11)
+        bold.setWeight(QFont.DemiBold)
+        fb, fp = QFontMetricsF(bold), QFontMetricsF(plain)
+
+        # printer label, centred on the toolbar row
+        h = BTN + 2 * PAD
+        name = info.get("_model", "")
+        gap = 6 if state else 0
+        avail = self._toolbar_rect().left() - 12 - 16
+        name_w = min(fb.horizontalAdvance(name), avail)
+        state_w = min(fp.horizontalAdvance(state), max(0.0, avail - name_w - gap))
+        if name_w > 0:
+            p.setOpacity(self.ui)
+            self._label(p, QRectF(16, 10, name_w, h), bold, ICON_PEN,
+                        fb.elidedText(name, Qt.ElideRight, name_w))
+            if state_w > 0:
+                self._label(p, QRectF(16 + name_w + gap, 10, state_w, h), plain, tone,
+                            fp.elidedText(state, Qt.ElideRight, state_w))
+            p.setOpacity(1)
+
+        if code not in ACTIVE:
+            return
+        # job pill: name, percent and time left; its fill is the progress bar
+        small, small_bold = QFont(plain), QFont(bold)
+        small.setPixelSize(11)
+        small_bold.setPixelSize(11)
+        fs, fsb = QFontMetricsF(small), QFontMetricsF(small_bold)
+        pct = max(0, min(100, int(info.get("mc_percent") or 0)))
+        left = remaining_text(info.get("mc_remaining_time"))
+        figures = f"{pct}%" + (f"  ·  {left}" if left else "")
+        job = QRectF(job_left, self.ch() - 10 - 24, self.cw() - 10 - job_left, 24)
+        fig_w = fsb.horizontalAdvance(figures)
+        if job.width() < 12 + fig_w + 12:
+            return
+        self._glass(p, job, 12, 0.7 * self.ui)
+        p.save()
+        p.setOpacity(self.ui)
+        path = rounded(job, 12)
+        p.setClipPath(path)
+        p.fillRect(QRectF(job.left(), job.top(), job.width() * pct / 100, job.height()),
+                   QColor(255, 255, 255, 30) if code != "PAUSE" else QColor(245, 180, 60, 40))
+        p.setClipping(False)
+        inner = job.adjusted(12, 0, -12, 0)
+        p.setFont(small_bold)
+        p.setPen(ICON_PEN)
+        p.drawText(inner, Qt.AlignVCenter | Qt.AlignRight, figures)
+        name_w = inner.width() - fig_w - 12
+        title = info.get("subtask_name", "")
+        if name_w > 24 and title:
+            p.setFont(small)
+            p.setPen(QColor(255, 255, 255, 200))
+            p.drawText(QRectF(inner.left(), inner.top(), name_w, inner.height()),
+                       Qt.AlignVCenter | Qt.AlignLeft, fs.elidedText(title, Qt.ElideRight, name_w))
+        p.restore()
 
     # --- input ---
 
@@ -617,6 +881,8 @@ class CamWidget(QWidget):
                 self.hide_requested.emit()
             elif name == "size":
                 self.toggle_size()
+            elif name == "lamp":
+                self.toggle_light()
             elif name == "pin":
                 self.set_on_top(not self._on_top())
         self.update()
