@@ -328,6 +328,16 @@ def light_on(report):
     return None
 
 
+def temps(report):
+    """[(kind, '220°', heating)] for the nozzle and the bed."""
+    out = []
+    for kind in ("nozzle", "bed"):
+        now = report.get(f"{kind}_temper")
+        if isinstance(now, (int, float)):
+            out.append((kind, f"{round(now)}°", (report.get(f"{kind}_target_temper") or 0) > 0))
+    return out
+
+
 def remaining_text(minutes):
     h, m = divmod(max(0, int(minutes or 0)), 60)
     return f"{h}h {m}m left" if h else f"{m}m left" if m else ""
@@ -340,6 +350,8 @@ MARGIN = QMargins(22, 14, 22, 34)  # room for the drop shadow; deeper below (lig
 SHADOW_LAYERS = ((0, 1, 110), (3, 5, 110), (12, 16, 170))  # (y offset, blur, alpha): contact, key, ambient
 BTN, PAD = 28, 4
 ICON_PEN = QColor(255, 255, 255, 235)
+BAMBU_GREEN = QColor(0x00, 0xAE, 0x42)   # Bambu Studio: lamp on
+HEATING = QColor(0xFF, 0x6F, 0x00)       # Bambu Studio: heater active
 
 
 class _XRect(ctypes.Structure):
@@ -579,7 +591,7 @@ class CamWidget(QWidget):
         x, y = (img.width() - size.width()) // 2, (img.height() - size.height()) // 2
         self.cover = img.copy(x, y, size.width(), size.height())
         self.cover.setDevicePixelRatio(dpr)
-        small = self.cover.scaled(max(1, size.width() // 16), max(1, size.height() // 16),
+        small = self.cover.scaled(max(1, size.width() // 8), max(1, size.height() // 8),
                                   Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         self.blur = small.scaled(size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         self.blur.setDevicePixelRatio(dpr)
@@ -620,15 +632,70 @@ class CamWidget(QWidget):
         p.setClipPath(path)
         if self.blur is not None:
             p.drawImage(QPointF(0, 0), self.blur)
-        p.fillPath(path, QColor(20, 20, 24, 110))
-        p.fillPath(path, QColor(255, 255, 255, 22))
+            # liquid glass: the rim bends the frame like a lens edge
+            e = min(7.0, rect.height() / 4)
+            p.setClipPath(path.subtracted(rounded(rect.adjusted(e, e, -e, -e), max(0.0, r - e))),
+                          Qt.IntersectClip)
+            c = rect.center()
+            p.save()
+            p.translate(c)
+            p.scale(1.18, 1.18)
+            p.translate(-c)
+            p.drawImage(QPointF(0, 0), self.blur)
+            p.restore()
+            p.setClipPath(path)
+        p.fillPath(path, QColor(12, 12, 16, 70))   # keeps white text legible
+        sheen = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        sheen.setColorAt(0, QColor(255, 255, 255, 46))
+        sheen.setColorAt(0.5, QColor(255, 255, 255, 10))
+        sheen.setColorAt(1, QColor(255, 255, 255, 18))
+        p.fillPath(path, sheen)
         p.setClipping(False)
-        grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        grad.setColorAt(0, QColor(255, 255, 255, 90))
-        grad.setColorAt(1, QColor(255, 255, 255, 25))
-        p.setPen(QPen(grad, 1))
+        # specular rim: light from the top left, a soft reflection at the bottom right
+        rim = QLinearGradient(rect.topLeft(), rect.bottomRight())
+        rim.setColorAt(0, QColor(255, 255, 255, 170))
+        rim.setColorAt(0.4, QColor(255, 255, 255, 35))
+        rim.setColorAt(0.7, QColor(255, 255, 255, 25))
+        rim.setColorAt(1, QColor(255, 255, 255, 110))
+        p.setPen(QPen(rim, 1))
         p.setBrush(Qt.NoBrush)
         p.drawPath(rounded(rect.adjusted(0.5, 0.5, -0.5, -0.5), r))
+        p.restore()
+
+    @staticmethod
+    def _temp_icon(p, kind, r, color):
+        """Nozzle over heat waves, or heat waves over a bed plate (Bambu Studio motifs)."""
+        s = r.width() / 16
+
+        def pt(x, y):
+            return QPointF(r.left() + x * s, r.top() + y * s)
+
+        def wave(x, y0, y1, n):
+            path = QPainterPath(pt(x, y0))
+            for i in range(n):
+                ya, yb = y0 + (y1 - y0) * i / n, y0 + (y1 - y0) * (i + 1) / n
+                path.quadTo(pt(x + (2 if i % 2 == 0 else -2), (ya + yb) / 2), pt(x, yb))
+            return path
+
+        p.save()
+        p.setOpacity(p.opacity())
+        for dark in (True, False):  # soft shadow first, like the text labels
+            p.setPen(QPen(QColor(0, 0, 0, 90) if dark else color, 1.2, Qt.SolidLine,
+                          Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(Qt.NoBrush)
+            if dark:
+                p.translate(0, 1)
+            if kind == "nozzle":
+                p.drawPolygon([pt(5.5, 1), pt(10.5, 1), pt(10.5, 5), pt(14, 6.5), pt(8, 10.5),
+                               pt(2, 6.5), pt(5.5, 5)])
+                p.drawPath(wave(4, 11.5, 15.5, 2))
+                p.drawPath(wave(12, 11.5, 15.5, 2))
+            else:
+                for x in (3.5, 8, 12.5):
+                    p.drawPath(wave(x, 1.5, 10, 3))
+                p.drawRoundedRect(QRectF(pt(1.5, 12.5), pt(14.5, 14.5)), s, s)
+            if dark:
+                p.translate(0, -1)
         p.restore()
 
     @staticmethod
@@ -659,7 +726,10 @@ class CamWidget(QWidget):
                 kx, ky = (-sx * k, -sy * k) if grow else (sx * k, sy * k)
                 p.drawPolyline([QPointF(tip.x() + kx, tip.y()), tip, QPointF(tip.x(), tip.y() + ky)])
         elif name == "lamp":
-            # bulb with a two-line base
+            # bulb with a two-line base; Bambu green when on, as in Bambu Studio
+            if light_on(self.printer):
+                p.setPen(QPen(BAMBU_GREEN, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                p.setBrush(BAMBU_GREEN)
             p.drawEllipse(QPointF(c.x(), c.y() - 1.6), 4.4, 4.4)
             p.drawLine(QPointF(c.x() - 2.2, c.y() + 4.6), QPointF(c.x() + 2.2, c.y() + 4.6))
             p.drawLine(QPointF(c.x() - 1.2, c.y() + 6.6), QPointF(c.x() + 1.2, c.y() + 6.6))
@@ -763,7 +833,7 @@ class CamWidget(QWidget):
             self._glass(p, self._toolbar_rect(), (BTN + 2 * PAD) / 2, self.ui)
             p.setOpacity(self.ui)
             for name, r in self._buttons().items():
-                active = (name == "pin" and self._on_top()) or (name == "lamp" and light_on(self.printer))
+                active = name == "pin" and self._on_top()
                 if name == self.hovered or active:
                     alpha = 70 if name == self.pressed else 45 if name == self.hovered else 30
                     p.setPen(Qt.NoPen)
@@ -804,6 +874,19 @@ class CamWidget(QWidget):
             if state_w > 0:
                 self._label(p, QRectF(16 + name_w + gap, 10, state_w, h), plain, tone,
                             fp.elidedText(state, Qt.ElideRight, state_w))
+            items = temps(info)
+            ICON, SP, GAP = 16, 3, 10
+            total = sum(ICON + SP + fp.horizontalAdvance(t) for _, t, _ in items) + GAP * len(items)
+            x = 16 + name_w + gap + state_w
+            if items and x - 16 + total <= avail:  # whole or not at all
+                for kind, text, heating in items:
+                    x += GAP
+                    self._temp_icon(p, kind, QRectF(x, 10 + (h - ICON) / 2, ICON, ICON),
+                                    HEATING if heating else QColor(255, 255, 255, 150))
+                    x += ICON + SP
+                    tw = fp.horizontalAdvance(text)
+                    self._label(p, QRectF(x, 10, tw, h), plain, QColor(255, 255, 255, 200), text)
+                    x += tw
             p.setOpacity(1)
 
         if code not in ACTIVE:
