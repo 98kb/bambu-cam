@@ -18,6 +18,8 @@ On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 """
 
 import concurrent.futures
+import ctypes
+import ctypes.util
 import json
 import math
 import os
@@ -183,6 +185,43 @@ BTN, PAD = 28, 4
 ICON_PEN = QColor(255, 255, 255, 235)
 
 
+class _XRect(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_short), ("y", ctypes.c_short),
+                ("width", ctypes.c_ushort), ("height", ctypes.c_ushort)]
+
+
+_x11 = None
+
+
+def set_input_region(win_id, x, y, w, h):
+    """X11/XWayland: accept clicks only inside the given rect (device pixels), so
+    the transparent shadow margin passes clicks to the windows below.
+    Uses the XShape input region, which Qt does not expose. No-op without X11."""
+    global _x11
+    if _x11 is None:
+        try:
+            xlib = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
+            xext = ctypes.CDLL(ctypes.util.find_library("Xext") or "libXext.so.6")
+            xlib.XOpenDisplay.restype = ctypes.c_void_p
+            xlib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+            xlib.XFlush.argtypes = [ctypes.c_void_p]
+            xext.XShapeCombineRectangles.argtypes = [
+                ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                ctypes.POINTER(_XRect), ctypes.c_int, ctypes.c_int, ctypes.c_int]
+            display = xlib.XOpenDisplay(None)
+            _x11 = (xlib, xext, display) if display else False
+        except OSError:
+            _x11 = False
+    if not _x11:
+        return
+    xlib, xext, display = _x11
+    rect = _XRect(x, y, w, h)
+    SHAPE_INPUT, SHAPE_SET, UNSORTED = 2, 0, 0
+    xext.XShapeCombineRectangles(display, win_id, SHAPE_INPUT, 0, 0,
+                                 ctypes.byref(rect), 1, SHAPE_SET, UNSORTED)
+    xlib.XFlush(display)
+
+
 def blurred(img, radius):
     """Gaussian-like blur through Qt's QGraphicsBlurEffect (runs in C++)."""
     src = QImage(img)
@@ -268,6 +307,17 @@ class CamWidget(QWidget):
     def showEvent(self, e):
         self.start_stream()
         super().showEvent(e)
+        # the native window is (re)created and mapped after showEvent; apply then
+        QTimer.singleShot(0, self._update_input_region)
+
+    def _update_input_region(self):
+        """Clicks on the shadow margin go to the windows below (X11/XWayland only)."""
+        handle = self.windowHandle()
+        if QApplication.platformName() != "xcb" or not self.isVisible() or handle is None:
+            return
+        dpr = self.devicePixelRatioF()
+        set_input_region(int(handle.winId()), round(MARGIN.left() * dpr), round(MARGIN.top() * dpr),
+                         round(self.cw() * dpr), round(self.ch() * dpr))
 
     def hideEvent(self, e):
         self.stop_stream()
@@ -355,6 +405,7 @@ class CamWidget(QWidget):
     def resizeEvent(self, e):
         self._rebuild()
         self._build_shadow()
+        self._update_input_region()
         super().resizeEvent(e)
 
     # --- layout ---
