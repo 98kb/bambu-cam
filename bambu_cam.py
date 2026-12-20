@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["PySide6-Essentials>=6.7"]
+# dependencies = ["PySide6-Essentials==6.12.1"]
 # ///
 """Floating, draggable, always-on-top camera widget for Bambu Lab printers.
 
@@ -38,8 +38,8 @@ import time
 import tomllib
 from pathlib import Path
 
-from PySide6.QtCore import (QEasingCurve, QMargins, QPointF, QRect, QRectF, QSettings, QSize, Qt, QThread,
-                            QTimer, QVariantAnimation, Signal)
+from PySide6.QtCore import (QEasingCurve, QMargins, QPointF, QRect, QRectF, QSettings, QSize,
+                            QStandardPaths, Qt, QThread, QTimer, QVariantAnimation, Signal)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QFont, QFontMetricsF, QIcon, QImage,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
@@ -281,6 +281,30 @@ def _mqtt_str(b):
     return struct.pack(">H", len(b)) + b
 
 
+MAX_PACKET = 1 << 20  # a full report is about 10 KB
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _lights(v):
+    return isinstance(v, list) and all(isinstance(x, dict) for x in v)
+
+
+REPORT_FIELDS = {  # the report fields the widget reads, with their checks
+    "gcode_state": lambda v: isinstance(v, str), "subtask_name": lambda v: isinstance(v, str),
+    "nozzle_temper": _number, "nozzle_target_temper": _number,
+    "bed_temper": _number, "bed_target_temper": _number,
+    "mc_percent": _number, "mc_remaining_time": _number, "lights_report": _lights,
+}
+
+
+def clean_report(part):
+    """Only the fields the widget reads, and only with valid types; the printer is untrusted."""
+    return {k: v for k, v in part.items() if k in REPORT_FIELDS and REPORT_FIELDS[k](v)}
+
+
 def printer_reports(connect, code, serial, stop, outbox, keepalive=30):
     """Yield the `print` dict of each report the printer publishes on :8883.
     Commands queued in `outbox` (deque of dicts) are published from this thread."""
@@ -316,13 +340,17 @@ def printer_reports(connect, code, serial, stop, outbox, keepalive=30):
             return bytes(buf)
 
         def packet():
-            kind, size, shift = read(1)[0], 0, 0
-            while True:
+            kind, size = read(1)[0], 0
+            for shift in range(0, 28, 7):  # MQTT: at most 4 length bytes
                 b = read(1)[0]
                 size |= (b & 0x7F) << shift
-                shift += 7
                 if not b & 0x80:
-                    return kind >> 4, read(size)
+                    break
+            else:
+                raise ConnectionError("bad packet length")
+            if size > MAX_PACKET:
+                raise ConnectionError("packet too large")
+            return kind >> 4, read(size)
 
         request = _mqtt_str(f"device/{serial}/request".encode())
         s.settimeout(0.25)  # also how fast queued commands go out
@@ -343,8 +371,8 @@ def printer_reports(connect, code, serial, stop, outbox, keepalive=30):
                 report = json.loads(body[2 + topic_len:])
             except ValueError:
                 continue
-            if isinstance(report.get("print"), dict):
-                yield report["print"]
+            if isinstance(report, dict) and isinstance(report.get("print"), dict):
+                yield clean_report(report["print"])
 
 
 class Status(QThread):
@@ -1269,6 +1297,7 @@ def save_config(cfg):
     body = "".join(f"{k} = {json.dumps(str(cfg[k]))}\n"
                    for k in ("ip", "access_code", "model", "cert_sha256") if k in cfg)
     fd = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)  # O_CREAT sets the mode only for a new file
     with os.fdopen(fd, "w") as f:
         f.write(body)
 
@@ -1286,9 +1315,14 @@ def slicer_access_codes():
             data = json.loads(text[text.index("{"):text.rindex("}") + 1])
         except (OSError, ValueError):
             continue
+        if not isinstance(data, dict):
+            continue
         for key in ("access_code", "user_access_code"):
-            for serial, code in (data.get(key) or {}).items():
-                if code:
+            saved = data.get(key)
+            if not isinstance(saved, dict):
+                continue
+            for serial, code in saved.items():
+                if code and isinstance(code, str):
                     codes.setdefault(serial, code)
     return codes
 
@@ -1461,7 +1495,7 @@ class SetupDialog(QDialog):
     def __init__(self, cfg=None):
         super().__init__()
         self.setWindowTitle("Connect your printer")
-        arrow = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "bambu-cam-arrow.png"
+        arrow = runtime_dir() / "bambu-cam-arrow.png"
         glyph_icon("arrow").pixmap(24, 24).save(str(arrow))
         self.setStyleSheet(SETUP_STYLE + "QComboBox::down-arrow { image: url(%s); width: 12px;"
                            " height: 12px; }" % arrow.as_posix())
@@ -1663,6 +1697,12 @@ def prefer_xwayland(env):
         env["QT_QPA_PLATFORM"] = "xcb"
 
 
+def runtime_dir():
+    """The user's private runtime directory (0700); Qt checks its owner and mode."""
+    path = QStandardPaths.writableLocation(QStandardPaths.RuntimeLocation)
+    return Path(path or tempfile.mkdtemp(prefix="bambu-cam-"))
+
+
 def main():
     prefer_xwayland(os.environ)
     qapp = QApplication(sys.argv)
@@ -1673,7 +1713,7 @@ def main():
     qapp.setQuitOnLastWindowClosed(False)
 
     # single instance: a second launch asks the first to show itself
-    name = "bambu-cam"
+    name = str(runtime_dir() / "bambu-cam.sock")  # a private directory: no other user can take it
     probe = QLocalSocket()
     probe.connectToServer(name)
     if probe.waitForConnected(300):
@@ -1682,7 +1722,9 @@ def main():
         return
     QLocalServer.removeServer(name)
     server = QLocalServer()
-    server.listen(name)
+    server.setSocketOptions(QLocalServer.UserAccessOption)
+    if not server.listen(name):
+        print(f"bambu-cam: single-instance socket: {server.errorString()}", file=sys.stderr)
 
     cfg = load_config()
     if cfg is None:
@@ -1691,7 +1733,14 @@ def main():
             return
         cfg = dlg.config
     app = App(qapp, cfg)
-    server.newConnection.connect(lambda: (server.nextPendingConnection(), app.show()))
+    def on_launch():
+        while server.hasPendingConnections():
+            conn = server.nextPendingConnection()
+            conn.disconnected.connect(conn.deleteLater)
+            conn.disconnectFromServer()
+        app.show()
+
+    server.newConnection.connect(on_launch)
     app.show()
     sys.exit(qapp.exec())
 
