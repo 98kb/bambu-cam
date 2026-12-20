@@ -30,13 +30,14 @@ import time
 import tomllib
 from pathlib import Path
 
-from PySide6.QtCore import (QEasingCurve, QPointF, QRectF, QSettings, QSize, Qt, QThread,
+from PySide6.QtCore import (QEasingCurve, QMargins, QPointF, QRect, QRectF, QSettings, QSize, Qt, QThread,
                             QTimer, QVariantAnimation, Signal)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QFont, QFontMetricsF, QIcon, QImage,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                            QRadialGradient)
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGraphicsBlurEffect,
+                               QGraphicsPixmapItem, QGraphicsScene, QHBoxLayout, QLabel,
                                QLineEdit, QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout,
                                QWidget)
 
@@ -176,8 +177,28 @@ class Stream(QThread):
 # ---------- widget ----------
 
 RADIUS = 16
+MARGIN = QMargins(22, 14, 22, 34)  # room for the drop shadow; deeper below (light from above)
+SHADOW_LAYERS = ((0, 1, 110), (3, 5, 110), (12, 16, 170))  # (y offset, blur, alpha): contact, key, ambient
 BTN, PAD = 28, 4
 ICON_PEN = QColor(255, 255, 255, 235)
+
+
+def blurred(img, radius):
+    """Gaussian-like blur through Qt's QGraphicsBlurEffect (runs in C++)."""
+    src = QImage(img)
+    src.setDevicePixelRatio(1)  # blur in device pixels
+    scene = QGraphicsScene()
+    item = QGraphicsPixmapItem(QPixmap.fromImage(src))
+    effect = QGraphicsBlurEffect(blurRadius=radius, blurHints=QGraphicsBlurEffect.QualityHint)
+    item.setGraphicsEffect(effect)
+    scene.addItem(item)
+    out = QImage(img.size(), QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    scene.render(p, QRectF(out.rect()), QRectF(0, 0, img.width(), img.height()))
+    p.end()
+    out.setDevicePixelRatio(img.devicePixelRatio())
+    return out
 
 
 def rounded(rect, r):
@@ -196,7 +217,9 @@ class CamWidget(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setMouseTracking(True)
         self.setWindowTitle("Bambu Cam")
-        self.setMinimumSize(MIN_W, int(MIN_W / ASPECT))
+        self.setMinimumSize(MIN_W + MARGIN.left() + MARGIN.right(),
+                            int(MIN_W / ASPECT) + MARGIN.top() + MARGIN.bottom())
+        self.shadow = None
         self.image = self.cover = self.blur = None
         self.aspect = ASPECT
         self.text = "Starting…"
@@ -210,9 +233,10 @@ class CamWidget(QWidget):
         self.shadows = self.settings.value("shadows", 1, type=int)
         self.grain = self.settings.value("grain", 1, type=int)
         if not self.restoreGeometry(self.settings.value("geometry", b"")):
-            self.resize(480, 338)
+            self.set_width(480)
             scr = QApplication.primaryScreen().availableGeometry()
-            self.move(scr.right() - 500, scr.bottom() - 358)
+            self.move(scr.right() - self.frameGeometry().width() - 4,
+                      scr.bottom() - self.frameGeometry().height() - 4)
 
         self.cfg = cfg
         self.stream = None
@@ -251,7 +275,41 @@ class CamWidget(QWidget):
         self.state_changed.emit("paused")
         super().hideEvent(e)
 
-    # --- state ---
+    # --- geometry: the window is the content plus a transparent shadow margin ---
+
+    def crect(self):
+        return QRect(0, 0, self.cw(), self.ch())
+
+    def cw(self):
+        return self.width() - MARGIN.left() - MARGIN.right()
+
+    def ch(self):
+        return self.height() - MARGIN.top() - MARGIN.bottom()
+
+    def csize(self):
+        return QSize(self.cw(), self.ch())
+
+    def _build_shadow(self):
+        """Two-layer drop shadow (tight key + wide ambient), blurred once per size."""
+        dpr = self.devicePixelRatioF()
+        img = QImage(self.size() * dpr, QImage.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(dpr)
+        img.fill(Qt.transparent)
+        origin = QPointF(MARGIN.left(), MARGIN.top())
+        for dy, blur, alpha in SHADOW_LAYERS:
+            layer = QImage(img.size(), QImage.Format_ARGB32_Premultiplied)
+            layer.setDevicePixelRatio(dpr)
+            layer.fill(Qt.transparent)
+            lp = QPainter(layer)
+            lp.setRenderHint(QPainter.Antialiasing)
+            lp.fillPath(rounded(QRectF(self.crect()).translated(origin + QPointF(0, dy)), RADIUS),
+                        QColor(0, 0, 0, alpha))
+            lp.end()
+            img_p = QPainter(img)
+            img_p.drawImage(0, 0, blurred(layer, blur * dpr))
+            img_p.end()
+        self.shadow = img
+
 
     def on_frame(self, img):
         if self.text:
@@ -260,7 +318,7 @@ class CamWidget(QWidget):
         aspect = img.width() / img.height()
         if abs(aspect - self.aspect) > 0.01:
             self.aspect = aspect
-            self.set_width(self.width())
+            self.set_width(self.cw())
         self._rebuild()
         self.update()
 
@@ -284,7 +342,7 @@ class CamWidget(QWidget):
         if self.image is None:
             return
         dpr = self.devicePixelRatioF()
-        size = self.size() * dpr
+        size = self.csize() * dpr
         img = self.image.scaled(size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
         x, y = (img.width() - size.width()) // 2, (img.height() - size.height()) // 2
         self.cover = img.copy(x, y, size.width(), size.height())
@@ -296,6 +354,7 @@ class CamWidget(QWidget):
 
     def resizeEvent(self, e):
         self._rebuild()
+        self._build_shadow()
         super().resizeEvent(e)
 
     # --- layout ---
@@ -303,7 +362,7 @@ class CamWidget(QWidget):
     def _buttons(self):
         """Toolbar buttons, right to left: close, size, pin."""
         top = 10
-        x = self.width() - 10 - PAD - BTN
+        x = self.cw() - 10 - PAD - BTN
         out = {}
         for name in ("close", "size", "pin"):
             out[name] = QRectF(x, top + PAD, BTN, BTN)
@@ -349,7 +408,7 @@ class CamWidget(QWidget):
             p.drawLine(QPointF(c.x() + d, c.y() - d), QPointF(c.x() - d, c.y() + d))
         elif name == "size":
             d, k = 5.0, 3.2
-            grow = self.width() < 700
+            grow = self.cw() < 700
             for sx, sy in ((1, -1), (-1, 1)):
                 tip = QPointF(c.x() + sx * d, c.y() + sy * d)
                 if not grow:
@@ -384,13 +443,13 @@ class CamWidget(QWidget):
 
     def _paint_look(self, p):
         """Cinema look: smooth edge shadows and pixel grain, each at its own level."""
-        w, h = self.width(), self.height()
+        w, h = self.cw(), self.ch()
         shadow = SHADOWS[self.shadows]
         if shadow:
             start, corner, edge, height = shadow
             radial = QRadialGradient(QPointF(w / 2, h / 2), math.hypot(w, h) / 2)
             self._eased(radial, start, corner)
-            p.fillRect(self.rect(), radial)
+            p.fillRect(self.crect(), radial)
             band = h * height
             for y0, y1 in ((0, band), (h, h - band)):
                 g = QLinearGradient(0, y1, 0, y0)  # clear at the inner edge, dark at the rim
@@ -401,7 +460,7 @@ class CamWidget(QWidget):
             p.setRenderHint(QPainter.SmoothPixmapTransform, False)
             p.setCompositionMode(QPainter.CompositionMode_Overlay)
             p.setOpacity(GRAIN[self.grain])
-            p.drawTiledPixmap(self.rect(), self._grain_tile())
+            p.drawTiledPixmap(self.crect(), self._grain_tile())
             p.restore()
 
     def set_look(self, key, level):
@@ -412,17 +471,20 @@ class CamWidget(QWidget):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        frame = rounded(self.rect(), RADIUS)
+        if self.shadow is not None:
+            p.drawImage(0, 0, self.shadow)
+        p.translate(MARGIN.left(), MARGIN.top())
+        frame = rounded(self.crect(), RADIUS)
 
         p.setClipPath(frame)
         if self.cover is not None:
             p.drawImage(QPointF(0, 0), self.cover)
             self._paint_look(p)
         else:
-            g = QLinearGradient(0, 0, 0, self.height())
+            g = QLinearGradient(0, 0, 0, self.ch())
             g.setColorAt(0, QColor(38, 40, 46))
             g.setColorAt(1, QColor(18, 19, 22))
-            p.fillRect(self.rect(), g)
+            p.fillRect(self.crect(), g)
         p.setClipping(False)
 
         # status chip, bottom-left
@@ -434,9 +496,9 @@ class CamWidget(QWidget):
         p.setFont(font)
         label = "LIVE" if live else self.text
         fm = QFontMetricsF(font)
-        max_w = self.width() - 20 - 30
+        max_w = self.cw() - 20 - 30
         label = fm.elidedText(label, Qt.ElideRight, max_w)
-        chip = QRectF(10, self.height() - 10 - 24, 24 + fm.horizontalAdvance(label) + 10, 24)
+        chip = QRectF(10, self.ch() - 10 - 24, 24 + fm.horizontalAdvance(label) + 10, 24)
         self._glass(p, chip, 12, 0.55 + 0.45 * self.ui if live else 1.0)
         dot = QColor(52, 211, 120) if live else QColor(245, 180, 60)
         p.setPen(Qt.NoPen)
@@ -462,7 +524,7 @@ class CamWidget(QWidget):
         # hairline edge
         p.setPen(QPen(QColor(255, 255, 255, 38), 1))
         p.setBrush(Qt.NoBrush)
-        p.drawPath(rounded(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS))
+        p.drawPath(rounded(QRectF(self.crect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS))
 
     # --- input ---
 
@@ -470,7 +532,7 @@ class CamWidget(QWidget):
         if self.ui < 0.5:
             return None
         for name, r in self._buttons().items():
-            if r.contains(QPointF(pos)):
+            if r.contains(QPointF(pos) - QPointF(MARGIN.left(), MARGIN.top())):
                 return name
         return None
 
@@ -513,14 +575,15 @@ class CamWidget(QWidget):
             self.toggle_size()
 
     def toggle_size(self):
-        self.set_width(960 if self.width() < 700 else 480)
+        self.set_width(960 if self.cw() < 700 else 480)
 
     def set_width(self, w):
         w = max(MIN_W, min(MAX_W, int(w)))
-        self.resize(QSize(w, int(w / self.aspect)))
+        self.resize(QSize(w + MARGIN.left() + MARGIN.right(),
+                          int(w / self.aspect) + MARGIN.top() + MARGIN.bottom()))
 
     def wheelEvent(self, e):
-        self.set_width(self.width() * (1.1 if e.angleDelta().y() > 0 else 1 / 1.1))
+        self.set_width(self.cw() * (1.1 if e.angleDelta().y() > 0 else 1 / 1.1))
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape:
@@ -540,7 +603,7 @@ class CamWidget(QWidget):
     def reset_position(self):
         self.set_width(480)
         scr = self.screen().availableGeometry()
-        self.move(scr.right() - self.width() - 20, scr.bottom() - self.height() - 20)
+        self.move(scr.right() - self.width() - 4, scr.bottom() - self.height() - 4)
 
     def save_state(self):
         self.settings.setValue("geometry", self.saveGeometry())
@@ -679,7 +742,7 @@ class App:
         for label, px in SIZES:
             a = size.addAction(label)
             a.setCheckable(True)
-            a.setChecked(abs(w.width() - px) < 20)
+            a.setChecked(abs(w.cw() - px) < 20)
             group.addAction(a)
             a.triggered.connect(lambda _=False, px=px: w.set_width(px))
         m.addAction("Reset position", w.reset_position)
