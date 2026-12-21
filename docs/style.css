@@ -95,6 +95,9 @@ h3 { font-size: 1.5rem; font-weight: 700; line-height: 1.2; letter-spacing: -.01
 .systems li::marker { font-weight: 700; }
 code { font: .92em ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; }
 .file { white-space: nowrap; }
+#install-linux { scroll-margin-top: 1.5rem; }
+pre { margin-top: .75rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.copy { margin-top: .6rem; padding: .45rem .9rem; border: 0; border-radius: 8px; background: var(--button); color: var(--on-button); font: inherit; font-size: .92em; font-weight: 600; cursor: pointer; }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem 2rem; padding-block: 5rem 2.5rem; color: var(--ink); }
 footer > p { color: var(--soft); }
 .closing { flex: 1 0 100%; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2rem; padding-bottom: 5rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
