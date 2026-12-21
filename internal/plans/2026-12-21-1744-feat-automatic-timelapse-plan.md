@@ -14,6 +14,10 @@ execution: code
 
 - **Objective:** After each print, the user finds a finished timelapse video on their computer without starting or stopping anything.
 - **Product authority:** The repository owner confirmed the scope on 2026-12-21. Manual and full recording are not active scope.
+- **Means:** Keep selected camera frames on disk during the print and encode them with `ffmpeg` at the end (KTD1, KTD2).
+- **Authority:** The Product Contract wins on behavior. The Planning Contract wins on mechanism.
+- **Stop conditions:** Stop when a decision marked `session-settled` cannot work.
+- **Execution profile:** One pull request against `main`. The executor opens it. The owner merges it.
 - **Open blockers:** None.
 
 ---
@@ -145,18 +149,186 @@ stateDiagram-v2
 - On a desktop without a system tray, hiding the widget quits the app today, so R11 applies there instead of R9.
 - Not verified on a printer: how the camera behaves during a connection that lasts the full print.
 
-### Outstanding Questions
-
-**Deferred to Planning**
-
-- Which video format does the bundled LGPL `ffmpeg` encode that common players on Windows and Linux open?
-- How are frames kept during a print so that disk use stays limited in *Same length*?
-- Can the camera stay disconnected while the widget is hidden and no print is active?
-- What happens to captured frames after a crash or a failed save?
-- How does R20 reach the user on a desktop without a system tray?
-
 ### Sources / Research
 
 - `bambu_cam.py`: `Stream` supplies camera frames, `Status` supplies the print state, and `CamWidget.hideEvent` stops both.
 - `bambu_cam.py`: `STATES` maps the printer states, and `App.fill_menu` builds the menu that gets the new entry.
 - `build-deb.sh` lists `ffmpeg` under `Recommends`. `build-windows.sh` bundles an LGPL build.
+- `task_id`, `subtask_id` and `gcode_start_time` in the printer's MQTT report: the [ha-bambulab](https://github.com/greghesp/ha-bambulab/blob/main/custom_components/bambu_lab/pybambu/models.py) client uses the job name, `task_id` and `gcode_start_time` to tell two runs of one file apart. The IDs are `0` for local prints ([OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md)), and not every printer sends the start time.
+- GNOME suspends an idle computer unless a client of `org.gnome.SessionManager` inhibits it (`gsd-power-manager.c`). Chromium uses that interface and `org.freedesktop.PowerManagement` for the same purpose.
+- `packaging/windows/test_x1.py` already encodes with `libopenh264` from the bundled LGPL `ffmpeg`.
+
+---
+
+## Planning Contract
+
+### Key Technical Decisions
+
+- KTD1. **Frames are JPEG files in a private folder of the app until the video is saved.** The folder is under the app's local data folder, not `/tmp`, which can be in memory. Each video has its own folder with a small `clip.json` (name, date, mode). *Same length* starts with one frame every 2 seconds of printing. At 1800 frames it deletes every second one and doubles the interval, so it never holds more than 1800. *Longer for longer prints* keeps every frame, which is about 70 MB per hour at 200 KB per frame.
+- KTD2. **The video is H.264 in MP4 at 30 fps.** `ffmpeg` gets the frames through a pipe. The encoder is `libx264` when `ffmpeg` has it, otherwise `libopenh264`, which the LGPL build has. Common players on Windows and Linux open this format.
+- KTD3. **The capture rules are one class without Qt, sockets or a clock.** `Timelapse` receives reports, frames and the time, and hands a finished clip to a callback. The rules for R1 to R12, R17 and R21 are then testable with invented times.
+- KTD4. **A new status connection triggers the check for a different print (R10).** The printer states show the end of a print while the app is connected. After a new connection, a different job name, `task_id`, `subtask_id` or `gcode_start_time`, or a lower percentage, means a different print. Empty and `0` values are ignored. The first reports of a connection can be partial, so each field is compared once, at its first usable value. A later change on the same connection never splits a video.
+- KTD5. **Time that counts is the sum of short steps.** A 1-second timer adds at most 5 seconds per step to the printing time and to the 30 minutes of R21. A sleeping computer therefore adds nothing on any system.
+- KTD6. **The camera connects only while the widget is visible or a video is open.** The status connection stays open while the widget is visible or a timelapse mode is on. While hidden, the app decodes at most one frame per second.
+- KTD7. **Frames that remain after a crash, a kill or a logout become a video at the next start.** A failed save deletes its frames after the notification, because a retry at each start would repeat the notification and keep the disk full.
+- KTD8. **Quit waits for the video.** The widget closes, the tray stays until the video is saved, then the app ends. A launch during that time shows the widget again. After a failed save the tray stays for 10 more seconds, because Windows removes the notification with the icon.
+- KTD9. **On Linux the app holds a session-bus inhibitor through `libdbus` and `ctypes`.** It tries `org.gnome.SessionManager` with the flag for suspend only, then `org.freedesktop.PowerManagement`. Both leave the screen and a manual sleep alone (R16). `libdbus-1-3` is already a package dependency, and Qt's Python binding cannot send the unsigned numbers that these calls need. Windows uses `SetThreadExecutionState`.
+- KTD10. **The notification uses the tray icon, or `notify-send` on a desktop without a tray.** The Debian package recommends `libnotify-bin` for this.
+
+### High-Level Technical Design
+
+```mermaid
+flowchart LR
+  Status -- report --> Timelapse
+  Stream -- JPEG --> Timelapse
+  Timer -- time --> Timelapse
+  Timelapse -- finished clip --> Saver
+  Saver -- ffmpeg --> Video[Videos/Bambu Cam]
+  Timelapse -- open, printing --> App
+  App --> Tray & Awake[Keep awake]
+  App -- camera and status needed --> CamWidget
+  CamWidget --> Stream & Status
+```
+
+The state diagram in Key Flows governs `Timelapse`. *Completed* covers the time in `Saver`; the tray sign stays until the save ends (R19).
+
+### Assumptions
+
+- *Same length* reaches 30 seconds after 30 minutes of printing. A shorter print gives a shorter video (R6).
+- The R17 limit follows the capture interval at the start: 60 seconds of printing for *Same length*, 5 minutes for *Longer for longer prints*.
+- A video that starts and ends with the same name on the same day gets a number: `Benchy 2026-12-21 (2).mp4`.
+- After a lost connection, a print without IDs or a start time counts as the same print when its name is equal and its percentage is not lower.
+
+### Considered and not built
+
+- **Encoding during the print.** It would save disk space for *Longer for longer prints*, but a crash would damage the video. Reports of full disks would change this.
+- **A second try after a failed save.** See KTD7.
+- **An inhibitor for desktops without either interface of KTD9.** COSMIC is one: it suspends an idle computer, and its only inhibitor also keeps the screen on, which R16 excludes. There, an idle computer can still sleep during a print. The README names this. The owner can choose to accept a lit screen instead.
+
+### Deferred to Follow-Up Work
+
+- The website (`docs/`) goes live at each merge, before a release has the feature. Its `ffmpeg` sentence changes with that release.
+
+---
+
+## Implementation Units
+
+### U1. Capture rules
+
+- **Goal:** Decide from reports, frames and time which frames belong to which video.
+- **Requirements:** R1, R2, R3, R4, R6, R7, R8, R10, R11, R12, R17, R21
+- **Dependencies:** None
+- **Files:** `bambu_cam.py`, `packaging/test_timelapse.py`
+- **Approach:**
+  1. Add `task_id`, `subtask_id` and `gcode_start_time` to `REPORT_FIELDS`, and mark each report with its connection.
+  2. Add the clip (KTD1) and `Timelapse` (KTD3, KTD4, KTD5).
+  3. A write error of a frame is kept as the reason for R20 and does not stop the capture.
+- **Execution note:** Write the scenarios below first.
+- **Patterns to follow:** The plain test scripts in `packaging/`, which print `OK:` lines and exit with `FAIL:`.
+- **Test scenarios:** (the seam is `Timelapse` with invented times; it does not catch errors in the wiring of U3 and U4)
+  - Covers AE1. A print with three pauses gives one clip, and no frame from a pause is in it.
+  - Covers AE2. `PAUSE` then `FAILED` gives one clip.
+  - Covers AE3. *Same length* with 1 hour and 20 hours of printing gives 900 frames each, spread over the full print, and never more than 1800 files.
+  - Covers AE4. *Longer* with 1 hour of printing gives 360 frames, give or take one.
+  - Covers AE8. *Longer* with 40 seconds of printing gives no clip and no error.
+  - Covers AE13. 10 hours of printing without a frame gives one error and no clip.
+  - Covers AE14. After a new connection, a changed start time, a changed ID or a lower percentage gives a second clip. The same values, or a later percentage, continue the clip.
+  - Covers AE15. 30 minutes without a report completes the clip. A step of 8 hours during sleep counts as 5 seconds.
+  - `PREPARE` captures nothing. A start during `PAUSE` captures from the resume.
+  - *Off* completes the clip. A change between the modes changes only the next clip.
+  - A partial first report without IDs, then a full report with a changed ID, gives a second clip.
+  - A start time that changes during one connection does not split the clip.
+- **Verification:** The scenarios pass, and the class uses no Qt type.
+
+### U2. Save the video
+
+- **Goal:** Turn a finished clip into one video, or into one reason for a failure.
+- **Requirements:** R6, R7, R13, R14, R17, R20
+- **Dependencies:** U1
+- **Files:** `bambu_cam.py`, `packaging/test_timelapse.py`, `.github/workflows/windows.yml`
+- **Approach:**
+  1. Find `ffmpeg` next to the packaged Windows program first, then on the `PATH`.
+  2. Encode into the clip folder in a thread (KTD2), then copy to a name that did not exist before.
+  3. Remove characters that Windows does not allow from the job name.
+  4. At the start of the app, save the clips that remain (KTD7).
+- **Test scenarios:**
+  - 60 frames give an H.264 file of 2 seconds. The Windows workflow runs this with the bundled `ffmpeg`.
+  - Covers AE7. The same job on the same day gives a second file, and the first file is unchanged.
+  - Covers AE12. A folder that cannot be written gives one reason, no partial video and no remaining frames.
+  - A job named `a/b:c?` and an empty job name give valid file names.
+  - A folder with 60 frames from an earlier run becomes a video. One with 10 frames is deleted without a message.
+- **Verification:** The scenarios pass on Linux and in the Windows workflow.
+
+### U3. Connections that do not depend on the widget
+
+- **Goal:** Camera and status run when they are needed, visible or not.
+- **Requirements:** R9, R10
+- **Dependencies:** U1
+- **Files:** `bambu_cam.py`, `packaging/test_timelapse.py`
+- **Approach:** `CamWidget` starts and stops each connection by need (KTD6). Showing the widget does not restart a connection that runs. A hidden widget keeps the last picture and does no scaling.
+- **Test scenarios:** (simulated P1 with TLS on local ports; it does not prove the behavior of a real printer)
+  - Covers AE5. The app captures from a simulated printer while the widget is hidden.
+  - With the timelapse off, hiding the widget stops both connections, as today.
+  - With a mode on and no print, a hidden widget has a status connection and no camera connection.
+- **Verification:** `packaging/linux/test_restart.py` and `packaging/windows/test_tray.py` still pass.
+
+### U4. Menu, tray, notification and quit
+
+- **Goal:** The user can set the timelapse, see it and learn of a failure.
+- **Requirements:** R5, R8, R11, R12, R15, R19, R20
+- **Dependencies:** U1, U2, U3
+- **Files:** `bambu_cam.py`, `packaging/test_timelapse.py`
+- **Approach:**
+  1. Add the **Timelapse** submenu and store the choice in `QSettings`.
+  2. Give `tray_icon` a red dot. Amber wins when the camera is offline.
+  3. Complete the clip when the user connects a different printer. The pinned certificate, or the IP address without one, identifies the printer.
+  4. Quit as KTD8 says, also for the restart after an update.
+- **Test scenarios:**
+  - Covers AE11 and AE16. While hidden and capturing, or paused, the tooltip is *Bambu Cam · Capturing timelapse* and the dot is red.
+  - Covers AE6. Quit during a print saves a video before the process ends, and the next start makes a second one.
+  - Without `ffmpeg`, the menu says that it is needed, both modes are disabled and *Off* is checked.
+  - The choice survives a restart, and an unknown stored value means *Off*.
+  - Covers AE12. A failed save shows one notification.
+- **Verification:** One run of the app against the simulated printer gives one video, with the widget hidden and a pause.
+
+### U5. Keep the computer awake
+
+- **Goal:** An idle computer does not sleep while the app captures.
+- **Requirements:** R16, R21
+- **Dependencies:** U4
+- **Files:** `bambu_cam.py`, `packaging/test_timelapse.py`
+- **Approach:** Hold the inhibitor of KTD9 only while the print state is *Printing* and a video is open.
+- **Test scenarios:**
+  - Covers AE10 and AE15. The request is held while printing, and released on pause, at the end and after the 30 minutes.
+  - A computer without a session bus captures without an error.
+- **Verification:** On GNOME, `InhibitedActions` of the session manager shows the suspend flag during capture and not after it.
+
+### U6. README and package
+
+- **Goal:** Users know the menu, the folder, the light, the need for `ffmpeg` and the limit on COSMIC.
+- **Requirements:** R13, R15, R18
+- **Dependencies:** U4
+- **Files:** `README.md`, `build-deb.sh`, `packaging/windows/THIRD-PARTY.txt`, `build-windows.sh`
+- **Approach:** Say that X1 printers and the timelapse need `ffmpeg`. Correct comments that name only the X1 as its user. Recommend `libnotify-bin` (KTD10).
+- **Test expectation:** none -- text and package metadata.
+- **Verification:** The README tells users to keep the chamber light on.
+
+---
+
+## Verification Contract
+
+| Check | Command | Proves |
+|---|---|---|
+| Timelapse | `uv run --no-project --with PySide6-Essentials==6.12.1 packaging/test_timelapse.py` | U1 to U5 on Linux |
+| Relay | `uv run --no-project --with PySide6-Essentials==6.12.1 packaging/test_relay.py` | The X1 path still works |
+| Restart | `uv run --no-project --with PySide6-Essentials==6.12.1 packaging/linux/test_restart.py` | Quit and restart still work |
+| Windows build | GitHub Actions workflow *Windows build* | Tray and timelapse tests with the bundled `ffmpeg` |
+
+Not provable here, to report as unverified: the behavior of a real printer during bed heating, and a camera connection that lasts a full print.
+
+## Definition of Done
+
+- Each requirement has a passing check, or is named as unverified in the pull request.
+- The four checks above pass at the head commit.
+- Files in `docs/` are unchanged.
+- The diff has no code from abandoned attempts.
