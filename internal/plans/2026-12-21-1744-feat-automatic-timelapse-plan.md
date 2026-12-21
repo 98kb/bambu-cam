@@ -80,7 +80,7 @@ It also closes the camera connection when the widget is hidden, which is common 
 **Visibility**
 
 - R19. From the start of capture until the video is completed, pauses included, the tray icon shows a red dot and the text *Capturing timelapse*, with the widget visible or hidden. If the camera connection drops, the dot is amber, as it is today.
-- R20. When a video cannot be saved, the app shows one system notification with the reason. This includes a video that is shorter than 1 second because the camera gave too few frames. A video that R17 discards without a message does not count as a failure.
+- R20. When a video cannot be saved, the app shows one system notification with the reason. This includes a video that is shorter than 1 second because the camera gave too few frames. A video that R17 discards without a message does not count as a failure. If some frames could not be written, for example on a full disk, the app saves the video without them and one notification says that it is incomplete, with the reason.
 
 **Output**
 
@@ -123,6 +123,7 @@ stateDiagram-v2
 - AE9. **Covers R4, R17.** Given *Longer for longer prints*, when a print fails after 1 hour of printing, then its video is saved.
 - AE10. **Covers R16.** Given a computer that sleeps when idle, when a print runs overnight without a pause, then the video shows the full print.
 - AE12. **Covers R20.** Given a full disk, when a print ends and its video cannot be saved, then one notification gives the reason.
+- AE17. **Covers R20.** Given a disk that is full for a part of a print, when the print ends and its video can be saved, then one notification says that the video is incomplete and gives the reason.
 - AE13. **Covers R17, R20.** Given a timelapse mode is on, when the camera gives no picture during a 10-hour print, then no video is saved and one notification gives the reason.
 - AE14. **Covers R10.** Given the status connection is lost during a print, when it returns while the same job prints again, then there are two videos.
 - AE15. **Covers R21.** Given a print in progress, when the printer is switched off, then after 30 minutes the video is completed and the computer can sleep.
@@ -170,7 +171,7 @@ stateDiagram-v2
 - KTD4. **A new status connection triggers the check for a different print (R10).** The printer states show the end of a print while the app is connected. After a new connection, a different job name, `task_id`, `subtask_id` or `gcode_start_time`, or a lower percentage, means a different print. Empty and `0` values are ignored. The first reports of a connection can be partial, so each field is compared once, at its first usable value. A later change on the same connection never splits a video.
 - KTD5. **Time that counts is the sum of short steps.** A 1-second timer adds at most 5 seconds per step to the printing time and to the 30 minutes of R21. A sleeping computer therefore adds nothing on any system.
 - KTD6. **The camera connects only while the widget is visible or a video is open.** The status connection stays open while the widget is visible or a timelapse mode is on. While hidden, the app decodes at most one frame per second.
-- KTD7. **Frames that remain after a crash, a kill or a logout become a video at the next start.** A failed save deletes its frames after the notification, because a retry at each start would repeat the notification and keep the disk full.
+- KTD7. **Frames that remain after a crash, a kill or a logout become a video at the next start.** A failed save deletes its frames after the notification, because a retry at each start would repeat the notification and keep the disk full. The app copies a video to the Videos folder under a temporary name and then renames it, so a kill during the copy leaves no partial video under a final name.
 - KTD8. **Quit waits for the video.** The widget closes, the tray stays until the video is saved, then the app ends. A launch during that time shows the widget again. After a failed save the tray stays for 10 more seconds, because Windows removes the notification with the icon.
 - KTD9. **On Linux the app holds a session-bus inhibitor through `libdbus` and `ctypes`.** It tries `org.gnome.SessionManager` with the flag for suspend only, then `org.freedesktop.PowerManagement`. Both leave the screen and a manual sleep alone (R16). `libdbus-1-3` is already a package dependency, and Qt's Python binding cannot send the unsigned numbers that these calls need. Windows uses `SetThreadExecutionState`.
 - KTD10. **The notification uses the tray icon, or `notify-send` on a desktop without a tray.** The Debian package recommends `libnotify-bin` for this.

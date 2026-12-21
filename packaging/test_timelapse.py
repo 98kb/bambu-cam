@@ -4,6 +4,7 @@ The rules run with invented times. The rest needs ffmpeg and openssl. It uses it
 
 Usage: uv run --no-project --with PySide6-Essentials==6.12.1 packaging/test_timelapse.py
 """
+import errno
 import json
 import os
 import shutil
@@ -269,6 +270,33 @@ def test_video():
     check(sorted(VIDEOS.iterdir()) == before, "a failed save left a file")
 
 
+def test_killed_copy():
+    """The app is killed while it copies a video: no part of it shows, and the next start saves it once."""
+    before = sorted(VIDEOS.iterdir())
+    clip = bambu_cam.Clip(FRAMES / "copy", "longer", "Copy", "2026-12-21")
+    for _ in range(30):
+        clip.offer(picture((200, 60, 40)))
+        clip.printed += 10
+
+    def killed(src, dst):
+        dst.write(src.read(1000))
+        raise KeyboardInterrupt
+
+    shutil.copyfileobj, real = killed, shutil.copyfileobj
+    try:
+        bambu_cam.Saver(clip).run()
+        check(False, "the copy was not killed")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        shutil.copyfileobj = real
+    check(sorted(VIDEOS.glob("*.mp4")) == [p for p in before if p.suffix == ".mp4"], "a partial video remains")
+    saver = bambu_cam.Saver(bambu_cam.Clip.load(clip.folder))
+    saver.run()
+    check(saver.error == "", saver.error)
+    check(sorted(VIDEOS.iterdir()) == sorted([*before, VIDEOS / "Copy 2026-12-21.mp4"]), "not one video after the kill")
+
+
 # ---------- the app with a simulated printer ----------
 
 RED, BLUE = (200, 60, 40), (20, 60, 200)  # the test shows red for printing and blue for a pause
@@ -339,7 +367,7 @@ def pause(seconds):
 def start():
     app = bambu_cam.App(QAPP, {"ip": Printer.IP, "access_code": "12345678", "model": "p1"})
     app.messages = []
-    app.tray.showMessage = lambda title, text, icon: app.messages.append(text)
+    app.tray.showMessage = lambda title, text, icon: app.messages.append((title, text))
     app.show()
     return app
 
@@ -449,13 +477,28 @@ def test_app():
     check(bambu_cam.same_printer(app.widget.cfg, {"ip": Printer.IP}), "the same address")
     check(not bambu_cam.same_printer(app.widget.cfg, other), "another certificate")
 
+    def full(path, data):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    Path.write_bytes, real = full, Path.write_bytes
+    wait("full disk", lambda: app.timelapse.clip.error)
+    Path.write_bytes = real
+    printer.report["gcode_state"] = "FAILED"
+    wait("incomplete video", lambda: len(videos()) == 4 and not app.capturing)
+    check(app.messages == [("Timelapse incomplete", f"Benchy: {os.strerror(errno.ENOSPC)}")],
+          f"messages after a full disk: {app.messages}")
+    app.messages.clear()
+    printer.report["gcode_state"] = "RUNNING"
+    wait("print after the full disk", lambda: app.timelapse.printing)
+    pause(2)
+
     blocked = TMP / "file"
     bambu_cam.videos_folder = lambda: blocked / "Bambu Cam"
     printer.report["gcode_state"] = "FAILED"
     wait("notification", lambda: app.messages)
     pause(0.3)
     bambu_cam.videos_folder = lambda: VIDEOS
-    check(len(app.messages) == 1 and app.messages[0].startswith("Benchy: "), f"messages: {app.messages}")
+    check([(title, text[:8]) for title, text in app.messages] == [("Timelapse not saved", "Benchy: ")], f"messages: {app.messages}")
     app.linger = 0  # do not wait for the notification
     stop(app)
     check(list(FRAMES.iterdir()) == [], "frames remain")
@@ -490,7 +533,7 @@ def test_no_ffmpeg():
 
 
 TESTS = [test_pause, test_length, test_too_short, test_connection, test_lost_printer, test_modes,
-         test_video, test_app, test_next_start, test_no_ffmpeg]
+         test_video, test_killed_copy, test_app, test_next_start, test_no_ffmpeg]
 QAPP = bambu_cam.QApplication([])
 QAPP.setQuitOnLastWindowClosed(False)
 

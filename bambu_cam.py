@@ -670,16 +670,22 @@ def videos_folder():
     return Path(QStandardPaths.writableLocation(QStandardPaths.MoviesLocation)) / "Bambu Cam"
 
 
-def create_video(folder, job, date):
-    """Create a file with a name that did not exist before: "job date.mp4", "job date (2).mp4", …"""
+def move_video(part, folder, job, date):
+    """Give a complete video a name that did not exist before: "job date.mp4", "job date (2).mp4", …"""
     job = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", job)
     job = job.encode(errors="ignore")[:180].decode(errors="ignore").strip(" .") or "Print"
-    folder.mkdir(parents=True, exist_ok=True)
     for n in itertools.count(1):
+        video = folder / f"{job} {date}{f' ({n})' if n > 1 else ''}.mp4"
         try:
-            return open(folder / f"{job} {date}{f' ({n})' if n > 1 else ''}.mp4", "xb")
+            open(video, "xb").close()  # reserve the name: a rename can replace a file
         except FileExistsError:
-            pass
+            continue
+        try:
+            os.replace(part, video)
+        except OSError:
+            video.unlink()
+            raise
+        return
 
 
 class Saver(QThread):
@@ -745,15 +751,17 @@ class Saver(QThread):
             raise OSError(full if full in text else (text.splitlines() or ["ffmpeg failed."])[-1])
 
     def _publish(self, video):
-        with open(video, "rb") as src, create_video(videos_folder(), self.clip.name, self.clip.date) as dst:
-            try:
+        folder = videos_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        part = folder / f".{self.clip.folder.name}.part"  # after a kill, the next start writes it again
+        try:
+            with open(video, "rb") as src, open(part, "wb") as dst:
                 shutil.copyfileobj(src, dst)
-                dst.flush()
-            except OSError:
-                with contextlib.suppress(OSError):  # it writes the rest again
-                    dst.close()
-                os.unlink(dst.name)
-                raise
+            move_video(part, folder, self.clip.name, self.clip.date)
+        except OSError:
+            with contextlib.suppress(OSError):
+                part.unlink()
+            raise
 
 
 def inhibit_sleep():
@@ -1708,7 +1716,7 @@ class App:
 
     def on_clip(self, clip, error):
         if error:
-            self.notify(clip, error)
+            self.notify("Timelapse not saved", clip, error)
         else:
             self.save(clip)
 
@@ -1721,11 +1729,13 @@ class App:
     def on_saved(self, saver):
         self.savers.discard(saver)
         if saver.error:
-            self.notify(saver.clip, saver.error)
+            self.notify("Timelapse not saved", saver.clip, saver.error)
+        elif saver.clip.error:
+            self.notify("Timelapse incomplete", saver.clip, saver.clip.error)
         self.follow_timelapse()
 
-    def notify(self, clip, reason):
-        title, text = "Timelapse not saved", f"{clip.name or 'Print'}: {reason}"
+    def notify(self, title, clip, reason):
+        text = f"{clip.name or 'Print'}: {reason}"
         if self.tray:
             self.tray.showMessage(title, text, QSystemTrayIcon.Warning)
             self.linger = time.monotonic() + 10
