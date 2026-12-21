@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Build dist/bambu-cam-<version>-setup.exe: the app (PyInstaller folder with Python + PySide6),
+# Build dist/bambu-cam-setup.exe: the app (PyInstaller folder with Python + PySide6),
 # ffmpeg, and an Inno Setup installer. Runs on Windows in Git Bash; needs uv, curl and
 # Inno Setup 6 (ISCC, or set ISCC to its path).
+# The download links need this file name in every release, so it has no version.
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION="${VERSION:-1.0.0}"
@@ -50,4 +51,4 @@ cp packaging/windows/{THIRD-PARTY,GPL-3.0}.txt "$APP/licenses/"
 win() { cygpath -w "$PWD/$1"; }
 "$ISCC" -Q "-DAppVersion=$VERSION" "-DAppDir=$(win "$APP")" "-DAppIcon=$(win "$STAGE/bambu-cam.ico")" \
     "-O$(win dist)" packaging/windows/bambu-cam.iss
-echo "dist/bambu-cam-$VERSION-setup.exe"
+echo "dist/bambu-cam-setup.exe"
