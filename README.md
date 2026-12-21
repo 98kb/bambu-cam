@@ -1,110 +1,65 @@
 <p align="center">
-  <img src="packaging/bambu-cam.svg" width="112" alt="Bambu Cam icon">
-</p>
-
-<h1 align="center">Bambu Cam</h1>
-
-<p align="center">
-  <b>Your Bambu Lab printer, always in view.</b><br>
-  A floating, always-on-top camera widget for Linux and Windows.
+  <a href="https://98kb.github.io/bambu-cam/"><img src="docs/og.jpg" width="100%" alt="Bambu Cam: a floating camera window that shows a 3D print in progress, with the headline Your print, always in view"></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/printers-X1%20%C2%B7%20P1%20%C2%B7%20A1-00AE42?style=flat-square&labelColor=24292f" alt="Printers: X1, P1, A1">
-  <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20Windows-3b434b?style=flat-square&labelColor=24292f" alt="Platform: Linux, Windows">
-  <img src="https://img.shields.io/badge/python-3.11%2B-3b434b?style=flat-square&labelColor=24292f" alt="Python 3.11+">
-  <img src="https://img.shields.io/badge/Qt-PySide6-3b434b?style=flat-square&labelColor=24292f" alt="Qt: PySide6">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3b434b?style=flat-square&labelColor=24292f" alt="License: MIT"></a>
+  <a href="https://github.com/98kb/bambu-cam/releases/download/v1.9.0/bambu-cam-1.9.0-setup.exe"><img src=".github/readme/windows.png" height="66" alt="Download for Windows"></a>
+  &nbsp;
+  <a href="https://github.com/98kb/bambu-cam/releases/download/v1.9.0/bambu-cam_1.9.0_amd64.deb"><img src=".github/readme/linux.png" height="66" alt="Download for Linux"></a>
 </p>
 
 <p align="center">
-  <img src="docs/preview.svg" width="680" alt="Bambu Cam on hover: printer state, temperatures, toolbar and print progress">
-</p>
-
-<p align="center">
+  A small live camera window for Bambu Lab printers. It floats on top of your other work.<br>
+  <a href="https://98kb.github.io/bambu-cam/"><b>Try the demo</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#use">Use</a> ·
-  <a href="#configuration">Configuration</a>
+  <a href="#configuration">Configuration</a> ·
+  <a href="#build">Build</a>
 </p>
 
----
+<p align="center"><sub>Unofficial. Bambu Cam is not affiliated with or endorsed by Bambu Lab.</sub></p>
 
-## Features
+## What it does
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><b>📷 Live camera</b><br>Straight from the printer on your local network. No cloud account.</td>
-    <td width="50%" valign="top"><b>📊 Print status</b><br>Hover to see the state, job, progress, time left, and nozzle and bed temperature.</td>
-  </tr>
-  <tr>
-    <td valign="top"><b>💡 Chamber light</b><br>Switch the light on and off from the toolbar.</td>
-    <td valign="top"><b>📌 Stays out of the way</b><br>Keep on top, in one of three sizes.</td>
-  </tr>
-</table>
+- **Live camera.** The picture comes straight from the printer on your local network. You need no cloud account.
+- **Print status.** Point at the window to see the state, job, progress, time left, and nozzle and bed temperatures.
+- **Chamber light.** Switch the light on and off from the toolbar.
+- **Always in view.** Keep it on top of other windows, at any size.
 
-## Supported printers
-
-| Printer | Camera |
-|---|---|
-| X1, X1 Carbon, X1E | RTSPS on port 322 (needs `ffmpeg`) |
-| P1P, P1S, A1, A1 mini | JPEG stream on port 6000 |
-
-The printer must be on the same network as your computer. You need its
-**access code**. The printer shows it on its screen, in the network (WLAN)
-settings.
+It supports the X1, X1 Carbon, X1E, P1P, P1S, A1 and A1 mini.
 
 ## Install
 
-### Debian / Ubuntu package
+### Windows
 
-Download `bambu-cam_<version>_amd64.deb` from the
-[latest release](https://github.com/98kb/bambu-cam/releases/latest), then
-install it:
+1. [Download the installer](https://github.com/98kb/bambu-cam/releases/download/v1.9.0/bambu-cam-1.9.0-setup.exe) and run it. It installs for your user only and needs no administrator rights.
+2. The installer is not signed, so Windows SmartScreen shows *Windows protected your PC*. Select **More info**, then **Run anyway**.
+3. Start **Bambu Cam** from the Start menu.
 
-```sh
-sudo apt install ./bambu-cam_1.8.1_amd64.deb
-```
+> [!NOTE]
+> The Windows version is new. An automated test on Windows Server 2025 showed the video of a simulated X1.
+> A real printer, the tray icon, automatic start, and Windows 10 and 11 are not tested yet.
+> Please [report any problem](https://github.com/98kb/bambu-cam/issues).
 
-Then start **Bambu Cam** from the application menu.
+### Debian and Ubuntu
 
-### Build the package
+1. [Download the package](https://github.com/98kb/bambu-cam/releases/download/v1.9.0/bambu-cam_1.9.0_amd64.deb).
+2. Install it from the download folder:
 
-```sh
-VERSION=1.8.1 ./build-deb.sh          # needs uv and dpkg-deb
-sudo apt install ./dist/bambu-cam_1.8.1_amd64.deb
-```
+   ```sh
+   sudo apt install ./bambu-cam_1.9.0_amd64.deb
+   ```
 
-### Windows installer
+3. Start **Bambu Cam** from the application menu.
 
-Download `bambu-cam-<version>-setup.exe` from the
-[latest release](https://github.com/98kb/bambu-cam/releases/latest) and run it.
-It installs for your user only (no administrator rights) and adds
-**Bambu Cam** to the Start menu.
+X1 printers also need `ffmpeg`. The Windows installer already includes it.
 
-The installer is not signed. Windows SmartScreen shows *Windows protected
-your PC*. Select **More info**, then **Run anyway**.
+### Connect your printer
 
-The installer bundles Python, Qt and `ffmpeg` (FFmpeg 8.1, LGPL build from
-[BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds)). Their licenses
-are in the `licenses` folder of the installation.
-
-### Build the Windows installer
-
-The GitHub Actions workflow *Windows build* builds it. To build on Windows,
-run this in Git Bash (needs uv and Inno Setup 6):
-
-```sh
-VERSION=1.6.0 ./build-windows.sh
-```
-
-### Run from source
-
-```sh
-uv run bambu_cam.py
-```
-
-`uv` reads the dependencies from the script header. Without `uv`, install
-`PySide6-Essentials` (6.7 or later) and run `python3 bambu_cam.py`.
+Pick your printer from the list and enter its **access code**. The code is on the
+printer screen, under *Settings → Network (WLAN) → Access Code*. The printer and
+the computer must be on the same network. On X1 printers, also turn on *LAN Mode
+Liveview*.
 
 ## Use
 
@@ -136,13 +91,40 @@ If the printer gets a new certificate (for example, after a reset), the widget
 shows *printer certificate changed*. Then use *Printer settings…* to connect
 again.
 
-## Notes
+| Printer | Camera connection |
+|---|---|
+| X1, X1 Carbon, X1E | RTSPS on port 322 (needs `ffmpeg`) |
+| P1P, P1S, A1, A1 mini | JPEG stream on port 6000 |
 
-- On Wayland the widget runs through XWayland, so it can stay on top and
-  position itself. Set `QT_QPA_PLATFORM=wayland` to opt out.
+On Wayland the widget runs through XWayland, so it can stay on top and position
+itself. Set `QT_QPA_PLATFORM=wayland` to opt out.
+
+## Build
+
+**Run from source.** `uv` reads the dependencies from the script header. Without
+`uv`, install `PySide6-Essentials` (6.7 or later) and run `python3 bambu_cam.py`.
+
+```sh
+uv run bambu_cam.py
+```
+
+**Debian package.** This needs uv and `dpkg-deb`. The result is in `dist/`.
+
+```sh
+VERSION=1.9.0 ./build-deb.sh
+```
+
+**Windows installer.** The GitHub Actions workflow *Windows build* builds it. To
+build on Windows, run this in Git Bash (needs uv and Inno Setup 6):
+
+```sh
+VERSION=1.9.0 ./build-windows.sh
+```
+
+The installer bundles Python, Qt and `ffmpeg` (FFmpeg 8.1, LGPL build from
+[BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds)). Their licenses
+are in the `licenses` folder of the installation.
 
 ## License
 
-[MIT](LICENSE)
-
-Bambu Cam is not affiliated with or endorsed by Bambu Lab.
+[MIT](LICENSE). The website fonts in `docs/fonts` use the SIL Open Font License.
