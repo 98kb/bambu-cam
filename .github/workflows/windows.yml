@@ -48,6 +48,8 @@ jobs:
           echo "ISCC=$RUNNER_TEMP/inno/ISCC.exe" >> "$GITHUB_ENV"
       - name: Build
         run: ./build-windows.sh
+      - name: Switch the taskbar colour
+        run: build/windows/venv/Scripts/python.exe packaging/windows/test_tray.py
       - name: Install and start
         shell: pwsh
         run: |
