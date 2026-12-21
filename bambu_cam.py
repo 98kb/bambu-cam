@@ -15,7 +15,7 @@ Config: ~/.config/bambu-cam/config.toml, on Windows %APPDATA%\\bambu-cam\\config
 Controls: drag = move, wheel = resize, double-click = toggle size,
 hover = glass toolbar (lamp, keep on top, size, close) and printer status (MQTT :8883),
 right-click or tray icon = full menu, Esc = hide to tray.
-Only one instance runs; launching again shows the widget.
+Only one instance runs; launching again shows the widget, or restarts it after an update.
 On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 """
 
@@ -1140,6 +1140,7 @@ class CamWidget(QWidget):
 
     def shutdown(self):
         self.save_state()
+        self.settings.sync()  # a restart runs no destructor
         self.hide()
         self.stop_stream()
         for t in [*self.retired]:
@@ -1780,7 +1781,20 @@ def runtime_dir():
     return Path(path or tempfile.mkdtemp(prefix="bambu-cam-"))
 
 
+def script_stamp():
+    """Identifies the installed file of this app: a package update replaces it.
+    None while the file is missing, and on Windows, where setup cannot replace a running app."""
+    if WINDOWS:
+        return None
+    try:
+        st = os.stat(__file__)
+    except OSError:
+        return None
+    return st.st_ino, st.st_mtime_ns
+
+
 def main():
+    started_from = script_stamp()
     prefer_xwayland(os.environ)
     qapp = QApplication(sys.argv)
     qapp.setApplicationName("bambu-cam")
@@ -1812,16 +1826,26 @@ def main():
             return
         cfg = dlg.config
     app = App(qapp, cfg)
+    updated = False
+
     def on_launch():
+        nonlocal updated
         while server.hasPendingConnections():
             conn = server.nextPendingConnection()
             conn.disconnected.connect(conn.deleteLater)
             conn.disconnectFromServer()
-        app.show()
+        updated = script_stamp() not in (None, started_from)
+        if updated:
+            qapp.quit()
+        else:
+            app.show()
 
     server.newConnection.connect(on_launch)
     app.show()
-    sys.exit(qapp.exec())
+    code = qapp.exec()
+    if updated:  # become the new version
+        os.execv(sys.executable, sys.orig_argv)
+    sys.exit(code)
 
 
 if __name__ == "__main__":
