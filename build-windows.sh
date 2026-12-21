@@ -7,7 +7,9 @@ cd "$(dirname "$0")"
 VERSION="${VERSION:-1.0.0}"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad VERSION: $VERSION" >&2; exit 1; }
 ISCC="${ISCC:-iscc}"
+# Exact interpreter build. Bump deliberately; the build stops if the bundled versions differ.
 PY_VERSION="3.12.11"
+OPENSSL_VERSION="OpenSSL 3.5.4 30 Sep 2025"
 # FFmpeg 8.1 LGPL shared build by BtbN/FFmpeg-Builds. Month-end builds stay published.
 # Bump deliberately: new tag, file and SHA-256 from the release page.
 FFMPEG_URL="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-win64-lgpl-shared-8.1.zip"
@@ -19,9 +21,8 @@ mkdir -p "$STAGE/ffmpeg" dist
 # Python (python-build-standalone via uv, which checks its SHA-256) and pinned packages
 uv venv --quiet --python "cpython-$PY_VERSION-windows-x86_64-none" --managed-python "$STAGE/venv"
 PY="$STAGE/venv/Scripts/python.exe"
-got="$("$PY" -I -c 'import platform, ssl; print(platform.python_version()); print(ssl.OPENSSL_VERSION)')"
-echo "bundled: ${got//$'\n'/, }"
-[ "${got%%$'\n'*}" = "$PY_VERSION" ] || { echo "unexpected bundled Python: $got" >&2; exit 1; }
+got="$("$PY" -I -c 'import platform, ssl; print(platform.python_version(), ssl.OPENSSL_VERSION)' | tr -d '\r')"
+[ "$got" = "$PY_VERSION $OPENSSL_VERSION" ] || { echo "unexpected bundled Python: $got" >&2; exit 1; }
 uv pip install --quiet --python "$PY" --require-hashes \
     -r packaging/requirements.txt -r packaging/windows/requirements.txt
 
