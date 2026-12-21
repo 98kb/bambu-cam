@@ -46,7 +46,7 @@ h3 { font-size: 1.5rem; font-weight: 700; line-height: 1.2; letter-spacing: -.01
 
 .widget { --w: 100%; container-type: inline-size; position: relative; width: var(--w); aspect-ratio: 16 / 9; border-radius: 16px; background: #15181a; color: #fff; font-size: 12px; line-height: 1; user-select: none; cursor: grab; translate: var(--x, 0) var(--y, 0); box-shadow: 0 1px 2px #0007, 0 6px 10px #0004, 0 34px 60px -8px #0009; transition: width .7s cubic-bezier(.16, 1, .3, 1); }
 .widget:active { cursor: grabbing; }
-.widget.small { --w: min(320px, 100%); }
+.widget.small { --w: min(320px, 75%); }
 .widget canvas { display: block; width: 100%; height: 100%; border-radius: inherit; }
 .widget::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 1px solid #ffffff2e; pointer-events: none; }
 .glass { background: linear-gradient(#fff3, #ffffff12 50%, #ffffff1a), #0c0c1073; backdrop-filter: blur(14px) saturate(1.4); box-shadow: inset 0 0 0 1px #ffffff30; }
