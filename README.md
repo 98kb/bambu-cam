@@ -46,7 +46,7 @@ It supports the X1, X1 Carbon, X1E, P1P, P1S, A1 and A1 mini.
 1. Add the apt repository and install the package:
 
    ```sh
-   sudo curl -fsSLo /etc/apt/keyrings/bambu-cam.gpg https://bambu-cam.98kb.dev/bambu-cam.gpg
+   sudo wget -qO /etc/apt/keyrings/bambu-cam.gpg https://bambu-cam.98kb.dev/bambu-cam.gpg
    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/bambu-cam.gpg] https://github.com/98kb/bambu-cam/releases/latest/download /" | sudo tee /etc/apt/sources.list.d/bambu-cam.list
    sudo apt update && sudo apt install bambu-cam
    ```

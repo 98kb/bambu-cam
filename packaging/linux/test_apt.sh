@@ -19,7 +19,7 @@ cp -r "$NEW" "$TMP/www/new"
 cp -r "$NEW" "$TMP/www/changed"
 sed -i 's/^Version: .*/Version: 99/' "$TMP/www/changed/Packages"
 cp "$ROOT/docs/bambu-cam.gpg" "$TMP/www/"
-sed -n '/^   sudo curl .*bambu-cam.gpg/,/^   ```/{/```/d;p}' "$ROOT/README.md" > "$TMP/www/install.sh"
+sed -n '/^   sudo wget .*bambu-cam.gpg/,/^   ```/{/```/d;p}' "$ROOT/README.md" > "$TMP/www/install.sh"
 [ "$(wc -l < "$TMP/www/install.sh")" = 3 ]
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=test -keyout "$TMP/tls/key" -out "$TMP/tls/cert" \
@@ -69,7 +69,8 @@ quiet() { "$@" > /tmp/out 2>&1 < /dev/null || { cat /tmp/out; echo "FAIL: $*"; e
 version() { dpkg-query -W -f '${Version}' bambu-cam; }
 is() { [ "$2" = "$3" ] || { cat /tmp/out; echo "FAIL: $1: expected '$3', got '$2'"; exit 1; }; echo "  OK: $1"; }
 quiet apt-get update
-quiet apt-get install -y --no-install-recommends ca-certificates curl sudo
+# only what a default desktop has: Ubuntu has wget but no curl
+quiet apt-get install -y --no-install-recommends ca-certificates wget sudo
 cp /tls/cert /usr/local/share/ca-certificates/test.crt
 quiet update-ca-certificates
 mkdir -p /etc/apt/keyrings
