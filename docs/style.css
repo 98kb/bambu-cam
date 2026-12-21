@@ -50,7 +50,7 @@ h3 { font-size: 1.5rem; font-weight: 700; line-height: 1.2; letter-spacing: -.01
 .tour { isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); column-gap: clamp(2rem, 5vw, 5rem); }
 .tour > section { position: relative; z-index: 1; grid-column: 1; min-height: 88vh; display: flex; flex-direction: column; justify-content: center; }
 .tour > .hero { min-height: calc(100vh - 5rem); padding-bottom: 5rem; }
-.stage { grid-column: 2; grid-row: 1 / span 5; position: sticky; z-index: 2; top: 0; height: 100vh; margin-top: -5rem; display: grid; place-items: center; pointer-events: none; }
+.stage { grid-column: 2; grid-row: 1 / span 6; position: sticky; z-index: 2; top: 0; height: 100vh; margin-top: -5rem; display: grid; place-items: center; pointer-events: none; }
 .stage > * { pointer-events: auto; }
 .stage.under { z-index: 0; }
 

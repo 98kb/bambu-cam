@@ -12,6 +12,7 @@ const LAYERS = 150, SEGMENTS = 120;      // of the vase
 const LAYER_H = 2.3, TILT = 0.3;         // px per layer; how far the camera looks down
 const NOZZLE_Y = 268, CENTER_X = 610;    // the nozzle keeps its height and the bed moves down
 const LAYER_MS = 1100, START = 0.42, PRINT_MINUTES = 143;
+const CLIP_MS = 10000, CLIP_HOLD = 1.2;  // the timelapse shows the finished vase until 1.2 times its length
 
 const vase = Object.assign(document.createElement("canvas"), { width: 520, height: 520 });
 const vctx = vase.getContext("2d");
@@ -114,6 +115,7 @@ function glow(x, y, radius, color) {
   ctx.fillRect(x - radius, y - radius, 2 * radius, 2 * radius);
 }
 
+let clip = null;                         // position in the timelapse, or null for the live picture
 let lamp = 1;                            // brightness of the chamber light, 0 to 1
 function draw(progress) {
   const total = LAYERS * SEGMENTS, done = Math.floor(progress * total);
@@ -150,7 +152,7 @@ function setLamp(on) {
   document.querySelector("meta[name=theme-color]").content = on ? "#ff7a1f" : "#15100c";
   if (still) {
     lamp = on ? 1 : 0;
-    draw(START);
+    draw(clip === null ? START : 1);
   }
 }
 const toggleSize = () => widget.classList.toggle("small");
@@ -185,6 +187,13 @@ widget.onpointermove = (e) => {
 };
 widget.onpointerup = widget.onpointercancel = () => (grip = null);
 
+function setTimelapse(on) {
+  if (on === (clip !== null)) return;
+  clip = on ? 0 : null;
+  widget.querySelector(".live").textContent = on ? "TIMELAPSE" : "LIVE";
+  if (still) draw(on ? 1 : START);
+}
+
 // Each part of the tour shows its feature on the widget.
 const tour = new IntersectionObserver((entries) => {
   for (const { isIntersecting, target } of entries) {
@@ -193,6 +202,7 @@ const tour = new IntersectionObserver((entries) => {
     widget.classList.toggle("details", demo === "details" || demo === "dark");
     widget.classList.toggle("small", demo === "small");
     setLamp(demo !== "dark");
+    setTimelapse(demo === "timelapse");
   }
 }, { rootMargin: "-55% 0px -45%" });
 document.querySelectorAll(".tour > section, .install").forEach((s) => tour.observe(s));
@@ -218,7 +228,9 @@ if (still) {
     progress += dt / (LAYERS * LAYER_MS);
     if (progress >= 1) progress = 0;
     lamp += ((root.dataset.lamp === "on" ? 1 : 0) - lamp) * (1 - Math.exp(-dt / 140));
-    if (!widget.hidden) draw(progress);
+    if (clip !== null) clip = (clip + dt / CLIP_MS) % CLIP_HOLD;
+    // One picture for each layer: the nozzle is always at the same place, so it does not flicker.
+    if (!widget.hidden) draw(clip === null ? progress : Math.min(Math.floor(clip * LAYERS) / LAYERS, 1));
     requestAnimationFrame(frame);
   });
 }
