@@ -5,7 +5,8 @@
 # ///
 """Floating, draggable, always-on-top camera widget for Bambu Lab printers.
 
-Config: ~/.config/bambu-cam/config.toml (written by the setup window)
+Config: ~/.config/bambu-cam/config.toml, on Windows %APPDATA%\\bambu-cam\\config.toml
+(written by the setup window)
     ip = "192.168.1.50"
     access_code = "12345678"
     model = "auto"   # auto | x1 (RTSP :322) | p1 (JPEG :6000, also A1)
@@ -20,8 +21,10 @@ On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 
 import collections
 import concurrent.futures
+import contextlib
 import ctypes
 import ctypes.util
+import getpass
 import hashlib
 import json
 import math
@@ -49,8 +52,12 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGraphicsBlurEf
                                QLineEdit, QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout,
                                QWidget)
 
-CONFIG = Path.home() / ".config/bambu-cam/config.toml"
-AUTOSTART = Path.home() / ".config/autostart/bambu-cam.desktop"
+WINDOWS = sys.platform == "win32"
+# %APPDATA% on Windows: per-user and private, as ~/.config is with mode 0700
+USER_CONFIG = Path(os.environ["APPDATA"]) if WINDOWS else Path.home() / ".config"
+CONFIG = USER_CONFIG / "bambu-cam/config.toml"
+AUTOSTART = USER_CONFIG / "autostart/bambu-cam.desktop"
+WINDOWS_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 SIZES = (("Small", 320), ("Medium", 480), ("Large", 960))
 LEVELS = ("Off", "Subtle", "Medium", "Strong")
 # per level: radial falloff start, corner alpha, band alpha, band height
@@ -176,7 +183,13 @@ def x1_frames(connect, code, stop, on_close):
             except OSError:
                 pass
 
+    def remove_playlist():
+        if playlist:
+            with contextlib.suppress(OSError):  # Windows: ffmpeg still has it open, retried at the end
+                os.unlink(playlist)
+
     on_close(close)
+    playlist = None
     try:
         url = f"rtsp://bblp:{code}@127.0.0.1:{server.getsockname()[1]}/streaming/live/1"
         fd, playlist = tempfile.mkstemp(".ffconcat", dir=os.environ.get("XDG_RUNTIME_DIR"))
@@ -188,11 +201,12 @@ def x1_frames(connect, code, stop, on_close):
                 ["ffmpeg", "-loglevel", "error", "-flags", "low_delay", "-f", "concat",
                  "-safe", "0", "-protocol_whitelist", "file,rtsp,tcp,udp", "-i", playlist,
                  "-an", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe", "-"],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
             client, _ = server.accept()  # ffmpeg reads the whole playlist before it connects
         finally:
             server.close()
-            os.unlink(playlist)
+            remove_playlist()
         client.settimeout(None)
         threading.Thread(target=relay, args=(client, printer), daemon=True).start()
         buf = bytearray()
@@ -213,6 +227,7 @@ def x1_frames(connect, code, stop, on_close):
         if proc:
             proc.wait()
         printer.close()
+        remove_playlist()
 
 
 class Stream(QThread):
@@ -1151,22 +1166,48 @@ def tray_icon(state):
     return QIcon(pm)
 
 
+def launch_command():
+    """Command line that starts this app, for autostart."""
+    if WINDOWS:
+        if getattr(sys, "frozen", False):  # packaged .exe
+            return f'"{sys.executable}"'
+        pythonw = Path(sys.executable).with_name("pythonw.exe")  # no console window
+        return f'"{pythonw}" "{Path(__file__).resolve()}"'
+    system = Path("/usr/bin/bambu-cam")
+    return str(system) if system.exists() else (
+        f"{Path.home() / '.local/bin/uv'} run --quiet --script {Path(__file__).resolve()}")
+
+
 def autostart_enabled():
+    if WINDOWS:
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_RUN_KEY) as key:
+                winreg.QueryValueEx(key, "Bambu Cam")
+            return True
+        except OSError:
+            return False
     return AUTOSTART.exists()
 
 
 def set_autostart(on):
+    if WINDOWS:
+        import winreg
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, WINDOWS_RUN_KEY) as key:
+            if on:
+                winreg.SetValueEx(key, "Bambu Cam", 0, winreg.REG_SZ, launch_command())
+            else:
+                with contextlib.suppress(FileNotFoundError):
+                    winreg.DeleteValue(key, "Bambu Cam")
+        return
     if not on:
         AUTOSTART.unlink(missing_ok=True)
         return
     AUTOSTART.parent.mkdir(parents=True, exist_ok=True)
-    system = Path("/usr/bin/bambu-cam")
-    exe = str(system) if system.exists() else (
-        f"{Path.home() / '.local/bin/uv'} run --quiet --script {Path(__file__).resolve()}")
     AUTOSTART.write_text(
         "[Desktop Entry]\nType=Application\nName=Bambu Cam\n"
         "Comment=Floating camera view for Bambu Lab printer\n"
-        f"Exec={exe}\nIcon=bambu-cam\n"
+        f"Exec={launch_command()}\nIcon=bambu-cam\n"
         "X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=5\n")
 
 
@@ -1274,18 +1315,21 @@ class App:
 
 MODELS = {"00M": "X1 Carbon", "00W": "X1", "03W": "X1E", "01S": "P1P", "01P": "P1S",
           "030": "A1 mini", "039": "A1", "094": "H2D"}
-SLICER_CONFIGS = [
+SLICER_CONFIGS = [  # in order of preference: the first saved code for a serial wins
+    USER_CONFIG / "BambuStudio/BambuStudio.conf",
+    USER_CONFIG / "OrcaSlicer/OrcaSlicer.conf",
+] if WINDOWS else [Path.home() / rel for rel in (
     ".var/app/com.bambulab.BambuStudio/config/BambuStudio/BambuStudio.conf",
     ".config/BambuStudio/BambuStudio.conf",
     ".var/app/io.github.softfever.OrcaSlicer/config/OrcaSlicer/OrcaSlicer.conf",
     ".config/OrcaSlicer/OrcaSlicer.conf",
-]
+)]
 
 
 def load_config():
     """Return the config dict, or None when it is missing or incomplete."""
     try:
-        cfg = tomllib.loads(CONFIG.read_text())
+        cfg = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError):
         return None
     return cfg if cfg.get("ip") and cfg.get("access_code") else None
@@ -1293,11 +1337,13 @@ def load_config():
 
 def save_config(cfg):
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    os.chmod(CONFIG.parent, 0o700)
+    if not WINDOWS:  # POSIX modes; on Windows the %APPDATA% ACL already limits access to the user
+        os.chmod(CONFIG.parent, 0o700)
     body = "".join(f"{k} = {json.dumps(str(cfg[k]))}\n"
                    for k in ("ip", "access_code", "model", "cert_sha256") if k in cfg)
     fd = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)  # O_CREAT sets the mode only for a new file
+    if not WINDOWS:
+        os.fchmod(fd, 0o600)  # O_CREAT sets the mode only for a new file
     with os.fdopen(fd, "w") as f:
         f.write(body)
 
@@ -1309,9 +1355,9 @@ def model_name(serial):
 def slicer_access_codes():
     """Access codes that Bambu Studio / OrcaSlicer saved, keyed by printer serial."""
     codes = {}
-    for rel in SLICER_CONFIGS:
+    for path in SLICER_CONFIGS:
         try:
-            text = (Path.home() / rel).read_text()
+            text = path.read_text(encoding="utf-8")
             data = json.loads(text[text.index("{"):text.rindex("}") + 1])
         except (OSError, ValueError):
             continue
@@ -1334,7 +1380,9 @@ def local_prefix():
         return s.getsockname()[0].rsplit(".", 1)[0]
 
 
-BAMBU_CA = Path(__file__).with_name("bambu_ca.pem")
+# Data files: next to this script, or in the PyInstaller bundle
+APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+BAMBU_CA = APP_DIR / "bambu_ca.pem"
 
 
 def subject_cn(der):
@@ -1698,7 +1746,10 @@ def prefer_xwayland(env):
 
 
 def runtime_dir():
-    """The user's private runtime directory (0700); Qt checks its owner and mode."""
+    """The user's private runtime directory (0700); Qt checks its owner and mode.
+    On Windows, %TEMP%, which is per-user."""
+    if WINDOWS:
+        return Path(tempfile.gettempdir())
     path = QStandardPaths.writableLocation(QStandardPaths.RuntimeLocation)
     return Path(path or tempfile.mkdtemp(prefix="bambu-cam-"))
 
@@ -1709,11 +1760,13 @@ def main():
     qapp.setApplicationName("bambu-cam")
     qapp.setApplicationDisplayName("Bambu Cam")
     qapp.setDesktopFileName("bambu-cam")
-    qapp.setWindowIcon(QIcon.fromTheme("bambu-cam"))
+    qapp.setWindowIcon(QIcon(str(APP_DIR / "bambu-cam.svg")) if WINDOWS else QIcon.fromTheme("bambu-cam"))
     qapp.setQuitOnLastWindowClosed(False)
 
     # single instance: a second launch asks the first to show itself
-    name = str(runtime_dir() / "bambu-cam.sock")  # a private directory: no other user can take it
+    # a private directory: no other user can take it. Windows: a named pipe, with an ACL
+    # for this user only (UserAccessOption below)
+    name = f"bambu-cam-{getpass.getuser()}" if WINDOWS else str(runtime_dir() / "bambu-cam.sock")
     probe = QLocalSocket()
     probe.connectToServer(name)
     if probe.waitForConnected(300):

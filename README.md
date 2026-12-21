@@ -6,12 +6,12 @@
 
 <p align="center">
   <b>Your Bambu Lab printer, always in view.</b><br>
-  A floating, always-on-top camera widget for Linux.
+  A floating, always-on-top camera widget for Linux and Windows.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/printers-X1%20%C2%B7%20P1%20%C2%B7%20A1-00AE42?style=flat-square&labelColor=24292f" alt="Printers: X1, P1, A1">
-  <img src="https://img.shields.io/badge/platform-Linux-3b434b?style=flat-square&labelColor=24292f" alt="Platform: Linux">
+  <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20Windows-3b434b?style=flat-square&labelColor=24292f" alt="Platform: Linux, Windows">
   <img src="https://img.shields.io/badge/python-3.11%2B-3b434b?style=flat-square&labelColor=24292f" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/Qt-PySide6-3b434b?style=flat-square&labelColor=24292f" alt="Qt: PySide6">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3b434b?style=flat-square&labelColor=24292f" alt="License: MIT"></a>
@@ -74,6 +74,29 @@ VERSION=1.8.1 ./build-deb.sh          # needs uv and dpkg-deb
 sudo apt install ./dist/bambu-cam_1.8.1_amd64.deb
 ```
 
+### Windows installer
+
+Download `bambu-cam-<version>-setup.exe` from the
+[latest release](https://github.com/98kb/bambu-cam/releases/latest) and run it.
+It installs for your user only (no administrator rights) and adds
+**Bambu Cam** to the Start menu.
+
+The installer is not signed. Windows SmartScreen shows *Windows protected
+your PC*. Select **More info**, then **Run anyway**.
+
+The installer bundles Python, Qt and `ffmpeg` (FFmpeg 8.1, LGPL build from
+[BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds)). Their licenses
+are in the `licenses` folder of the installation.
+
+### Build the Windows installer
+
+The GitHub Actions workflow *Windows build* builds it. To build on Windows,
+run this in Git Bash (needs uv and Inno Setup 6):
+
+```sh
+VERSION=1.6.0 ./build-windows.sh
+```
+
 ### Run from source
 
 ```sh
@@ -96,7 +119,8 @@ uv run bambu_cam.py
 
 ## Configuration
 
-The setup window writes `~/.config/bambu-cam/config.toml`:
+The setup window writes `~/.config/bambu-cam/config.toml`
+(on Windows, `%APPDATA%\bambu-cam\config.toml`):
 
 ```toml
 ip = "192.168.1.50"
