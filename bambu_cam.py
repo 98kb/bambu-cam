@@ -1148,15 +1148,16 @@ class CamWidget(QWidget):
 # ---------- tray + app ----------
 
 def tray_icon(state):
-    """Camera glyph with a status dot, drawn at 2x for crisp panels."""
+    """The logo's layered camera with a status dot. Edges sit on a 16 px grid for crisp panels."""
     pm = QPixmap(64, 64)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(QPen(QColor(240, 240, 240), 5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    p.setBrush(Qt.NoBrush)
-    p.drawRoundedRect(QRectF(6, 18, 38, 30), 7, 7)
-    p.drawPolygon([QPointF(44, 28), QPointF(58, 20), QPointF(58, 46), QPointF(44, 38)])
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(240, 240, 240))
+    for y in (8, 24, 40):
+        p.drawRoundedRect(QRectF(4, y, 36, 12), 6, 6)
+    p.drawPolygon([QPointF(44, 22), QPointF(60, 12), QPointF(60, 48), QPointF(44, 38)])
     dot = {"live": QColor(52, 211, 120), "offline": QColor(245, 180, 60)}.get(state)
     if dot:
         p.setPen(QPen(QColor(30, 30, 30), 3))
@@ -1760,7 +1761,7 @@ def main():
     qapp.setApplicationName("bambu-cam")
     qapp.setApplicationDisplayName("Bambu Cam")
     qapp.setDesktopFileName("bambu-cam")
-    qapp.setWindowIcon(QIcon(str(APP_DIR / "bambu-cam.svg")) if WINDOWS else QIcon.fromTheme("bambu-cam"))
+    qapp.setWindowIcon(QIcon(str(APP_DIR / "bambu-cam.ico")) if WINDOWS else QIcon.fromTheme("bambu-cam"))
     qapp.setQuitOnLastWindowClosed(False)
 
     # single instance: a second launch asks the first to show itself

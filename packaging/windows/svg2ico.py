@@ -1,4 +1,4 @@
-"""Render an SVG to a multi-size Windows .ico (PNG entries). Usage: svg2ico.py in.svg out.ico"""
+"""Render SVGs to a multi-size Windows .ico (PNG entries). Usage: svg2ico.py in.svg small.svg out.ico"""
 import struct
 import sys
 
@@ -7,6 +7,7 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
 SIZES = (16, 24, 32, 48, 64, 128, 256)
+SMALL_MAX = 48  # up to this size, use the small drawing
 
 
 def png(renderer, size):
@@ -21,11 +22,16 @@ def png(renderer, size):
     return bytes(buf.data())
 
 
-def main(src, dst):
+def load(src):
     renderer = QSvgRenderer(src)
     if not renderer.isValid():
         sys.exit(f"cannot read {src}")
-    images = [png(renderer, size) for size in SIZES]
+    return renderer
+
+
+def main(src, small_src, dst):
+    large, small = load(src), load(small_src)
+    images = [png(small if size <= SMALL_MAX else large, size) for size in SIZES]
     offset = 6 + 16 * len(images)
     out = [struct.pack("<HHH", 0, 1, len(images))]
     for size, data in zip(SIZES, images):  # width and height 0 mean 256

@@ -4,6 +4,7 @@ import os
 from pathlib import PurePath
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, "..", ".."))
+ICON = os.path.abspath(os.environ["ICON"])
 
 # Qt parts the widget never loads. Matched against the bundle path, lower case.
 DROP_FILES = ("opengl32sw.dll", "qt6pdf", "qt6qml", "qt6quick", "qt6virtualkeyboard")
@@ -26,8 +27,7 @@ def wanted(dest):
 
 a = Analysis(
     [os.path.join(ROOT, "bambu_cam.py")],
-    datas=[(os.path.join(ROOT, "bambu_ca.pem"), "."),
-           (os.path.join(ROOT, "packaging", "bambu-cam.svg"), ".")],
+    datas=[(os.path.join(ROOT, "bambu_ca.pem"), "."), (ICON, ".")],
     excludes=["tkinter", "unittest", "pydoc", "doctest", "lib2to3", "test"],
 )
 a.binaries = [b for b in a.binaries if wanted(b[0])]
@@ -42,6 +42,6 @@ exe = EXE(
     name="bambu-cam",
     console=False,
     upx=False,
-    icon=os.path.abspath(os.environ["ICON"]),
+    icon=ICON,
 )
 coll = COLLECT(exe, a.binaries, a.datas, upx=False, name="bambu-cam")

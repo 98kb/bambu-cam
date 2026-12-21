@@ -33,7 +33,7 @@ echo "$FFMPEG_SHA256  $STAGE/ffmpeg/ffmpeg.zip" | sha256sum -c --quiet
 FFMPEG="$(echo "$STAGE"/ffmpeg/ffmpeg-*/)"
 
 # App folder
-"$PY" -I packaging/windows/svg2ico.py packaging/bambu-cam.svg "$STAGE/bambu-cam.ico"
+"$PY" -I packaging/windows/svg2ico.py packaging/bambu-cam.svg packaging/bambu-cam-small.svg "$STAGE/bambu-cam.ico"
 # Only System32 on the PATH: PyInstaller also collects DLLs, such as OpenSSL, that it finds there.
 PATH="$(cygpath "$SYSTEMROOT")/System32" ICON="$STAGE/bambu-cam.ico" "$PY" -I -m PyInstaller --noconfirm --log-level WARN \
     --distpath "$STAGE/dist" --workpath "$STAGE/work" packaging/windows/bambu-cam.spec
