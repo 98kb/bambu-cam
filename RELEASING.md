@@ -60,4 +60,4 @@ gpgv --keyring ./bambu-cam.gpg InRelease && grep -q "$(sha256sum < Packages | cu
 
 Done when both files print `OK`, `gpgv` prints `Good signature`, and the last command prints a `SHA256` line. If one fails, the download is broken for users now: upload the correct file with `gh release upload v$V <file> --clobber`, and check again.
 
-The links need no change. The file sizes in MB are in `docs/index.html` and in the images in `.github/readme/`. Update them when a size changes.
+The links need no change. The file sizes in MB are in `docs/index.html` and in `.github/readme/windows.png`. Update them when a size changes.
