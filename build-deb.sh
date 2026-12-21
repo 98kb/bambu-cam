@@ -99,6 +99,10 @@ command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -qtf /usr/s
 command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
 SH
 cp "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
+cat >> "$PKG/DEBIAN/postinst" <<'SH'
+# dpkg keeps the mode of existing directories; 1.7.0 and earlier left them group-writable.
+chmod -R go-w /opt/bambu-cam
+SH
 chmod 0755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
 
 mkdir -p dist
