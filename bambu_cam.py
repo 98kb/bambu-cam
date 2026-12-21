@@ -1760,7 +1760,7 @@ def main():
     qapp.setApplicationName("bambu-cam")
     qapp.setApplicationDisplayName("Bambu Cam")
     qapp.setDesktopFileName("bambu-cam")
-    qapp.setWindowIcon(QIcon.fromTheme("bambu-cam", QIcon(str(APP_DIR / "bambu-cam.svg"))))
+    qapp.setWindowIcon(QIcon(str(APP_DIR / "bambu-cam.svg")) if WINDOWS else QIcon.fromTheme("bambu-cam"))
     qapp.setQuitOnLastWindowClosed(False)
 
     # single instance: a second launch asks the first to show itself
