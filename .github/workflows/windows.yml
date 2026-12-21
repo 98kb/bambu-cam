@@ -45,6 +45,28 @@ jobs:
           echo "ISCC=$RUNNER_TEMP/inno/ISCC.exe" >> "$GITHUB_ENV"
       - name: Build
         run: ./build-windows.sh
+      - name: Install, start and uninstall
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist/bambu-cam-*-setup.exe).FullName
+          $dir = "$env:LOCALAPPDATA\Programs\Bambu Cam"
+          $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw "setup exit code $($p.ExitCode)" }
+          # With no config, the app opens its setup window. A crash shows a window with another title.
+          $app = Start-Process "$dir\bambu-cam.exe" -PassThru
+          $deadline = (Get-Date).AddSeconds(60)
+          do {
+            Start-Sleep 1
+            $app.Refresh()
+            if ($app.HasExited) { throw "app exit code $($app.ExitCode)" }
+          } until ($app.MainWindowTitle -or (Get-Date) -gt $deadline)
+          "window: '$($app.MainWindowTitle)'"
+          if ($app.MainWindowTitle -notlike 'Connect your printer*') { throw 'setup window did not open' }
+          Stop-Process $app
+          $app.WaitForExit()
+          $p = Start-Process "$dir\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw "uninstall exit code $($p.ExitCode)" }
+          if (Test-Path "$dir\bambu-cam.exe") { throw 'uninstall left the app' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bambu-cam-${{ env.VERSION }}-windows
