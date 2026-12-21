@@ -34,9 +34,11 @@ FFMPEG="$(echo "$STAGE"/ffmpeg/ffmpeg-*/)"
 
 # App folder
 "$PY" -I packaging/windows/svg2ico.py packaging/bambu-cam.svg "$STAGE/bambu-cam.ico"
-ICON="$STAGE/bambu-cam.ico" "$PY" -I -m PyInstaller --noconfirm --log-level WARN \
+# Only System32 on the PATH: PyInstaller also collects DLLs, such as OpenSSL, that it finds there.
+PATH="$(cygpath "$SYSTEMROOT")/System32" ICON="$STAGE/bambu-cam.ico" "$PY" -I -m PyInstaller --noconfirm --log-level WARN \
     --distpath "$STAGE/dist" --workpath "$STAGE/work" packaging/windows/bambu-cam.spec
 APP="$STAGE/dist/bambu-cam"
+"$PY" -I packaging/windows/check_dlls.py "$APP/_internal"
 mkdir -p "$APP/licenses"
 cp "$FFMPEG/LICENSE.txt" "$APP/licenses/LGPL-3.0.txt"
 cp "$FFMPEG"/bin/{ffmpeg.exe,*.dll} "$APP/"
