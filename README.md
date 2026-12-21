@@ -49,8 +49,6 @@
 | X1, X1 Carbon, X1E | RTSPS on port 322 (needs `ffmpeg`) |
 | P1P, P1S, A1, A1 mini | JPEG stream on port 6000 |
 
-Status and light control use the printer's local MQTT server on port 8883.
-
 The printer must be on the same network as your computer. You need its
 **access code**. The printer shows it on its screen, in the network (WLAN)
 settings.
@@ -68,9 +66,6 @@ sudo apt install ./bambu-cam_1.8.0_amd64.deb
 ```
 
 Then start **Bambu Cam** from the application menu.
-
-The package bundles Python and Qt in `/opt/bambu-cam`, so it has no Python
-dependencies on the system.
 
 ### Build the package
 
@@ -99,8 +94,6 @@ uv run bambu_cam.py
 | Right-click or tray icon | Full menu |
 | Esc | Hide to tray |
 
-Only one instance runs. Starting it again shows the widget.
-
 ## Configuration
 
 The setup window writes `~/.config/bambu-cam/config.toml`:
@@ -123,8 +116,6 @@ again.
 
 - On Wayland the widget runs through XWayland, so it can stay on top and
   position itself. Set `QT_QPA_PLATFORM=wayland` to opt out.
-- The app is one file, `bambu_cam.py`, plus `bambu_ca.pem`: Bambu Lab's
-  printer CA certificates, which discovery uses to tell real printers from fakes.
 
 ## License
 
