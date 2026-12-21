@@ -15,6 +15,7 @@ Config: ~/.config/bambu-cam/config.toml, on Windows %APPDATA%\\bambu-cam\\config
 Controls: drag = move, wheel = resize, double-click = toggle size,
 hover = glass toolbar (lamp, keep on top, size, close) and printer status (MQTT :8883),
 right-click or tray icon = full menu, Esc = hide to tray.
+Timelapse: with a mode set in the menu, each print gives a video in the Videos folder.
 Only one instance runs; launching again shows the widget, or restarts it after an update.
 On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 """
@@ -24,12 +25,16 @@ import concurrent.futures
 import contextlib
 import ctypes
 import ctypes.util
+import errno
 import getpass
 import hashlib
+import itertools
 import json
 import math
 import os
+import re
 import select
+import shutil
 import socket
 import ssl
 import struct
@@ -53,6 +58,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGraphicsBlurEf
                                QWidget)
 
 WINDOWS = sys.platform == "win32"
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
 # %APPDATA% on Windows: per-user and private, as ~/.config is with mode 0700
 USER_CONFIG = Path(os.environ["APPDATA"]) if WINDOWS else Path.home() / ".config"
 CONFIG = USER_CONFIG / "bambu-cam/config.toml"
@@ -61,11 +67,13 @@ WINDOWS_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 WINDOWS_THEME_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 SIZES = (("Small", 320), ("Medium", 480), ("Large", 960))
 LEVELS = ("Off", "Subtle", "Medium", "Strong")
+TIMELAPSE_MENU = (("Off", "off"), ("Same length", "same"), ("Longer for longer prints", "longer"))
 # per level: radial falloff start, corner alpha, band alpha, band height
 SHADOWS = (None, (0.50, 70, 34, 0.14), (0.42, 110, 55, 0.18), (0.35, 150, 80, 0.22))
 GRAIN = (0.0, 0.04, 0.07, 0.10)  # overlay opacity per level
 ASPECT = 16 / 9
 MIN_W, MAX_W = 240, 1920
+HIDDEN_GAP = 1  # seconds between two pictures while the widget is hidden
 
 
 # ---------- stream sources: each yields JPEG bytes ----------
@@ -211,7 +219,7 @@ def x1_frames(connect, code, stop, on_close):
                  "-safe", "0", "-protocol_whitelist", "file,rtsp,tcp,udp", "-i", playlist,
                  "-an", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe", "-"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
+                creationflags=NO_WINDOW)
             client, _ = server.accept()  # ffmpeg reads the whole playlist before it connects
         finally:
             server.close()
@@ -240,12 +248,13 @@ def x1_frames(connect, code, stop, on_close):
 
 
 class Stream(QThread):
-    frame = Signal(QImage)
+    frame = Signal(QImage, object)  # the picture, and its JPEG bytes
     status = Signal(str)
 
     def __init__(self, cfg):
         super().__init__()
         self.cfg = cfg
+        self.min_gap = 0  # seconds between two pictures
         self._stop = False
         self._closer = None
 
@@ -265,7 +274,7 @@ class Stream(QThread):
         ip, code = self.cfg["ip"], str(self.cfg["access_code"])
         model = self.cfg.get("model", "auto").lower()
         trust = pin_trust(self.cfg)
-        backoff = 1
+        backoff, last = 1, -math.inf
         while not self._stop:
             try:
                 if model == "auto":
@@ -275,9 +284,12 @@ class Stream(QThread):
                 self.status.emit("Connecting…")
                 connect = lambda port: printer_tls(ip, port, trust, self._set_closer)
                 for jpg in source(connect, code, lambda: self._stop, self._set_closer):
+                    if time.monotonic() - last < self.min_gap:
+                        continue
                     img = QImage.fromData(jpg, "JPG")
                     if not img.isNull():
-                        self.frame.emit(img)
+                        last = time.monotonic()
+                        self.frame.emit(img, jpg)
                         backoff = 1
             except Exception as e:  # reconnect on any stream failure
                 if self._stop:
@@ -316,8 +328,13 @@ def _lights(v):
     return isinstance(v, list) and all(isinstance(x, dict) for x in v)
 
 
-REPORT_FIELDS = {  # the report fields the widget reads, with their checks
-    "gcode_state": lambda v: isinstance(v, str), "subtask_name": lambda v: isinstance(v, str),
+def _text(v):
+    return isinstance(v, str)
+
+
+REPORT_FIELDS = {  # the report fields the app reads, with their checks
+    "gcode_state": _text, "subtask_name": _text,
+    "task_id": _text, "subtask_id": _text, "gcode_start_time": _text,
     "nozzle_temper": _number, "nozzle_target_temper": _number,
     "bed_temper": _number, "bed_target_temper": _number,
     "mc_percent": _number, "mc_remaining_time": _number, "lights_report": _lights,
@@ -325,7 +342,7 @@ REPORT_FIELDS = {  # the report fields the widget reads, with their checks
 
 
 def clean_report(part):
-    """Only the fields the widget reads, and only with valid types; the printer is untrusted."""
+    """Only the fields the app reads, and only with valid types; the printer is untrusted."""
     return {k: v for k, v in part.items() if k in REPORT_FIELDS and REPORT_FIELDS[k](v)}
 
 
@@ -436,7 +453,7 @@ class Status(QThread):
                 serial = serial or (printer_identity(ip) or (None,))[0]
                 if not serial:
                     raise ConnectionError("no serial")
-                state = {"_model": model_name(serial)}
+                state = {"_model": model_name(serial), "_session": time.monotonic()}
                 connect = lambda port: printer_tls(ip, port, trust, self._set_closer)
                 for part in printer_reports(connect, code, serial, lambda: self._stop, self.outbox):
                     state.update(part)
@@ -478,6 +495,340 @@ def temps(report):
 def remaining_text(minutes):
     h, m = divmod(max(0, int(minutes or 0)), 60)
     return f"{h}h {m}m left" if h else f"{m}m left" if m else ""
+
+
+# ---------- timelapse ----------
+
+FPS = 30
+SAME_LENGTH = 30 * FPS  # frames in a "Same length" video
+MODES = {"same": 2, "longer": 10}  # seconds of printing between two frames, at the start of a video
+STATUS_LIMIT = 30 * 60  # seconds without a report until a video is complete
+# What tells a print from the next one. Not every printer sends all of them.
+PRINT_FIELDS = ("subtask_name", "task_id", "subtask_id", "gcode_start_time", "mc_percent")
+
+
+class Clip:
+    """The frames of one video: JPEG files in a folder of their own, until the video is saved."""
+
+    def __init__(self, folder, mode, name, date):
+        self.folder, self.mode, self.name, self.date = folder, mode, name, date
+        self.frames = []
+        self.error = ""  # why a frame could not be written
+        self.printed = 0.0  # seconds of printing
+        self.interval = MODES[mode]
+        self._due = 0.0
+        self._number = itertools.count()
+
+    @classmethod
+    def load(cls, folder):
+        """The clip that an earlier run of the app left, or None."""
+        try:
+            info = json.loads((folder / "clip.json").read_text(encoding="utf-8"))
+            clip = cls(folder, info["mode"], info["name"], info["date"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        clip.frames = sorted(folder.glob("*.jpg"))
+        return clip
+
+    def offer(self, jpg):
+        """Keep this frame if it is time for the next one."""
+        if self.printed < self._due:
+            return
+        if self.mode == "same" and len(self.frames) == 2 * SAME_LENGTH:
+            for path in self.frames[1::2]:
+                path.unlink(missing_ok=True)
+            self.frames = self.frames[::2]
+            self.interval *= 2
+        late = self.printed - self._due >= self.interval  # no picture for a while
+        self._due = (self.printed if late else self._due) + self.interval
+        path = self.folder / f"{next(self._number):08}.jpg"
+        try:
+            if not self.frames:
+                self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+                (self.folder / "clip.json").write_text(json.dumps(
+                    {"mode": self.mode, "name": self.name, "date": self.date}), encoding="utf-8")
+            path.write_bytes(jpg)
+        except OSError as e:
+            self.error = error_text(e)
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+            return
+        self.frames.append(path)
+
+    def picked(self):
+        """The frames of the video."""
+        n = len(self.frames)
+        if self.mode == "same" and n > SAME_LENGTH:
+            return [self.frames[i * n // SAME_LENGTH] for i in range(SAME_LENGTH)]
+        return self.frames
+
+    def delete(self):
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+class Timelapse:
+    """The capture rules: which frame belongs to which video. The caller gives the time, in seconds."""
+
+    def __init__(self, new_clip, done):
+        self.new_clip = new_clip  # (mode, name) -> Clip
+        self.done = done  # (clip, error): save this clip, or tell the user why there is no video
+        self.mode = "off"
+        self.clip = None
+        self.printing = False
+        self._now = 0.0
+        self._silent = 0.0  # seconds since the last report
+        # The open video: the last PRINT_FIELDS, their connection, and those it did not yet compare.
+        self._known, self._session, self._unchecked = {}, None, set()
+
+    def set_mode(self, mode):
+        """An open video keeps its mode."""
+        self.mode = mode
+        if mode == "off":
+            self.finish()
+
+    def report(self, report, now):
+        self.tick(now)
+        self._silent = 0.0
+        state = report.get("gcode_state")
+        if self.clip and (not self._same_print(report)
+                          or state in STATES and state not in ("RUNNING", "PAUSE")):
+            self.finish()
+        if not self.clip and self.mode != "off" and state == "RUNNING":
+            self.clip = self.new_clip(self.mode, report.get("subtask_name", ""))
+            self._known, self._session, self._unchecked = {}, report.get("_session"), set()
+            self._same_print(report)
+        if self.clip and state in ("RUNNING", "PAUSE"):
+            self.printing = state == "RUNNING"
+
+    def _same_print(self, report):
+        """False when a new connection shows another print than the one in the open video. While
+        connected, the states show its end. The first reports of a connection can be partial, so
+        each field is compared when it first has a value."""
+        if report.get("_session") != self._session:
+            self._session, self._unchecked = report.get("_session"), set(PRINT_FIELDS)
+        for key in PRINT_FIELDS:
+            new, old = report.get(key), self._known.get(key)
+            if new in (None, "", "0"):  # not known; local prints have the ID "0"
+                continue
+            if key in self._unchecked and old is not None and (
+                    new < old if key == "mc_percent" else new != old):
+                return False
+            self._unchecked.discard(key)
+            self._known[key] = new
+        return True
+
+    def frame(self, jpg, now):
+        self.tick(now)
+        if self.printing:
+            self.clip.offer(jpg)
+
+    def tick(self, now):
+        """Call this each second. A longer step is time that the computer slept, and does not count."""
+        step, self._now = min(now - self._now, 5), now
+        if not self.clip:
+            return
+        self._silent += step
+        if self.printing:
+            self.clip.printed += step
+        if self._silent >= STATUS_LIMIT:
+            self.finish()
+
+    def finish(self):
+        """Complete the open video. One shorter than a second is dropped; that is an error only
+        when the print was long enough for more."""
+        clip, self.clip, self.printing = self.clip, None, False
+        if clip is None:
+            return
+        if len(clip.frames) >= FPS:
+            self.done(clip, "")
+            return
+        clip.delete()
+        if clip.printed >= FPS * MODES[clip.mode]:
+            self.done(clip, clip.error or "The camera gave too few pictures.")
+
+
+def error_text(e):
+    """The reason of an OSError, without its number."""
+    text = e.strerror or str(e)
+    return f"{text}: {e.filename}" if e.filename else text
+
+
+def ffmpeg_path():
+    if WINDOWS:
+        bundled = Path(sys.executable).with_name("ffmpeg.exe")
+        if bundled.exists():
+            return str(bundled)
+    return shutil.which("ffmpeg")
+
+
+def frames_folder():
+    """Not the temporary folder, which can be in memory."""
+    return Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)) / "timelapse"
+
+
+def videos_folder():
+    return Path(QStandardPaths.writableLocation(QStandardPaths.MoviesLocation)) / "Bambu Cam"
+
+
+def move_video(part, folder, job, date):
+    """Give a complete video a name that did not exist before: "job date.mp4", "job date (2).mp4", …"""
+    job = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", job)
+    job = job.encode(errors="ignore")[:180].decode(errors="ignore").strip(" .") or "Print"
+    for n in itertools.count(1):
+        video = folder / f"{job} {date}{f' ({n})' if n > 1 else ''}.mp4"
+        try:
+            open(video, "xb").close()  # reserve the name: a rename can replace a file
+        except FileExistsError:
+            continue
+        try:
+            os.replace(part, video)
+        except OSError:
+            video.unlink()
+            raise
+        return
+
+
+class Saver(QThread):
+    """Makes the video of a clip and deletes its frames. After stop(), they stay for the next start."""
+
+    def __init__(self, clip):
+        super().__init__()
+        self.clip = clip
+        self.error = ""
+        self._stop = False
+        self._proc = None
+
+    def stop(self):
+        self._stop = True
+        if self._proc:
+            self._proc.kill()
+
+    def run(self):
+        video = self.clip.folder / "video.mp4"
+        try:
+            self._encode(video)
+            self._publish(video)
+        except OSError as e:
+            if self._stop:
+                return
+            self.error = error_text(e)
+        self.clip.delete()
+
+    def _encode(self, video):
+        ffmpeg = ffmpeg_path()
+        if not ffmpeg:
+            raise OSError("ffmpeg is missing.")
+        encoders = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], stdin=subprocess.DEVNULL,
+                                  capture_output=True, creationflags=NO_WINDOW).stdout
+        # An LGPL build, as in the Windows installer, has no libx264.
+        codec = "libx264" if b" libx264 " in encoders else "libopenh264"
+        self._proc = proc = subprocess.Popen(
+            [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+             "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-",
+             "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv:out_color_matrix=bt709,format=yuv420p",
+             "-c:v", codec, "-b:v", "8M", "-colorspace", "bt709", "-color_primaries", "bt709",
+             "-color_trc", "bt709", str(video)],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+        errors = []
+        reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True)
+        reader.start()
+        try:
+            for path in self.clip.picked():
+                jpg = path.read_bytes()
+                if self._stop:
+                    proc.kill()
+                try:
+                    proc.stdin.write(jpg)
+                except OSError:  # ffmpeg stopped; its last message says why
+                    break
+        finally:
+            with contextlib.suppress(OSError):
+                proc.stdin.close()
+            code = proc.wait()
+            reader.join()
+        if code:
+            text, full = errors[0].decode(errors="replace").strip(), os.strerror(errno.ENOSPC)
+            raise OSError(full if full in text else (text.splitlines() or ["ffmpeg failed."])[-1])
+
+    def _publish(self, video):
+        folder = videos_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        part = folder / f".{self.clip.folder.name}.part"  # after a kill, the next start writes it again
+        try:
+            with open(video, "rb") as src, open(part, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            move_video(part, folder, self.clip.name, self.clip.date)
+        except OSError:
+            with contextlib.suppress(OSError):
+                part.unlink()
+            raise
+
+
+def inhibit_sleep():
+    """Linux: ask the desktop not to suspend an idle computer. The request holds until the returned
+    connection closes. None when no desktop answers. Qt's Python binding cannot send unsigned
+    numbers, which this call needs."""
+    try:
+        dbus = ctypes.CDLL(ctypes.util.find_library("dbus-1") or "libdbus-1.so.3")
+    except OSError:
+        return None
+    pointer, text, uint = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32
+    dbus.dbus_bus_get_private.restype = pointer
+    dbus.dbus_message_new_method_call.restype = pointer
+    dbus.dbus_message_new_method_call.argtypes = [text] * 4
+    dbus.dbus_message_unref.argtypes = [pointer]
+    dbus.dbus_connection_send_with_reply_and_block.restype = pointer
+    dbus.dbus_connection_send_with_reply_and_block.argtypes = [pointer, pointer, ctypes.c_int, pointer]
+    dbus.dbus_connection_set_exit_on_disconnect.argtypes = [pointer, uint]
+    dbus.dbus_connection_close.argtypes = [pointer]
+    dbus.dbus_connection_unref.argtypes = [pointer]
+    connection = dbus.dbus_bus_get_private(0, None)  # the session bus
+    if not connection:
+        return None
+    dbus.dbus_connection_set_exit_on_disconnect(connection, 0)
+
+    def close():
+        dbus.dbus_connection_close(connection)
+        dbus.dbus_connection_unref(connection)
+
+    app, why = (text, b"bambu-cam"), (text, b"Capturing timelapse")
+    for name, path, interface, args in (
+            (b"org.gnome.SessionManager", b"/org/gnome/SessionManager", b"org.gnome.SessionManager",
+             (app, (uint, 0), why, (uint, 4))),  # no window; 4: suspend, not the screen
+            (b"org.freedesktop.PowerManagement", b"/org/freedesktop/PowerManagement/Inhibit",
+             b"org.freedesktop.PowerManagement.Inhibit", (app, why))):
+        message = dbus.dbus_message_new_method_call(name, path, interface, b"Inhibit")
+        values = []
+        for kind, value in args:
+            values += [ctypes.c_int(ord("s" if kind is text else "u")), ctypes.byref(kind(value))]
+        dbus.dbus_message_append_args(pointer(message), *values, ctypes.c_int(0))
+        reply = dbus.dbus_connection_send_with_reply_and_block(connection, message, 1000, None)
+        dbus.dbus_message_unref(message)
+        if reply:
+            dbus.dbus_message_unref(reply)
+            return close
+    close()
+    return None
+
+
+class Awake:
+    """Keeps an idle computer awake. The screen can turn off, and the user can still suspend."""
+
+    def __init__(self):
+        self.on = False
+        self._release = None
+
+    def set(self, on):
+        if on == self.on:
+            return
+        self.on = on
+        if WINDOWS:  # ES_CONTINUOUS, and ES_SYSTEM_REQUIRED while on
+            ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(0x80000000 | on))
+        elif on:
+            self._release = inhibit_sleep()
+        elif self._release:
+            self._release()
+            self._release = None
 
 
 # ---------- widget ----------
@@ -556,6 +907,8 @@ class CamWidget(QWidget):
     state_changed = Signal(str)  # live | offline | paused
     menu_requested = Signal(QMenu)
     hide_requested = Signal()
+    framed = Signal(object)  # JPEG bytes
+    reported = Signal(dict)
 
     def __init__(self, cfg):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -589,28 +942,52 @@ class CamWidget(QWidget):
         self.printer = {}  # merged printer report
         self.retired = set()  # stopped streams still finishing a blocking read
 
+        self.shown = False
+        self.keep_camera = self.keep_status = False
+
     # --- stream lifecycle ---
 
-    def start_stream(self):
-        self.stop_stream()
-        self.stream = Stream(self.cfg)
-        self.stream.frame.connect(self.on_frame)
-        self.stream.status.connect(self.on_status)
-        self.stream.start()
-        self.status = Status(self.cfg)
-        self.status.report.connect(self.on_report)
-        self.status.start()
+    def keep(self, camera, status):
+        """Which connections stay open while the widget is hidden."""
+        self.keep_camera, self.keep_status = camera, status
+        self._connect_needed()
 
-    def stop_stream(self):
+    def _connect_needed(self):
+        camera, status = self.shown or self.keep_camera, self.shown or self.keep_status
+        if camera and self.stream is None:
+            self.stream = Stream(self.cfg)
+            self.stream.frame.connect(self.on_frame)
+            self.stream.status.connect(self.on_status)
+            self.stream.start()
+        elif not camera and self.stream is not None:
+            self._stop_camera()
+            self.text = "Paused"
+            self.state_changed.emit("paused")
+        if self.stream is not None:
+            self.stream.min_gap = 0 if self.shown else HIDDEN_GAP
+        if status and self.status is None:
+            self.status = Status(self.cfg)
+            self.status.report.connect(self.on_report)
+            self.status.start()
+        elif not status:
+            self._stop_status()
+
+    def _stop_camera(self):
         old, self.stream = self.stream, None
         if old is not None:
             old.frame.disconnect(self.on_frame)
             old.status.disconnect(self.on_status)
             self._retire(old)
+
+    def _stop_status(self):
         old, self.status = self.status, None
         if old is not None:
             old.report.disconnect(self.on_report)
             self._retire(old)
+
+    def _current(self, thread):
+        """False for a signal that was still queued when its connection stopped."""
+        return thread is not None and self.sender() is thread
 
     def _retire(self, thread):
         thread.stop()
@@ -618,11 +995,14 @@ class CamWidget(QWidget):
         thread.finished.connect(lambda: self.retired.discard(thread))
 
     def reconnect(self):
-        if self.isVisible():
-            self.start_stream()
+        self._stop_camera()
+        self._stop_status()
+        self._connect_needed()
 
     def showEvent(self, e):
-        self.start_stream()
+        self.shown = True
+        self._rebuild()  # a hidden widget only keeps the last picture
+        self._connect_needed()
         super().showEvent(e)
         # the native window is (re)created and mapped after showEvent; apply then
         QTimer.singleShot(0, self._update_input_region)
@@ -637,9 +1017,8 @@ class CamWidget(QWidget):
                          round(self.cw() * dpr), round(self.ch() * dpr))
 
     def hideEvent(self, e):
-        self.stop_stream()
-        self.text = "Paused"
-        self.state_changed.emit("paused")
+        self.shown = False
+        self._connect_needed()
         super().hideEvent(e)
 
     # --- geometry: the window is the content plus a transparent shadow margin ---
@@ -678,10 +1057,15 @@ class CamWidget(QWidget):
         self.shadow = img
 
 
-    def on_frame(self, img):
+    def on_frame(self, img, jpg):
+        if not self._current(self.stream):
+            return
         if self.text:
             self.state_changed.emit("live")
         self.image, self.text = img, ""
+        self.framed.emit(jpg)
+        if not self.shown:
+            return
         aspect = img.width() / img.height()
         if abs(aspect - self.aspect) > 0.01:
             self.aspect = aspect
@@ -690,7 +1074,10 @@ class CamWidget(QWidget):
         self.update()
 
     def on_report(self, report):
+        if not self._current(self.status):
+            return
         self.printer = report
+        self.reported.emit(report)
         if self.ui > 0.01:
             self.update()
 
@@ -704,6 +1091,8 @@ class CamWidget(QWidget):
             self.update()
 
     def on_status(self, text):
+        if not self._current(self.stream):
+            return
         self.text = text
         self.state_changed.emit("offline")
         self.update()
@@ -1150,7 +1539,7 @@ class CamWidget(QWidget):
         self.save_state()
         self.settings.sync()  # a restart runs no destructor
         self.hide()
-        self.stop_stream()
+        self.keep(False, False)
         for t in [*self.retired]:
             t.wait(11000)  # at most one pending connect timeout
 
@@ -1182,7 +1571,8 @@ def tray_icon(state, light_taskbar):
     for y in (8, 24, 40):
         p.drawRoundedRect(QRectF(4, y, 36, 12), 6, 6)
     p.drawPolygon([QPointF(44, 22), QPointF(60, 12), QPointF(60, 48), QPointF(44, 38)])
-    dot = {"live": QColor(52, 211, 120), "offline": QColor(245, 180, 60)}.get(state)
+    dot = {"live": QColor(52, 211, 120), "offline": QColor(245, 180, 60),
+           "capturing": QColor(235, 64, 52)}.get(state)
     if dot:
         p.setPen(QPen(ring, 3))
         p.setBrush(dot)
@@ -1236,10 +1626,22 @@ def set_autostart(on):
         "X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=5\n")
 
 
+def same_printer(a, b):
+    """Two configs of one printer: the same certificate, or the same address when one has none."""
+    key = "cert_sha256" if a.get("cert_sha256") and b.get("cert_sha256") else "ip"
+    return a.get(key) == b.get(key)
+
+
 class App:
     def __init__(self, qapp, cfg):
         self.qapp = qapp
         self.state = "offline"
+        self.capturing = False  # from the start of a video until it is saved
+        self.quitting = self.restart = False
+        self.linger = 0.0  # Windows removes a notification with its tray icon
+        self.savers = set()
+        self.awake = Awake()
+        self.timelapse = Timelapse(self.new_clip, self.on_clip)
         self.widget = CamWidget(cfg)
         self.widget.set_on_top(self.widget.settings.value("on_top", True, type=bool))
         self.widget.menu_requested.connect(self.fill_menu)
@@ -1260,13 +1662,86 @@ class App:
                 self.taskbar_timer = QTimer(interval=2000, timeout=self.follow_taskbar)
                 self.taskbar_timer.start()
         self.on_state(self.state)
-        qapp.aboutToQuit.connect(self.widget.shutdown)
+        qapp.aboutToQuit.connect(self.shutdown)
+
+        self.widget.framed.connect(lambda jpg: self.timelapse.frame(jpg, time.monotonic()))
+        self.widget.reported.connect(self.on_report)
+        for folder in frames_folder().glob("*"):  # an earlier run was killed
+            clip = Clip.load(folder)
+            if clip and len(clip.frames) >= FPS:
+                self.save(clip)
+            else:
+                shutil.rmtree(folder, ignore_errors=True)
+        mode = self.widget.settings.value("timelapse", "off")
+        self.timelapse.set_mode(mode if mode in MODES and ffmpeg_path() else "off")
+        self.clock = QTimer(interval=1000, timeout=self.on_tick)
+        self.clock.start()
+        self.follow_timelapse()
 
     def on_state(self, state):
         self.state = state
+        capturing = self.capturing and state != "offline"
         if self.tray:
-            self.tray.setIcon(tray_icon(state, self.light_taskbar))
-            self.tray.setToolTip(f"Bambu Cam · {state.capitalize()}")
+            self.tray.setIcon(tray_icon("capturing" if capturing else state, self.light_taskbar))
+            self.tray.setToolTip(f"Bambu Cam · {'Capturing timelapse' if capturing else state.capitalize()}")
+
+    # --- timelapse ---
+
+    def on_report(self, report):
+        self.timelapse.report(report, time.monotonic())
+        self.follow_timelapse()
+
+    def on_tick(self):
+        self.timelapse.tick(time.monotonic())
+        self.follow_timelapse()
+
+    def set_timelapse(self, mode):
+        self.widget.settings.setValue("timelapse", mode)
+        self.timelapse.set_mode(mode)
+        self.follow_timelapse()
+
+    def follow_timelapse(self):
+        """Bring the connections, the sleep of the computer, the tray and a pending quit in line."""
+        is_open = self.timelapse.clip is not None
+        self.widget.keep(camera=is_open, status=self.timelapse.mode != "off" and not self.quitting)
+        self.awake.set(self.timelapse.printing)
+        if self.capturing != (is_open or bool(self.savers)):
+            self.capturing = not self.capturing
+            self.on_state(self.state)
+        if self.quitting and not self.savers and time.monotonic() >= self.linger:
+            self.qapp.quit()
+
+    def new_clip(self, mode, name):
+        return Clip(frames_folder() / str(time.time_ns()), mode, name, time.strftime("%Y-%m-%d"))
+
+    def on_clip(self, clip, error):
+        if error:
+            self.notify("Timelapse not saved", clip, error)
+        else:
+            self.save(clip)
+
+    def save(self, clip):
+        saver = Saver(clip)
+        self.savers.add(saver)
+        saver.finished.connect(lambda: self.on_saved(saver), Qt.QueuedConnection)
+        saver.start()
+
+    def on_saved(self, saver):
+        self.savers.discard(saver)
+        if saver.error:
+            self.notify("Timelapse not saved", saver.clip, saver.error)
+        elif saver.clip.error:
+            self.notify("Timelapse incomplete", saver.clip, saver.clip.error)
+        self.follow_timelapse()
+
+    def notify(self, title, clip, reason):
+        text = f"{clip.name or 'Print'}: {reason}"
+        if self.tray:
+            self.tray.showMessage(title, text, QSystemTrayIcon.Warning)
+            self.linger = time.monotonic() + 10
+        else:
+            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                subprocess.run(["notify-send", "--app-name=Bambu Cam", "--", title, text], timeout=5)
 
     def follow_taskbar(self):
         light = taskbar_is_light()
@@ -1288,14 +1763,32 @@ class App:
             self.toggle()
 
     def show(self):
+        self.quitting = self.restart = False
         self.widget.show()
         self.widget.raise_()
         self.widget.activateWindow()
         self.refresh_menu()
 
+    def quit(self, restart=False):
+        """End the app when the open video is saved. Until then, show() takes it back."""
+        self.quitting, self.restart = True, restart
+        self.widget.save_state()
+        self.widget.hide()
+        self.timelapse.finish()
+        self.refresh_menu()
+        self.follow_timelapse()
+
+    def shutdown(self):
+        """The end of the process, also at a logout. Frames that are not saved wait for the next start."""
+        self.awake.set(False)
+        for saver in self.savers:
+            saver.stop()
+            saver.wait()
+        self.widget.shutdown()
+
     def hide(self):
         if self.tray is None:  # no tray: hiding would strand the app
-            self.qapp.quit()
+            self.quit()
             return
         self.widget.save_state()
         self.widget.hide()
@@ -1307,8 +1800,11 @@ class App:
     def edit_printer(self):
         dlg = SetupDialog(self.widget.cfg)
         if dlg.exec() == QDialog.Accepted:
+            if not same_printer(self.widget.cfg, dlg.config):
+                self.timelapse.finish()
             self.widget.cfg = dlg.config
             self.widget.reconnect()
+            self.follow_timelapse()
 
     def fill_menu(self, m):
         w = self.widget
@@ -1334,6 +1830,18 @@ class App:
             a.setChecked(abs(w.cw() - px) < 20)
             group.addAction(a)
             a.triggered.connect(lambda _=False, px=px: w.set_width(px))
+        sub = m.addMenu("Timelapse")
+        group = QActionGroup(sub)
+        ready = ffmpeg_path() is not None
+        if not ready:
+            sub.addAction("Install ffmpeg to use a timelapse").setEnabled(False)
+        for label, mode in TIMELAPSE_MENU:
+            a = sub.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(self.timelapse.mode == mode)
+            a.setEnabled(ready or mode == "off")
+            group.addAction(a)
+            a.triggered.connect(lambda _=False, mode=mode: self.set_timelapse(mode))
         m.addAction("Reset position", w.reset_position)
         m.addAction("Reconnect", w.reconnect).setEnabled(w.isVisible())
         m.addAction("Printer settings…", self.edit_printer)
@@ -1343,7 +1851,7 @@ class App:
         auto.setChecked(autostart_enabled())
         auto.toggled.connect(set_autostart)
         m.addSeparator()
-        m.addAction("Quit Bambu Cam", self.qapp.quit)
+        m.addAction("Quit Bambu Cam", self.quit)
 
 
 # ---------- config, discovery, setup ----------
@@ -1834,24 +2342,21 @@ def main():
             return
         cfg = dlg.config
     app = App(qapp, cfg)
-    updated = False
 
     def on_launch():
-        nonlocal updated
         while server.hasPendingConnections():
             conn = server.nextPendingConnection()
             conn.disconnected.connect(conn.deleteLater)
             conn.disconnectFromServer()
-        updated = script_stamp() not in (None, started_from)
-        if updated:
-            qapp.quit()
+        if script_stamp() not in (None, started_from):
+            app.quit(restart=True)
         else:
             app.show()
 
     server.newConnection.connect(on_launch)
     app.show()
     code = qapp.exec()
-    if updated:  # become the new version
+    if app.restart:  # become the new version
         os.execv(sys.executable, sys.orig_argv)
     sys.exit(code)
 
