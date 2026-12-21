@@ -13,6 +13,7 @@ body { font: 400 1.0625rem/1.55 Instrument, system-ui, sans-serif; color: var(--
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
 a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
+main { overflow-x: clip; } /* the demo widget can be dragged past the edge */
 header, .tour, .install, footer { width: min(100% - 3rem, 84rem); margin-inline: auto; }
 
 header { display: flex; justify-content: space-between; align-items: center; padding-block: 1.25rem; }
