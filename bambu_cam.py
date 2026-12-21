@@ -154,7 +154,15 @@ def relay(a, b):
             ready = [s for s in (a, b) if getattr(s, "pending", lambda: 0)()]
             ready = ready or select.select([a, b], [], [])[0]
             for src in ready:
-                chunk = src.recv(65536)
+                # A readable TLS socket can hold no data for us, only a session ticket (TLS 1.3).
+                # A blocking read would then wait for video that ffmpeg has not requested yet.
+                src.settimeout(0)
+                try:
+                    chunk = src.recv(65536)
+                except (ssl.SSLWantReadError, BlockingIOError):
+                    continue
+                finally:
+                    src.settimeout(None)
                 if not chunk:
                     return
                 (b if src is a else a).sendall(chunk)
