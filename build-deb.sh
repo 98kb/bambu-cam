@@ -81,6 +81,12 @@ for size in 16x16 24x24 32x32 48x48; do  # fewer, thicker layers stay sharp at s
     install -D -m 0644 packaging/bambu-cam-small.svg "$PKG/usr/share/icons/hicolor/$size/apps/bambu-cam.svg"
 done
 
+# The package adds its own apt repository, so a downloaded package also gets updates.
+# Both are conffiles: apt keeps the changes of the user, and a purge removes them.
+install -D -m 0644 packaging/linux/bambu-cam.list "$PKG/etc/apt/sources.list.d/bambu-cam.list"
+install -D -m 0644 docs/bambu-cam.gpg "$PKG/etc/apt/keyrings/bambu-cam.gpg"
+printf '%s\n' /etc/apt/sources.list.d/bambu-cam.list /etc/apt/keyrings/bambu-cam.gpg > "$PKG/DEBIAN/conffiles"
+
 SIZE_KB="$(du -sk "$PKG" | cut -f1)"
 cat > "$PKG/DEBIAN/control" <<CTL
 Package: bambu-cam
@@ -90,7 +96,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: bambu-cam <noreply@localhost>
 Installed-Size: $SIZE_KB
-Depends: libxcb-cursor0, libxkbcommon-x11-0, libegl1, libfontconfig1
+Depends: libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxkbcommon-x11-0, libegl1, libgl1, libfontconfig1, libglib2.0-0, libdbus-1-3, libgssapi-krb5-2, libwayland-cursor0, libwayland-egl1
 Recommends: ffmpeg
 Description: Floating camera widget for Bambu Lab printers
  Always-on-top, draggable camera view with tray controls.
