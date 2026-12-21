@@ -1,9 +1,10 @@
 @font-face { font-family: Bricolage; src: url(fonts/bricolage-grotesque-latin.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
 @font-face { font-family: Instrument; src: url(fonts/instrument-sans-latin.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
 
-/* The page is lit by the chamber light: filament orange when on, near-black when off. */
-:root { --page: #ff7a1f; --ink: #1c0d03; --soft: #381906; --line: #1c0d0340; --button: #1c0d03; --on-button: #fff1e6; }
-:root[data-lamp=off] { --page: #15100c; --ink: #ffe8d6; --soft: #d0ab90; --line: #ffe8d633; --button: #ff7a1f; --on-button: #1c0d03; }
+/* The page is lit by the chamber light: filament orange when on, near-black when off.
+   The footer always has the opposite light, so the last download buttons stand out. */
+:root, :root[data-lamp=off] footer { --page: #ff7a1f; --ink: #1c0d03; --soft: #381906; --line: #1c0d0340; --button: #1c0d03; --on-button: #fff1e6; }
+:root[data-lamp=off], :root[data-lamp=on] footer { --page: #15100c; --ink: #ffe8d6; --soft: #d0ab90; --line: #ffe8d633; --button: #ff7a1f; --on-button: #1c0d03; }
 
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -22,9 +23,14 @@ header, .tour { width: min(100% - 3rem, 84rem); margin-inline: auto; }
 
 header { display: flex; justify-content: space-between; align-items: center; padding-block: 1.25rem; }
 .brand { display: flex; align-items: center; gap: .6rem; font: 700 1.2rem Bricolage, sans-serif; text-decoration: none; }
-nav { display: flex; gap: 1.75rem; font-weight: 600; }
+nav { display: flex; align-items: center; gap: clamp(1rem, 2vw, 1.75rem); font-weight: 600; }
 nav a { text-decoration: none; padding-block: .6rem; }
-nav a:hover { text-decoration: underline; }
+nav a:not(.star):hover { text-decoration: underline; }
+.star { display: flex; align-items: center; gap: .5rem; padding-inline: .8rem; border: 1.5px solid; border-radius: 12px; line-height: 1.25; }
+.star:focus-visible { border-radius: 12px; }
+.star svg { width: 18px; height: 18px; }
+.star path { fill: transparent; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; transition: fill .25s; }
+.star:hover path { fill: currentColor; }
 
 h1, h2, h3 { font-family: Bricolage, sans-serif; text-wrap: balance; }
 h1 { font-size: clamp(3rem, 6.6vw, 6rem); font-weight: 800; line-height: .94; letter-spacing: -.035em; }
@@ -89,8 +95,12 @@ h3 { font-size: 1.5rem; font-weight: 700; line-height: 1.2; letter-spacing: -.01
 .systems li::marker { font-weight: 700; }
 code { font: .92em ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace; }
 .file { white-space: nowrap; }
-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem 2rem; padding-block: 2rem 3rem; border-top: 1px solid var(--line); }
-footer a + a { margin-left: 1.25rem; }
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem 2rem; padding-block: 5rem 2.5rem; color: var(--ink); }
+footer > p { color: var(--soft); }
+.closing { flex: 1 0 100%; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2rem; padding-bottom: 5rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
+.closing h2 { max-width: 11ch; }
+.closing .downloads { margin: 0; }
+footer p:last-child { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
 
 @media (max-width: 60rem) {
   header, .tour { width: min(100% - 2.5rem, 40rem); }
@@ -100,7 +110,10 @@ footer a + a { margin-left: 1.25rem; }
   .tour > section { min-height: 74vh; }
   .tour > .hero { min-height: 0; padding-block: 2.25rem 16vh; }
   .downloads .button { width: 100%; }
+  .closing { padding-bottom: 3.5rem; }
+  .closing .downloads { width: 100%; }
   .systems { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 26rem) { nav a:not(.star) { display: none; } }
 @media (max-width: 60rem) and (max-height: 34rem) { .stage { position: relative; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; } }
