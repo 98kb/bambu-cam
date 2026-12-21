@@ -216,7 +216,7 @@ def test_modes():
 def picture(colour):
     image = bambu_cam.QImage(321, 181, bambu_cam.QImage.Format_RGB888)  # H.264 needs even sizes
     image.fill(bambu_cam.QColor(*colour))
-    path = TMP / "picture.jpg"
+    path = TMP / f"picture-{threading.get_ident()}.jpg"
     image.save(str(path), "JPG", 95)
     return path.read_bytes()
 
@@ -269,7 +269,7 @@ def test_video():
 
 # ---------- the app with a simulated printer ----------
 
-RED, BLUE = (200, 60, 40), (20, 60, 200)  # the camera shows red while printing, else blue
+RED, BLUE = (200, 60, 40), (20, 60, 200)  # the test shows red for printing and blue for a pause
 
 
 class Printer:
@@ -278,6 +278,7 @@ class Printer:
 
     def __init__(self):
         self.report = {"gcode_state": "IDLE", "subtask_name": "Benchy", "mc_percent": 5}
+        self.colour = RED
         self.cameras = 0
         cert, key = TMP / "cert.pem", TMP / "key.pem"
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj",
@@ -302,11 +303,11 @@ class Printer:
             pass
 
     def camera(self, s):
-        shown = {True: picture(RED), False: picture(BLUE)}
+        shown = {colour: picture(colour) for colour in (RED, BLUE)}
         self.cameras += 1
         try:
             while True:
-                jpg = shown[self.report["gcode_state"] == "RUNNING"]
+                jpg = shown[self.colour]
                 s.sendall(struct.pack("<IIII", len(jpg), 0, 0, 0) + jpg)
                 time.sleep(0.02)
         finally:
@@ -404,6 +405,8 @@ def test_app():
     pause(1.5)
     printer.report["gcode_state"] = "PAUSE"
     wait("pause", lambda: not app.timelapse.printing)
+    printer.colour = BLUE
+    wait("picture of the pause", lambda: close_to(app.widget.image.pixelColor(9, 9).getRgb(), BLUE))
     check(not app.awake.on, "a pause keeps the computer awake")
     stream = app.widget.stream
     app.show()
@@ -412,14 +415,15 @@ def test_app():
     app.hide()
     pause(0.3)
     check(sign(app) == CAPTURING, f"the tray during a pause: {sign(app)}")
+    printer.colour = RED
+    wait("picture of the print", lambda: close_to(app.widget.image.pixelColor(9, 9).getRgb(), RED))
     printer.report["gcode_state"] = "RUNNING"
     pause(1.5)
     printer.report["gcode_state"] = "FINISH"
     wait("video", lambda: not app.capturing)
     check(len(videos()) == 1, f"one print gave {videos()}")
     seen = colours(videos()[0])
-    # A picture on its way when the state changes can still be the old one.
-    check(sum(not close_to(c, RED) for c in seen) <= 2, "the pause is in the video")
+    check(all(close_to(c, RED) for c in seen), "the pause is in the video")
     check(len(seen) >= 40, f"{len(seen)} frames from 3 s")
     check(sign(app)[0] == "Bambu Cam · Paused" and app.widget.stream is None,
           f"the camera after the print: {sign(app)}, {app.widget.stream}, {app.widget.text}")

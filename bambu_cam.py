@@ -58,6 +58,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGraphicsBlurEf
                                QWidget)
 
 WINDOWS = sys.platform == "win32"
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
 # %APPDATA% on Windows: per-user and private, as ~/.config is with mode 0700
 USER_CONFIG = Path(os.environ["APPDATA"]) if WINDOWS else Path.home() / ".config"
 CONFIG = USER_CONFIG / "bambu-cam/config.toml"
@@ -218,7 +219,7 @@ def x1_frames(connect, code, stop, on_close):
                  "-safe", "0", "-protocol_whitelist", "file,rtsp,tcp,udp", "-i", playlist,
                  "-an", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe", "-"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
+                creationflags=NO_WINDOW)
             client, _ = server.accept()  # ffmpeg reads the whole playlist before it connects
         finally:
             server.close()
@@ -576,6 +577,8 @@ class Timelapse:
         self.printing = False
         self._now = 0.0
         self._silent = 0.0  # seconds since the last report
+        # The open video: the last PRINT_FIELDS, their connection, and those it did not yet compare.
+        self._known, self._session, self._unchecked = {}, None, set()
 
     def set_mode(self, mode):
         """An open video keeps its mode."""
@@ -695,9 +698,10 @@ class Saver(QThread):
             self._proc.kill()
 
     def run(self):
+        video = self.clip.folder / "video.mp4"
         try:
-            self._encode(self.clip.folder / "video.mp4")
-            self._publish(self.clip.folder / "video.mp4")
+            self._encode(video)
+            self._publish(video)
         except OSError as e:
             if self._stop:
                 return
@@ -708,9 +712,8 @@ class Saver(QThread):
         ffmpeg = ffmpeg_path()
         if not ffmpeg:
             raise OSError("ffmpeg is missing.")
-        flags = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
         encoders = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], stdin=subprocess.DEVNULL,
-                                  capture_output=True, creationflags=flags).stdout
+                                  capture_output=True, creationflags=NO_WINDOW).stdout
         # An LGPL build, as in the Windows installer, has no libx264.
         codec = "libx264" if b" libx264 " in encoders else "libopenh264"
         self._proc = proc = subprocess.Popen(
@@ -719,7 +722,7 @@ class Saver(QThread):
              "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv:out_color_matrix=bt709,format=yuv420p",
              "-c:v", codec, "-b:v", "8M", "-colorspace", "bt709", "-color_primaries", "bt709",
              "-color_trc", "bt709", str(video)],
-            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=flags)
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
         errors = []
         reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True)
         reader.start()
@@ -738,9 +741,8 @@ class Saver(QThread):
             code = proc.wait()
             reader.join()
         if code:
-            lines = errors[0].decode(errors="replace").strip().splitlines() or ["ffmpeg failed."]
-            full = os.strerror(errno.ENOSPC)
-            raise OSError(full if full in errors[0].decode(errors="replace") else lines[-1])
+            text, full = errors[0].decode(errors="replace").strip(), os.strerror(errno.ENOSPC)
+            raise OSError(full if full in text else (text.splitlines() or ["ffmpeg failed."])[-1])
 
     def _publish(self, video):
         with open(video, "rb") as src, create_video(videos_folder(), self.clip.name, self.clip.date) as dst:
