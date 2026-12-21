@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam-setup.exe"><img src=".github/readme/windows.png" height="66" alt="Download for Windows"></a>
   &nbsp;
-  <a href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam_amd64.deb"><img src=".github/readme/linux.png" height="66" alt="Download for Linux"></a>
+  <a href="#debian-and-ubuntu"><img src=".github/readme/linux.png" height="66" alt="Install on Linux"></a>
 </p>
 
 <p align="center">
