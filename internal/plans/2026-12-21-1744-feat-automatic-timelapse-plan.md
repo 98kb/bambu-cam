@@ -45,6 +45,8 @@ It also closes the camera connection when the widget is hidden, which is common 
 - **No video shorter than 1 second** (session-settled: user-directed — chosen over keeping every video: nobody can watch them). Governs R17.
 - **Only the tray shows that capture is running** (session-settled: user-directed — chosen over a sign in the widget as well: a sign there would cover part of the picture during the full print). Governs R19.
 - **A failed video gives one notification** (session-settled: user-directed — chosen over a message in the menu or no message: the timelapse runs unattended, so the user must learn of a failure before the next print). Governs R20.
+- **The tray shows an open video, also during a pause** (session-settled: user-approved — chosen over the normal tray state during a pause: the video is not complete until the print ends). Governs R19.
+- **A lost printer completes the video after 30 minutes** (session-settled: user-approved — chosen over an open video until the printer returns or the app quits: a printer that is switched off must not keep the computer awake with no limit). Governs R21.
 
 ### Requirements
 
@@ -65,22 +67,23 @@ It also closes the camera connection when the widget is hidden, which is common 
 
 - R8. If the app starts, or the user turns the timelapse on, during a print, the video starts from that moment. If the print is paused at that time, the video starts on resume.
 - R9. While a timelapse mode is on, capture works when the widget is hidden.
-- R10. If the camera or status connection is lost and returns during the same print, capture continues in the same video. If that print ended in the meantime, the video is completed with the frames it has.
+- R10. If the camera or status connection is lost and returns during the same print, capture continues in the same video, within the limit of R21. If that print ended in the meantime, the video is completed with the frames it has. If a different print is running, the first video is completed and a new video starts. This also applies when the new print is the same job again, so the job name alone does not identify a print.
+- R21. If no print status arrives for 30 minutes while a video is open, the video is completed with the frames it has and the computer can sleep again. Time when the computer sleeps does not count. If the same print returns later, R8 applies and it makes a second video.
 - R11. If the user quits the app, selects *Off* or connects a different printer during a print, the video is completed with the frames it has. Later capture of that print makes a second video.
 - R12. A change between the two length modes during a print applies from the next print.
 - R16. The computer does not go to sleep from inactivity while the app captures a print. The screen can still turn off, and the user can still put the computer to sleep.
 
 **Visibility**
 
-- R19. While the app captures, the tray icon shows a red dot and the text *Capturing timelapse*, with the widget visible or hidden. If the camera connection drops, the dot is amber, as it is today.
-- R20. When a video cannot be saved, the app shows one system notification with the reason. A video that R17 discards does not count as a failure.
+- R19. From the start of capture until the video is completed, pauses included, the tray icon shows a red dot and the text *Capturing timelapse*, with the widget visible or hidden. If the camera connection drops, the dot is amber, as it is today.
+- R20. When a video cannot be saved, the app shows one system notification with the reason. This includes a video that is shorter than 1 second because the camera gave too few frames. A video that R17 discards without a message does not count as a failure.
 
 **Output**
 
 - R13. Each video is saved in a "Bambu Cam" folder inside the user's Videos folder, named by job and date.
 - R14. A new video never replaces an existing one, and the app never deletes finished videos.
 - R15. When `ffmpeg` is missing, the **Timelapse** menu says that it is needed, and only *Off* can be selected.
-- R17. The app does not save a video shorter than 1 second. It discards the frames without a message.
+- R17. The app does not save a video shorter than 1 second. If the captured part of the print was too short for a 1-second video, it discards the frames without a message. If the camera gave too few frames for that part, R20 applies.
 - R18. The README tells users to keep the chamber light on for a timelapse.
 
 ### Key Flows
@@ -97,8 +100,8 @@ stateDiagram-v2
   Waiting --> Capturing: printing
   Capturing --> Held: paused
   Held --> Capturing: resumed
-  Capturing --> Completed: ended or R11
-  Held --> Completed: ended or R11
+  Capturing --> Completed: ended, R10, R11 or R21
+  Held --> Completed: ended, R10, R11 or R21
   Completed --> Waiting
 ```
 
@@ -116,6 +119,10 @@ stateDiagram-v2
 - AE9. **Covers R4, R17.** Given *Longer for longer prints*, when a print fails after 1 hour of printing, then its video is saved.
 - AE10. **Covers R16.** Given a computer that sleeps when idle, when a print runs overnight without a pause, then the video shows the full print.
 - AE12. **Covers R20.** Given a full disk, when a print ends and its video cannot be saved, then one notification gives the reason.
+- AE13. **Covers R17, R20.** Given a timelapse mode is on, when the camera gives no picture during a 10-hour print, then no video is saved and one notification gives the reason.
+- AE14. **Covers R10.** Given the status connection is lost during a print, when it returns while the same job prints again, then there are two videos.
+- AE15. **Covers R21.** Given a print in progress, when the printer is switched off, then after 30 minutes the video is completed and the computer can sleep.
+- AE16. **Covers R19.** Given the app is capturing and the widget is hidden, when the print pauses, then the tray still shows the red dot and *Capturing timelapse*.
 
 ### Scope Boundaries
 
