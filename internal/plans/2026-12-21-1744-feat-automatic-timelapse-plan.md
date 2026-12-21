@@ -45,7 +45,7 @@ It also closes the camera connection when the widget is hidden, which is common 
 - **No video shorter than 1 second** (session-settled: user-directed — chosen over keeping every video: nobody can watch them). Governs R17.
 - **Only the tray shows that capture is running** (session-settled: user-directed — chosen over a sign in the widget as well: a sign there would cover part of the picture during the full print). Governs R19.
 - **A failed video gives one notification** (session-settled: user-directed — chosen over a message in the menu or no message: the timelapse runs unattended, so the user must learn of a failure before the next print). Governs R20.
-- **The tray shows an open video, also during a pause** (session-settled: user-approved — chosen over the normal tray state during a pause: the video is not complete until the print ends). Governs R19.
+- **The tray keeps the capture sign during a pause** (session-settled: user-approved — chosen over the normal tray state during a pause: the video is not complete until the print ends). Governs R19.
 - **A lost printer completes the video after 30 minutes** (session-settled: user-approved — chosen over an open video until the printer returns or the app quits: a printer that is switched off must not keep the computer awake with no limit). Governs R21.
 
 ### Requirements
