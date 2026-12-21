@@ -52,6 +52,8 @@ jobs:
         run: build/windows/venv/Scripts/python.exe packaging/windows/test_tray.py
       - name: Relay the camera connection
         run: build/windows/venv/Scripts/python.exe packaging/test_relay.py
+      - name: Make timelapse videos with the bundled ffmpeg
+        run: PATH="$PWD/build/windows/dist/bambu-cam:$PATH" build/windows/venv/Scripts/python.exe packaging/test_timelapse.py
       - name: Install and start
         shell: pwsh
         run: |

@@ -24,6 +24,7 @@
 - **Live camera.** The picture comes straight from the printer on your local network. You need no cloud account.
 - **Print status.** Point at the window to see the state, job, progress, time left, and nozzle and bed temperatures.
 - **Chamber light.** Switch the light on and off from the toolbar.
+- **Automatic timelapse.** Get one video of each print. You start and stop nothing.
 - **Always in view.** Keep it on top of other windows, at any size.
 
 It supports the X1, X1 Carbon, X1E, P1P, P1S, A1 and A1 mini.
@@ -57,7 +58,7 @@ Or [download the package](https://github.com/98kb/bambu-cam/releases/latest/down
 and run `sudo apt install ./bambu-cam_amd64.deb` in the download folder. It adds the same repository.
 In both cases, you get updates with `sudo apt update && sudo apt upgrade`.
 
-X1 printers also need `ffmpeg`. The Windows installer already includes it.
+X1 printers and the [timelapse](#timelapse) need `ffmpeg`. The Windows installer already includes it.
 
 ### Connect your printer
 
@@ -76,6 +77,22 @@ Liveview*.
 | Hover | Show the toolbar and printer status |
 | Right-click or tray icon | Full menu |
 | Esc | Hide to tray |
+
+### Timelapse
+
+Select a mode in the menu, under **Timelapse**:
+
+| Mode | Video |
+|---|---|
+| Off | None (default) |
+| Same length | About 30 seconds for each print, shorter for a print under 30 minutes |
+| Longer for longer prints | 12 seconds for each hour of printing |
+
+- **Keep the chamber light on.** The app does not switch it, and a dark chamber gives a dark video.
+- The app must run during the print. You can hide the widget: the tray icon shows a red dot until the video is saved.
+- Pauses are not in the video.
+- The videos are in the *Bambu Cam* folder in your *Videos* folder. The app never deletes them.
+- The computer stays awake while the printer prints. On desktops without a way to ask for this, such as COSMIC, turn off automatic suspend.
 
 ## Configuration
 

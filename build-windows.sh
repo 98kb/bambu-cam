@@ -27,7 +27,7 @@ got="$("$PY" -I -c 'import platform, ssl; print(platform.python_version(), ssl.O
 uv pip install --quiet --python "$PY" --require-hashes \
     -r packaging/requirements.txt -r packaging/windows/requirements.txt
 
-# ffmpeg for the X1 camera: ffmpeg.exe and its DLLs go next to bambu-cam.exe
+# ffmpeg for the X1 camera and the timelapse: ffmpeg.exe and its DLLs go next to bambu-cam.exe
 curl -fsSL -o "$STAGE/ffmpeg/ffmpeg.zip" "$FFMPEG_URL"
 echo "$FFMPEG_SHA256  $STAGE/ffmpeg/ffmpeg.zip" | sha256sum -c --quiet
 "$PY" -I -m zipfile -e "$STAGE/ffmpeg/ffmpeg.zip" "$STAGE/ffmpeg"
