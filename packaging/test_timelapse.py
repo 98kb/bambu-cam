@@ -28,6 +28,8 @@ HOUR = 3600
 VIDEOS, FRAMES = TMP / "videos", TMP / "frames"
 bambu_cam.videos_folder = lambda: VIDEOS
 bambu_cam.frames_folder = lambda: FRAMES
+SETTINGS = bambu_cam.QSettings  # on Windows, the app keeps its settings in the registry
+bambu_cam.QSettings = lambda *_: SETTINGS(str(TMP / "settings.ini"), SETTINGS.IniFormat)
 
 
 def check(ok, what):

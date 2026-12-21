@@ -750,7 +750,8 @@ class Saver(QThread):
                 shutil.copyfileobj(src, dst)
                 dst.flush()
             except OSError:
-                dst.close()
+                with contextlib.suppress(OSError):  # it writes the rest again
+                    dst.close()
                 os.unlink(dst.name)
                 raise
 
