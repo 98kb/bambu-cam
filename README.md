@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://98kb.github.io/bambu-cam/"><img src="docs/og.jpg" width="100%" alt="Bambu Cam: a floating camera window that shows a 3D print in progress, with the headline Your print, always in view"></a>
+  <a href="https://bambu-cam.98kb.dev/"><img src="docs/og.jpg" width="100%" alt="Bambu Cam: a floating camera window that shows a 3D print in progress, with the headline Your print, always in view"></a>
 </p>
 
 <p align="center">
@@ -10,7 +10,7 @@
 
 <p align="center">
   A small live camera window for Bambu Lab printers. It floats on top of your other work.<br>
-  <a href="https://98kb.github.io/bambu-cam/"><b>Try the demo</b></a> ·
+  <a href="https://bambu-cam.98kb.dev/"><b>Try the demo</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#use">Use</a> ·
   <a href="#configuration">Configuration</a> ·
