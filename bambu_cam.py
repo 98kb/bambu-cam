@@ -1329,7 +1329,7 @@ SLICER_CONFIGS = [  # in order of preference: the first saved code for a serial 
 def load_config():
     """Return the config dict, or None when it is missing or incomplete."""
     try:
-        cfg = tomllib.loads(CONFIG.read_text())
+        cfg = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError):
         return None
     return cfg if cfg.get("ip") and cfg.get("access_code") else None
@@ -1357,7 +1357,7 @@ def slicer_access_codes():
     codes = {}
     for path in SLICER_CONFIGS:
         try:
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
             data = json.loads(text[text.index("{"):text.rindex("}") + 1])
         except (OSError, ValueError):
             continue
