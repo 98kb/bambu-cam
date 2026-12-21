@@ -58,6 +58,7 @@ USER_CONFIG = Path(os.environ["APPDATA"]) if WINDOWS else Path.home() / ".config
 CONFIG = USER_CONFIG / "bambu-cam/config.toml"
 AUTOSTART = USER_CONFIG / "autostart/bambu-cam.desktop"
 WINDOWS_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+WINDOWS_THEME_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 SIZES = (("Small", 320), ("Medium", 480), ("Large", 960))
 LEVELS = ("Off", "Subtle", "Medium", "Strong")
 # per level: radial falloff start, corner alpha, band alpha, band height
@@ -1147,20 +1148,34 @@ class CamWidget(QWidget):
 
 # ---------- tray + app ----------
 
-def tray_icon(state):
+def taskbar_is_light():
+    """True on a light Windows taskbar. Its colour mode is apart from the one for apps, which Qt reports."""
+    if not WINDOWS:
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_THEME_KEY) as key:
+            return winreg.QueryValueEx(key, "SystemUsesLightTheme")[0] == 1
+    except OSError:  # not set: dark
+        return False
+
+
+def tray_icon(state, light_taskbar):
     """The logo's layered camera with a status dot. Edges sit on a 16 px grid for crisp panels."""
+    pale, dark = QColor(240, 240, 240), QColor(30, 30, 30)
+    glyph, ring = (dark, pale) if light_taskbar else (pale, dark)
     pm = QPixmap(64, 64)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
-    p.setBrush(QColor(240, 240, 240))
+    p.setBrush(glyph)
     for y in (8, 24, 40):
         p.drawRoundedRect(QRectF(4, y, 36, 12), 6, 6)
     p.drawPolygon([QPointF(44, 22), QPointF(60, 12), QPointF(60, 48), QPointF(44, 38)])
     dot = {"live": QColor(52, 211, 120), "offline": QColor(245, 180, 60)}.get(state)
     if dot:
-        p.setPen(QPen(QColor(30, 30, 30), 3))
+        p.setPen(QPen(ring, 3))
         p.setBrush(dot)
         p.drawEllipse(QPointF(50, 50), 10, 10)
     p.end()
@@ -1224,21 +1239,31 @@ class App:
 
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
-            self.tray = QSystemTrayIcon(tray_icon(self.state))
+            self.light_taskbar = taskbar_is_light()
+            self.tray = QSystemTrayIcon(tray_icon(self.state, self.light_taskbar))
             self.tray_menu = QMenu()
             self.tray_menu.aboutToShow.connect(self._rebuild_menu)
             self.tray.setContextMenu(self.tray_menu)
             self.tray.activated.connect(self.on_tray_click)
             self._rebuild_menu()
             self.tray.show()
+            if WINDOWS:  # Qt does not report a change of the taskbar colour
+                self.taskbar_timer = QTimer(interval=2000, timeout=self.follow_taskbar)
+                self.taskbar_timer.start()
         self.on_state(self.state)
         qapp.aboutToQuit.connect(self.widget.shutdown)
 
     def on_state(self, state):
         self.state = state
         if self.tray:
-            self.tray.setIcon(tray_icon(state))
+            self.tray.setIcon(tray_icon(state, self.light_taskbar))
             self.tray.setToolTip(f"Bambu Cam · {state.capitalize()}")
+
+    def follow_taskbar(self):
+        light = taskbar_is_light()
+        if light != self.light_taskbar:
+            self.light_taskbar = light
+            self.on_state(self.state)
 
     def refresh_menu(self):
         # deferred: the triggering action may belong to the menu being rebuilt
