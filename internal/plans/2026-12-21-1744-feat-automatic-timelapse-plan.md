@@ -41,6 +41,8 @@ It also closes the camera connection when the widget is hidden, which is common 
 - **Off by default** (session-settled: user-approved — chosen over on by default: the app must not save video of a room before the user agrees). Governs R5.
 - **Capture does not depend on the widget being visible** (session-settled: user-approved — chosen over capture only while visible: hiding the widget would leave a gap in the video). Governs R9.
 - **Keep the computer awake during capture** (session-settled: user-approved — chosen over letting it sleep: an overnight print would lose most of its video). Governs R16.
+- **The app does not control the light** (session-settled: user-directed — chosen over turning it on for capture: a light that turns on by itself can be unwelcome). A dark chamber can give a dark video. Governs R18.
+- **No video shorter than 1 second** (session-settled: user-directed — chosen over keeping every video: nobody can watch them). Governs R17.
 
 ### Requirements
 
@@ -71,6 +73,8 @@ It also closes the camera connection when the widget is hidden, which is common 
 - R13. Each video is saved in a "Bambu Cam" folder inside the user's Videos folder, named by job and date.
 - R14. A new video never replaces an existing one, and the app never deletes finished videos.
 - R15. When `ffmpeg` is missing, the **Timelapse** menu says that it is needed.
+- R17. The app does not save a video shorter than 1 second. It discards the frames without a message.
+- R18. The README tells users to keep the chamber light on for a timelapse.
 
 ### Key Flows
 
@@ -100,6 +104,9 @@ stateDiagram-v2
 - AE5. **Covers R9.** Given a timelapse mode is on, when the widget is hidden during a full print, then the video shows the full print.
 - AE6. **Covers R11.** Given a print in progress, when the user quits and opens the app again before it ends, then there are two videos of that print.
 - AE7. **Covers R14.** Given an existing video, when the same job prints again, then both videos exist.
+- AE8. **Covers R17.** Given *Longer for longer prints*, when the user cancels a print after 40 seconds of printing, then no video is saved.
+- AE9. **Covers R4, R17.** Given *Longer for longer prints*, when a print fails after 1 hour of printing, then its video is saved.
+- AE10. **Covers R16.** Given a computer that sleeps when idle, when a print runs overnight without a pause, then the video shows the full print.
 
 ### Scope Boundaries
 
@@ -107,6 +114,8 @@ stateDiagram-v2
 - Full recording of a print, and a timelapse made from it later.
 - One frame per layer.
 - Settings for the 30-second length, the 10-second interval or the folder.
+- Switching the chamber light for a timelapse.
+- Keeping the computer awake during a pause. If it sleeps through the resume, the video misses that part until it wakes.
 - Moving the print head out of view before each frame. The app only watches the camera.
 
 ### Dependencies / Assumptions
