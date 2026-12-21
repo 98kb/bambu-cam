@@ -2,6 +2,8 @@
 # Test the apt repository in clean containers: install with the commands of the README, update,
 # refuse a changed index, purge. A local server takes the place of GitHub and the website, with
 # the same redirects. It uses the packages of two releases, each made by build-deb.sh and apt-repo.sh.
+# Run it in a copy of the repository with a throwaway key in docs/bambu-cam.gpg: apt on the
+# computers of users would accept a test version that the real key signed.
 # Usage: test_apt.sh <folder of the old release> <folder of the new release> [image...]   (needs Docker)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
