@@ -50,6 +50,8 @@ jobs:
         run: ./build-windows.sh
       - name: Switch the taskbar colour
         run: build/windows/venv/Scripts/python.exe packaging/windows/test_tray.py
+      - name: Relay the camera connection
+        run: build/windows/venv/Scripts/python.exe packaging/test_relay.py
       - name: Install and start
         shell: pwsh
         run: |
