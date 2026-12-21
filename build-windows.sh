@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build dist/bambu-cam-<version>-setup.exe: the app (PyInstaller folder with Python + PySide6),
-# ffmpeg, and an Inno Setup installer. Runs on Windows in Git Bash; needs uv, curl, unzip and
+# ffmpeg, and an Inno Setup installer. Runs on Windows in Git Bash; needs uv, curl and
 # Inno Setup 6 (ISCC, or set ISCC to its path).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -29,7 +29,8 @@ uv pip install --quiet --python "$PY" --require-hashes \
 # ffmpeg for the X1 camera: ffmpeg.exe and its DLLs go next to bambu-cam.exe
 curl -fsSL -o "$STAGE/ffmpeg/ffmpeg.zip" "$FFMPEG_URL"
 echo "$FFMPEG_SHA256  $STAGE/ffmpeg/ffmpeg.zip" | sha256sum -c --quiet
-unzip -q -j "$STAGE/ffmpeg/ffmpeg.zip" '*/bin/ffmpeg.exe' '*/bin/*.dll' '*/LICENSE.txt' -d "$STAGE/ffmpeg/out"
+"$PY" -I -m zipfile -e "$STAGE/ffmpeg/ffmpeg.zip" "$STAGE/ffmpeg"
+FFMPEG="$(echo "$STAGE"/ffmpeg/ffmpeg-*/)"
 
 # App folder
 "$PY" -I packaging/windows/svg2ico.py packaging/bambu-cam.svg "$STAGE/bambu-cam.ico"
@@ -37,8 +38,8 @@ ICON="$STAGE/bambu-cam.ico" "$PY" -I -m PyInstaller --noconfirm --log-level WARN
     --distpath "$STAGE/dist" --workpath "$STAGE/work" packaging/windows/bambu-cam.spec
 APP="$STAGE/dist/bambu-cam"
 mkdir -p "$APP/licenses"
-mv "$STAGE/ffmpeg/out/LICENSE.txt" "$APP/licenses/LGPL-3.0.txt"
-mv "$STAGE/ffmpeg/out/"* "$APP/"
+cp "$FFMPEG/LICENSE.txt" "$APP/licenses/LGPL-3.0.txt"
+cp "$FFMPEG"/bin/{ffmpeg.exe,*.dll} "$APP/"
 cp LICENSE "$APP/licenses/bambu-cam-LICENSE.txt"
 cp packaging/windows/THIRD-PARTY.txt "$APP/licenses/"
 "$APP/ffmpeg.exe" -hide_banner -loglevel error -version >/dev/null  # all its DLLs load
