@@ -76,6 +76,9 @@ SH
 chmod 0755 "$PKG/usr/bin/bambu-cam"
 install -m 0644 packaging/bambu-cam.desktop "$PKG/usr/share/applications/"
 install -m 0644 packaging/bambu-cam.svg "$PKG/usr/share/icons/hicolor/scalable/apps/"
+for size in 16x16 24x24 32x32 48x48; do  # fewer, thicker layers stay sharp at small sizes
+    install -D -m 0644 packaging/bambu-cam-small.svg "$PKG/usr/share/icons/hicolor/$size/apps/bambu-cam.svg"
+done
 
 SIZE_KB="$(du -sk "$PKG" | cut -f1)"
 cat > "$PKG/DEBIAN/control" <<CTL
