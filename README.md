@@ -3,9 +3,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/98kb/bambu-cam/releases/download/v1.9.1/bambu-cam-1.9.1-setup.exe"><img src=".github/readme/windows.png" height="66" alt="Download for Windows"></a>
+  <a href="https://github.com/98kb/bambu-cam/releases/download/v1.9.2/bambu-cam-1.9.2-setup.exe"><img src=".github/readme/windows.png" height="66" alt="Download for Windows"></a>
   &nbsp;
-  <a href="https://github.com/98kb/bambu-cam/releases/download/v1.9.1/bambu-cam_1.9.1_amd64.deb"><img src=".github/readme/linux.png" height="66" alt="Download for Linux"></a>
+  <a href="https://github.com/98kb/bambu-cam/releases/download/v1.9.2/bambu-cam_1.9.2_amd64.deb"><img src=".github/readme/linux.png" height="66" alt="Download for Linux"></a>
 </p>
 
 <p align="center">
@@ -32,7 +32,7 @@ It supports the X1, X1 Carbon, X1E, P1P, P1S, A1 and A1 mini.
 
 ### Windows
 
-1. [Download the installer](https://github.com/98kb/bambu-cam/releases/download/v1.9.1/bambu-cam-1.9.1-setup.exe) and run it. It installs for your user only and needs no administrator rights.
+1. [Download the installer](https://github.com/98kb/bambu-cam/releases/download/v1.9.2/bambu-cam-1.9.2-setup.exe) and run it. It installs for your user only and needs no administrator rights.
 2. The installer is not signed, so Windows SmartScreen shows *Windows protected your PC*. Select **More info**, then **Run anyway**.
 3. Start **Bambu Cam** from the Start menu.
 
@@ -43,11 +43,11 @@ It supports the X1, X1 Carbon, X1E, P1P, P1S, A1 and A1 mini.
 
 ### Debian and Ubuntu
 
-1. [Download the package](https://github.com/98kb/bambu-cam/releases/download/v1.9.1/bambu-cam_1.9.1_amd64.deb).
+1. [Download the package](https://github.com/98kb/bambu-cam/releases/download/v1.9.2/bambu-cam_1.9.2_amd64.deb).
 2. Install it from the download folder:
 
    ```sh
-   sudo apt install ./bambu-cam_1.9.1_amd64.deb
+   sudo apt install ./bambu-cam_1.9.2_amd64.deb
    ```
 
 3. Start **Bambu Cam** from the application menu.
@@ -111,14 +111,14 @@ uv run bambu_cam.py
 **Debian package.** This needs uv and `dpkg-deb`. The result is in `dist/`.
 
 ```sh
-VERSION=1.9.1 ./build-deb.sh
+VERSION=1.9.2 ./build-deb.sh
 ```
 
 **Windows installer.** The GitHub Actions workflow *Windows build* builds it. To
 build on Windows, run this in Git Bash (needs uv and Inno Setup 6):
 
 ```sh
-VERSION=1.9.1 ./build-windows.sh
+VERSION=1.9.2 ./build-windows.sh
 ```
 
 The installer bundles Python, Qt and `ffmpeg` (FFmpeg 8.1, LGPL build from
