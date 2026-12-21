@@ -106,8 +106,11 @@ footer p:last-child { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
   header, .tour { width: min(100% - 2.5rem, 40rem); }
   .install, footer { padding-inline: max(1.25rem, (100% - 40rem) / 2); }
   .tour { display: block; }
-  .stage { top: .75rem; height: auto; margin-top: .25rem; justify-items: end; }
-  .tour > section { min-height: 74vh; }
+  /* The text scrolls away behind a strip of wall. The strip keeps its height when the widget changes size. */
+  .stage, .stage.under { z-index: 2; top: .75rem; height: auto; aspect-ratio: 16 / 9; margin-top: .25rem; justify-items: end; }
+  .stage::before { content: ""; position: absolute; z-index: -1; inset: -.75rem calc(50% - 50vw) -2.5rem; background: var(--page) url(layers.webp) 50% 0 / 960px; transition: background-color .7s cubic-bezier(.16, 1, .3, 1); mask: linear-gradient(#000 calc(100% - 2rem), #0000); }
+  .toolbar [data-do=pin] { display: none; }
+  .tour > section { min-height: 52vh; }
   .tour > .hero { min-height: 0; padding-block: 2.25rem 16vh; }
   .downloads .button { width: 100%; }
   .closing { padding-bottom: 3.5rem; }
