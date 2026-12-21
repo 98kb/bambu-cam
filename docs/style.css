@@ -2,19 +2,23 @@
 @font-face { font-family: Instrument; src: url(fonts/instrument-sans-latin.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
 
 /* The page is lit by the chamber light: filament orange when on, near-black when off. */
-:root { --page: #ff7a1f; --ink: #1c0d03; --soft: #46200a; --line: #1c0d0340; --button: #1c0d03; --on-button: #fff1e6; }
+:root { --page: #ff7a1f; --ink: #1c0d03; --soft: #381906; --line: #1c0d0340; --button: #1c0d03; --on-button: #fff1e6; }
 :root[data-lamp=off] { --page: #15100c; --ink: #ffe8d6; --soft: #d0ab90; --line: #ffe8d633; --button: #ff7a1f; --on-button: #1c0d03; }
 
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
-html { scroll-behavior: smooth; scrollbar-color: var(--ink) var(--page); background: var(--page); transition: background-color .7s cubic-bezier(.16, 1, .3, 1); }
+html { scroll-behavior: smooth; scrollbar-color: var(--ink) var(--page); }
+/* The page is printed too: layer lines on the wall, diagonal lines on the top surface. */
+html, .install, footer { background: var(--page) url(layers.webp) 50% 0 / 960px; transition: background-color .7s cubic-bezier(.16, 1, .3, 1); }
+.install, footer { background-image: url(top.webp); background-size: 450px; }
 body { font: 400 1.0625rem/1.55 Instrument, system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
 ::selection { background: var(--button); color: var(--on-button); }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
 a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 main { overflow-x: clip; } /* the demo widget can be dragged past the edge */
-header, .tour, .install, footer { width: min(100% - 3rem, 84rem); margin-inline: auto; }
+header, .tour { width: min(100% - 3rem, 84rem); margin-inline: auto; }
+.install, footer { padding-inline: max(1.5rem, (100% - 84rem) / 2); }
 
 header { display: flex; justify-content: space-between; align-items: center; padding-block: 1.25rem; }
 .brand { display: flex; align-items: center; gap: .6rem; font: 700 1.2rem Bricolage, sans-serif; text-decoration: none; }
@@ -75,7 +79,7 @@ h3 { font-size: 1.5rem; font-weight: 700; line-height: 1.2; letter-spacing: -.01
 .job b { font-variant-numeric: tabular-nums; }
 @container (max-width: 400px) { .temp { display: none; } }
 
-.install { padding-block: 5rem 6rem; }
+.install { padding-block: 5rem 6rem; border-top: 1px solid var(--line); }
 .systems { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3.5rem clamp(2rem, 6vw, 6rem); margin-top: 3rem; }
 .systems > div { border-top: 2px solid var(--ink); padding-top: 1.25rem; }
 .systems p, .systems li { max-width: 60ch; }
@@ -89,7 +93,8 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .7
 footer a + a { margin-left: 1.25rem; }
 
 @media (max-width: 60rem) {
-  header, .tour, .install, footer { width: min(100% - 2.5rem, 40rem); }
+  header, .tour { width: min(100% - 2.5rem, 40rem); }
+  .install, footer { padding-inline: max(1.25rem, (100% - 40rem) / 2); }
   .tour { display: block; }
   .stage { top: .75rem; height: auto; margin-top: .25rem; justify-items: end; }
   .tour > section { min-height: 74vh; }
