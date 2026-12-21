@@ -1,0 +1,1 @@
+deb [arch=amd64 signed-by=/etc/apt/keyrings/bambu-cam.gpg] https://github.com/98kb/bambu-cam/releases/latest/download /

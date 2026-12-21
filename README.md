@@ -43,14 +43,19 @@ It supports the X1, X1 Carbon, X1E, P1P, P1S, A1 and A1 mini.
 
 ### Debian and Ubuntu
 
-1. [Download the package](https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam_amd64.deb).
-2. Install it from the download folder:
+1. Add the apt repository and install the package:
 
    ```sh
-   sudo apt install ./bambu-cam_amd64.deb
+   sudo curl -fsSLo /etc/apt/keyrings/bambu-cam.gpg https://bambu-cam.98kb.dev/bambu-cam.gpg
+   echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/bambu-cam.gpg] https://github.com/98kb/bambu-cam/releases/latest/download /" | sudo tee /etc/apt/sources.list.d/bambu-cam.list
+   sudo apt update && sudo apt install bambu-cam
    ```
 
-3. Start **Bambu Cam** from the application menu.
+2. Start **Bambu Cam** from the application menu.
+
+Or [download the package](https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam_amd64.deb)
+and run `sudo apt install ./bambu-cam_amd64.deb` in the download folder. It adds the same repository.
+In both cases, you get updates with `sudo apt update && sudo apt upgrade`.
 
 X1 printers also need `ffmpeg`. The Windows installer already includes it.
 
