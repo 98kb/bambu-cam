@@ -53,7 +53,7 @@ jobs:
       - name: Install and start
         shell: pwsh
         run: |
-          $setup = (Get-Item dist/bambu-cam-*-setup.exe).FullName
+          $setup = (Get-Item dist/bambu-cam-setup.exe).FullName
           $dir = "$env:LOCALAPPDATA\Programs\Bambu Cam"
           $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($p.ExitCode) { throw "setup exit code $($p.ExitCode)" }
@@ -95,5 +95,5 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bambu-cam-${{ env.VERSION }}-windows
-          path: dist/bambu-cam-*-setup.exe
+          path: dist/bambu-cam-setup.exe
           if-no-files-found: error

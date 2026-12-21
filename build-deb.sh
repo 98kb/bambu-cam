@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build dist/bambu-cam_<version>_amd64.deb with a bundled Python + PySide6 in /opt/bambu-cam.
+# Build dist/bambu-cam_amd64.deb with a bundled Python + PySide6 in /opt/bambu-cam.
+# The download links need this file name in every release, so it has no version.
 set -euo pipefail
 umask 022  # package files must not be group- or world-writable
 cd "$(dirname "$0")"
@@ -109,5 +110,5 @@ SH
 chmod 0755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
 
 mkdir -p dist
-dpkg-deb --root-owner-group --build -Zxz "$PKG" "dist/bambu-cam_${VERSION}_amd64.deb" >/dev/null
-echo "dist/bambu-cam_${VERSION}_amd64.deb"
+dpkg-deb --root-owner-group --build -Zxz "$PKG" "dist/bambu-cam_amd64.deb" >/dev/null
+echo "dist/bambu-cam_amd64.deb"
