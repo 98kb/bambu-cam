@@ -43,6 +43,7 @@ It also closes the camera connection when the widget is hidden, which is common 
 - **Keep the computer awake during capture** (session-settled: user-approved — chosen over letting it sleep: an overnight print would lose most of its video). Governs R16.
 - **The app does not control the light** (session-settled: user-directed — chosen over turning it on for capture: a light that turns on by itself can be unwelcome). A dark chamber can give a dark video. Governs R18.
 - **No video shorter than 1 second** (session-settled: user-directed — chosen over keeping every video: nobody can watch them). Governs R17.
+- **Only the tray shows that capture is running** (session-settled: user-directed — chosen over a sign in the widget as well: a sign there would cover part of the picture during the full print). Governs R19.
 
 ### Requirements
 
@@ -61,18 +62,22 @@ It also closes the camera connection when the widget is hidden, which is common 
 
 **Continuity**
 
-- R8. If the app starts, or the user turns the timelapse on, during a print, the video starts from that moment.
+- R8. If the app starts, or the user turns the timelapse on, during a print, the video starts from that moment. If the print is paused at that time, the video starts on resume.
 - R9. While a timelapse mode is on, capture works when the widget is hidden.
 - R10. If the camera or status connection is lost and returns during the same print, capture continues in the same video. If that print ended in the meantime, the video is completed with the frames it has.
 - R11. If the user quits the app, selects *Off* or connects a different printer during a print, the video is completed with the frames it has. Later capture of that print makes a second video.
 - R12. A change between the two length modes during a print applies from the next print.
 - R16. The computer does not go to sleep from inactivity while the app captures a print. The screen can still turn off, and the user can still put the computer to sleep.
 
+**Visibility**
+
+- R19. While the app captures, the tray icon shows a red dot and the text *Capturing timelapse*, with the widget visible or hidden. If the camera connection drops, the dot is amber, as it is today.
+
 **Output**
 
 - R13. Each video is saved in a "Bambu Cam" folder inside the user's Videos folder, named by job and date.
 - R14. A new video never replaces an existing one, and the app never deletes finished videos.
-- R15. When `ffmpeg` is missing, the **Timelapse** menu says that it is needed.
+- R15. When `ffmpeg` is missing, the **Timelapse** menu says that it is needed, and only *Off* can be selected.
 - R17. The app does not save a video shorter than 1 second. It discards the frames without a message.
 - R18. The README tells users to keep the chamber light on for a timelapse.
 
@@ -102,6 +107,7 @@ stateDiagram-v2
 - AE3. **Covers R6.** Given *Same length*, when a 1-hour print and a 20-hour print finish, then each video is about 30 seconds long.
 - AE4. **Covers R7.** Given *Longer for longer prints*, when a print with 1 hour of printing time finishes, then the video is about 12 seconds long.
 - AE5. **Covers R9.** Given a timelapse mode is on, when the widget is hidden during a full print, then the video shows the full print.
+- AE11. **Covers R9, R19.** Given the app is capturing, when the user hides the widget, then the tray shows the red dot and *Capturing timelapse*, not *Paused*.
 - AE6. **Covers R11.** Given a print in progress, when the user quits and opens the app again before it ends, then there are two videos of that print.
 - AE7. **Covers R14.** Given an existing video, when the same job prints again, then both videos exist.
 - AE8. **Covers R17.** Given *Longer for longer prints*, when the user cancels a print after 40 seconds of printing, then no video is saved.
@@ -116,10 +122,12 @@ stateDiagram-v2
 - Settings for the 30-second length, the 10-second interval or the folder.
 - Switching the chamber light for a timelapse.
 - Keeping the computer awake during a pause. If it sleeps through the resume, the video misses that part until it wakes.
+- A capture sign in the widget.
 - Moving the print head out of view before each frame. The app only watches the camera.
 
 ### Dependencies / Assumptions
 
+- The app must be running during the print. *Start at login* already exists for this.
 - Making a video needs `ffmpeg`. The Windows installer bundles it. The Debian package only recommends it.
 - P1 and A1 printers do not need `ffmpeg` for live view today, so R15 matters most to their Linux users.
 - Not verified: the printer may report *Printing* during bed heating or calibration. If so, those minutes show in the video.
