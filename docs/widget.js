@@ -197,6 +197,15 @@ const tour = new IntersectionObserver((entries) => {
 }, { rootMargin: "-55% 0px -45%" });
 document.querySelectorAll(".tour > section, .install").forEach((s) => tour.observe(s));
 
+// ---------- install commands ----------
+
+const copy = document.querySelector(".copy");
+copy.onclick = async () => {
+  await navigator.clipboard.writeText(document.querySelector("pre").textContent + "\n");
+  copy.textContent = "Copied";
+  setTimeout(() => (copy.textContent = "Copy"), 2000);
+};
+
 // ---------- run ----------
 
 if (still) {

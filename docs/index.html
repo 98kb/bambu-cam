@@ -58,7 +58,7 @@
       <p class="lead">A small live camera window for Bambu Lab printers. It floats on top of your other work.</p>
       <div class="downloads">
         <a class="button" href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam-setup.exe"><svg aria-hidden="true"><use href="#windows"/></svg><span>Download for Windows<small>Windows 10 or 11, 64-bit, 71 MB</small></span></a>
-        <a class="button" href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam_amd64.deb"><svg aria-hidden="true"><use href="#linux"/></svg><span>Download for Linux<small>Debian or Ubuntu, 64-bit, 35 MB</small></span></a>
+        <a class="button" href="#install-linux"><svg aria-hidden="true"><use href="#linux"/></svg><span>Install on Linux<small>Debian or Ubuntu, 64-bit, with apt</small></span></a>
       </div>
       <p>Free and open source. Unofficial, and not affiliated with Bambu Lab.</p>
     </section>
@@ -96,13 +96,18 @@
         </ol>
         <p>The Windows version is new. It is not yet tested with a real printer, or on Windows 10 and 11. Please <a href="https://github.com/98kb/bambu-cam/issues">report any problem</a>.</p>
       </div>
-      <div>
+      <div id="install-linux">
         <h3>Debian and Ubuntu</h3>
         <ol>
-          <li><a href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam_amd64.deb">Download the package</a>.</li>
-          <li>In the download folder, run <code>sudo apt install <span class="file">./bambu-cam_amd64.deb</span></code>. This also adds the apt repository, so <code>apt</code> installs the updates.</li>
+          <li>In a terminal, add the apt repository and install the package:
+            <pre><code>sudo wget -qO /etc/apt/keyrings/bambu-cam.gpg https://bambu-cam.98kb.dev/bambu-cam.gpg
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/bambu-cam.gpg] https://github.com/98kb/bambu-cam/releases/latest/download /" | sudo tee /etc/apt/sources.list.d/bambu-cam.list
+sudo apt update &amp;&amp; sudo apt install bambu-cam</code></pre>
+            <button class="copy" type="button">Copy</button></li>
           <li>Start <b>Bambu Cam</b> from the application menu.</li>
         </ol>
+        <p>You get updates with <code>sudo apt update &amp;&amp; sudo apt upgrade</code>.</p>
+        <p>Or <a href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam_amd64.deb">download the package</a> (35 MB) and run <code>sudo apt install <span class="file">./bambu-cam_amd64.deb</span></code> in the download folder. It adds the same repository.</p>
         <p>X1 printers also need <code>ffmpeg</code>. The Windows installer already includes it.</p>
       </div>
       <div>
@@ -123,7 +128,7 @@
     <h2>Put your next print in view.</h2>
     <div class="downloads">
       <a class="button" href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam-setup.exe"><svg aria-hidden="true"><use href="#windows"/></svg><span>Download for Windows<small>Windows 10 or 11, 64-bit, 71 MB</small></span></a>
-      <a class="button" href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam_amd64.deb"><svg aria-hidden="true"><use href="#linux"/></svg><span>Download for Linux<small>Debian or Ubuntu, 64-bit, 35 MB</small></span></a>
+      <a class="button" href="#install-linux"><svg aria-hidden="true"><use href="#linux"/></svg><span>Install on Linux<small>Debian or Ubuntu, 64-bit, with apt</small></span></a>
     </div>
   </div>
   <p>Bambu Cam is not affiliated with or endorsed by Bambu Lab.</p>
