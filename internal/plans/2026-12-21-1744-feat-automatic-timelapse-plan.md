@@ -44,6 +44,7 @@ It also closes the camera connection when the widget is hidden, which is common 
 - **The app does not control the light** (session-settled: user-directed — chosen over turning it on for capture: a light that turns on by itself can be unwelcome). A dark chamber can give a dark video. Governs R18.
 - **No video shorter than 1 second** (session-settled: user-directed — chosen over keeping every video: nobody can watch them). Governs R17.
 - **Only the tray shows that capture is running** (session-settled: user-directed — chosen over a sign in the widget as well: a sign there would cover part of the picture during the full print). Governs R19.
+- **A failed video gives one notification** (session-settled: user-directed — chosen over a message in the menu or no message: the timelapse runs unattended, so the user must learn of a failure before the next print). Governs R20.
 
 ### Requirements
 
@@ -72,6 +73,7 @@ It also closes the camera connection when the widget is hidden, which is common 
 **Visibility**
 
 - R19. While the app captures, the tray icon shows a red dot and the text *Capturing timelapse*, with the widget visible or hidden. If the camera connection drops, the dot is amber, as it is today.
+- R20. When a video cannot be saved, the app shows one system notification with the reason. A video that R17 discards does not count as a failure.
 
 **Output**
 
@@ -113,6 +115,7 @@ stateDiagram-v2
 - AE8. **Covers R17.** Given *Longer for longer prints*, when the user cancels a print after 40 seconds of printing, then no video is saved.
 - AE9. **Covers R4, R17.** Given *Longer for longer prints*, when a print fails after 1 hour of printing, then its video is saved.
 - AE10. **Covers R16.** Given a computer that sleeps when idle, when a print runs overnight without a pause, then the video shows the full print.
+- AE12. **Covers R20.** Given a full disk, when a print ends and its video cannot be saved, then one notification gives the reason.
 
 ### Scope Boundaries
 
@@ -123,6 +126,7 @@ stateDiagram-v2
 - Switching the chamber light for a timelapse.
 - Keeping the computer awake during a pause. If it sleeps through the resume, the video misses that part until it wakes.
 - A capture sign in the widget.
+- A notification for a video that is saved correctly.
 - Moving the print head out of view before each frame. The app only watches the camera.
 
 ### Dependencies / Assumptions
@@ -141,7 +145,8 @@ stateDiagram-v2
 - Which video format does the bundled LGPL `ffmpeg` encode that common players on Windows and Linux open?
 - How are frames kept during a print so that disk use stays limited in *Same length*?
 - Can the camera stay disconnected while the widget is hidden and no print is active?
-- What happens to captured frames after a crash or a full disk?
+- What happens to captured frames after a crash or a failed save?
+- How does R20 reach the user on a desktop without a system tray?
 
 ### Sources / Research
 
