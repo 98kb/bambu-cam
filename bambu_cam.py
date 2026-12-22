@@ -16,6 +16,7 @@ Controls: drag = move, wheel = resize, double-click = toggle size,
 hover = glass toolbar (lamp, keep on top, size, close) and printer status (MQTT :8883),
 right-click or tray icon = full menu, Esc = hide to tray.
 Timelapse: with a mode set in the menu, each print gives a video in the Videos folder.
+On the A1 and A1 mini, Steady bed picks (or moves) frames so that the bed stays still.
 Only one instance runs; launching again shows the widget, or restarts it after an update.
 On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 """

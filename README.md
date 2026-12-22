@@ -95,6 +95,19 @@ Select a mode in the menu, under **Timelapse**:
 - The videos are in the *Bambu Cam* folder in your *Videos* folder. The app never deletes them.
 - The computer stays awake while the printer prints. On desktops without a way to ask for this, such as COSMIC, turn off automatic suspend.
 
+On the A1 and A1 mini the bed moves front to back, so the object shakes in a video. Under **Timelapse** > **Steady bed**, choose how the app steadies it:
+
+| Steady bed | Video |
+|---|---|
+| Off | Each frame as captured |
+| Pick frames | Frames where the bed is at about the same place, not changed (default) |
+| Move frames | Frames picked the same way, then moved so that the bed lines up. The video loses a small strip at the edges |
+
+- The app only watches the camera. It sends no command to the printer and adds no print time.
+- A frame that cannot be steadied is left out, so a steady video can be a little shorter.
+- When too few frames can be steadied, the app saves the normal video and a notification says why.
+- A change applies from the next print.
+
 ### Print alerts
 
 The app sends a desktop notification when a print finishes, fails or pauses, and when it gets nothing from the printer for 2 minutes during a print. When the printer talks again, a second notification gives its state.
