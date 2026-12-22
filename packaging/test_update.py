@@ -10,6 +10,7 @@ import http.server
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -90,7 +91,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         Handler.requests.append((self.path, dict(self.headers)))
         if Handler.broken:
-            self.wfile.write(b"nonsense\r\n\r\n")
+            self.wfile.write(b"nonsense\n\n")
             return
         data = json.dumps(Handler.release).encode() if self.path == "/latest" else Handler.body
         self.send_response(Handler.status)
@@ -172,6 +173,31 @@ def test_download():
     Handler.broken = False
     left = set(Path(bambu_cam.tempfile.gettempdir()).glob("bambu-cam-update-*")) - before
     check(not left, f"a failed download leaves files: {left}")
+
+
+def test_installer_command():
+    """The command line that runs the installer. On Windows, cmd runs it with stand-ins for the
+    installer and the app: a path with spaces, and the old version starts only after a failure."""
+    command = bambu_cam.installer_command(r"C:\a b\setup.exe", r"C:\a b\bambu-cam.exe")
+    check(command == r'cmd /s /c ""C:\a b\setup.exe" /SILENT /SUPPRESSMSGBOXES /NORESTART /update=1'
+                     r' || start "" "C:\a b\bambu-cam.exe""', f"command: {command}")
+    if not bambu_cam.WINDOWS:
+        return
+    folder = tl.TMP / "update with spaces"
+    folder.mkdir(parents=True)
+    app = folder / "old app.cmd"
+    app.write_text('@echo off\n> "%~dp0started.txt" echo started\nexit\n')
+    for code in (0, 1):
+        setup = folder / f"setup {code}.cmd"
+        setup.write_text(f'@echo off\n> "%~dp0args.txt" echo %*\nexit /b {code}\n')
+        subprocess.run(bambu_cam.installer_command(setup, app), check=False, timeout=30)
+        args = (folder / "args.txt").read_text().strip()
+        check(args == "/SILENT /SUPPRESSMSGBOXES /NORESTART /update=1", f"installer arguments: {args}")
+        if code:
+            wait("the old version after a failed install", (folder / "started.txt").exists)
+        else:
+            pause(2)
+            check(not (folder / "started.txt").exists(), "the old version started after a good install")
 
 
 # ---------- the app ----------
@@ -420,7 +446,8 @@ def test_quit():
     check(not left, f"a stopped download leaves files: {left}")
 
 
-TESTS = [test_version, test_rules, test_check, test_download, test_no_version, test_app, test_quit, test_linux]
+TESTS = [test_version, test_rules, test_check, test_download, test_installer_command, test_no_version,
+         test_app, test_quit, test_linux]
 
 
 def main():

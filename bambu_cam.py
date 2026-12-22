@@ -1405,13 +1405,16 @@ class Downloader(QThread):
             self.done.emit("", str(e) or type(e).__name__)
 
 
+def installer_command(path, app):
+    """The Windows command line that runs the installer, and starts `app` again when it fails."""
+    return f'cmd /s /c ""{path}" /SILENT /SUPPRESSMSGBOXES /NORESTART /update=1 || start "" "{app}""'
+
+
 def run_installer(path):
     """Windows: run the installer after this app has ended. It shows only its progress window
     and starts the new version. When it fails or the user cancels it, the old version starts again."""
-    app = Path(sys.executable)
-    command = f'""{path}" /SILENT /SUPPRESSMSGBOXES /NORESTART /update=1 || start "" "{app}""'
-    subprocess.Popen(f"cmd /s /c {command}", creationflags=NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
-                     close_fds=True)
+    subprocess.Popen(installer_command(path, Path(sys.executable)),
+                     creationflags=NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP, close_fds=True)
 
 
 # ---------- widget ----------
