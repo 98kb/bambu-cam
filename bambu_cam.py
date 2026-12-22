@@ -503,8 +503,39 @@ FPS = 30
 SAME_LENGTH = 30 * FPS  # frames in a "Same length" video
 MODES = {"same": 2, "longer": 10}  # seconds of printing between two frames, at the start of a video
 STATUS_LIMIT = 30 * 60  # seconds without a report until a video is complete
+STEP_LIMIT = 5  # seconds that one tick can count; a longer step is time that the computer slept
 # What tells a print from the next one. Not every printer sends all of them.
 PRINT_FIELDS = ("subtask_name", "task_id", "subtask_id", "gcode_start_time", "mc_percent")
+
+
+class PrintIdentity:
+    """The print that the app saw last: its PRINT_FIELDS, their connection, and those it did not
+    yet compare on this connection."""
+
+    def __init__(self):
+        self._known, self._session, self._unchecked = {}, None, set()
+
+    def start(self, report):
+        """From now on, the print in this report is the known one."""
+        self._known, self._session, self._unchecked = {}, report.get("_session"), set()
+        self.same(report)
+
+    def same(self, report):
+        """False when a new connection shows another print than the known one. While connected,
+        the states show its end. The first reports of a connection can be partial, so each field
+        is compared when it first has a value."""
+        if report.get("_session") != self._session:
+            self._session, self._unchecked = report.get("_session"), set(PRINT_FIELDS)
+        for key in PRINT_FIELDS:
+            new, old = report.get(key), self._known.get(key)
+            if new in (None, "", "0"):  # not known; local prints have the ID "0"
+                continue
+            if key in self._unchecked and old is not None and (
+                    new < old if key == "mc_percent" else new != old):
+                return False
+            self._unchecked.discard(key)
+            self._known[key] = new
+        return True
 
 
 class Clip:
@@ -577,8 +608,7 @@ class Timelapse:
         self.printing = False
         self._now = 0.0
         self._silent = 0.0  # seconds since the last report
-        # The open video: the last PRINT_FIELDS, their connection, and those it did not yet compare.
-        self._known, self._session, self._unchecked = {}, None, set()
+        self._print = PrintIdentity()  # the print of the open video
 
     def set_mode(self, mode):
         """An open video keeps its mode."""
@@ -590,32 +620,14 @@ class Timelapse:
         self.tick(now)
         self._silent = 0.0
         state = report.get("gcode_state")
-        if self.clip and (not self._same_print(report)
+        if self.clip and (not self._print.same(report)
                           or state in STATES and state not in ("RUNNING", "PAUSE")):
             self.finish()
         if not self.clip and self.mode != "off" and state == "RUNNING":
             self.clip = self.new_clip(self.mode, report.get("subtask_name", ""))
-            self._known, self._session, self._unchecked = {}, report.get("_session"), set()
-            self._same_print(report)
+            self._print.start(report)
         if self.clip and state in ("RUNNING", "PAUSE"):
             self.printing = state == "RUNNING"
-
-    def _same_print(self, report):
-        """False when a new connection shows another print than the one in the open video. While
-        connected, the states show its end. The first reports of a connection can be partial, so
-        each field is compared when it first has a value."""
-        if report.get("_session") != self._session:
-            self._session, self._unchecked = report.get("_session"), set(PRINT_FIELDS)
-        for key in PRINT_FIELDS:
-            new, old = report.get(key), self._known.get(key)
-            if new in (None, "", "0"):  # not known; local prints have the ID "0"
-                continue
-            if key in self._unchecked and old is not None and (
-                    new < old if key == "mc_percent" else new != old):
-                return False
-            self._unchecked.discard(key)
-            self._known[key] = new
-        return True
 
     def frame(self, jpg, now):
         self.tick(now)
@@ -624,7 +636,7 @@ class Timelapse:
 
     def tick(self, now):
         """Call this each second. A longer step is time that the computer slept, and does not count."""
-        step, self._now = min(now - self._now, 5), now
+        step, self._now = min(now - self._now, STEP_LIMIT), now
         if not self.clip:
             return
         self._silent += step
@@ -645,6 +657,80 @@ class Timelapse:
         clip.delete()
         if clip.printed >= FPS * MODES[clip.mode]:
             self.done(clip, clip.error or "The camera gave too few pictures.")
+
+
+SILENCE_LIMIT = 2 * 60  # seconds without a packet from the printer until contact is lost
+
+
+class Alerts:
+    """The print alert rules: which change of a print the user hears about. The caller gives the
+    time, in seconds."""
+
+    def __init__(self, send):
+        self.send = send  # (title, text, JPEG or None)
+        self._now = 0.0
+        self.forget()
+
+    def forget(self):
+        """Know no print, as at the start."""
+        self.state = None  # the last state of the known print
+        self.jpg = None  # the newest frame
+        self._print = PrintIdentity()
+        self._name, self._percent = "", 0
+        self._silent = 0.0  # seconds since the last packet
+        self._lost = False
+
+    @property
+    def active(self):
+        return self.state in ACTIVE
+
+    def frame(self, jpg):
+        self.jpg = jpg
+
+    def contact(self, now):
+        """A packet from the printer, also a keepalive reply."""
+        self.tick(now)
+        self._silent = 0.0
+
+    def tick(self, now):
+        """Call this each second. A longer step is time that the computer slept, and does not count."""
+        step, self._now = min(now - self._now, STEP_LIMIT), now
+        if not self.active or self._lost:
+            return
+        self._silent += step
+        if self._silent >= SILENCE_LIMIT:
+            self._lost = True
+            self._alert(self._name, f"Lost contact at {self._percent}%")
+
+    def report(self, report, now):
+        self.contact(now)
+        state = report.get("gcode_state")
+        if state not in STATES:  # a partial first report of a connection
+            return
+        same = self.state is not None and self._print.same(report)
+        if not same:
+            self._print.start(report)
+        name, percent = self._name, round(report.get("mc_percent") or 0)
+        if self._lost:
+            self._lost = False
+            if same and state in ("FINISH", "FAILED"):
+                self._ended(state, percent)
+            elif same and state in ACTIVE:
+                self._alert(name, f"Back in contact: {STATES[state]} at {percent}%")
+            else:
+                self._alert(name, f"Back in contact: {STATES[state]}")
+        elif same and state != self.state:
+            if state in ("FINISH", "FAILED") and self.active:
+                self._ended(state, percent)
+            elif state == "PAUSE" and self.active:
+                self._alert(name, f"Paused at {percent}%")
+        self.state, self._name, self._percent = state, report.get("subtask_name") or "", percent
+
+    def _ended(self, state, percent):
+        self._alert(self._name, f"{'Finished' if state == 'FINISH' else 'Failed'} at {percent}%")
+
+    def _alert(self, name, text):
+        self.send(name or "Print", text, self.jpg)
 
 
 def error_text(e):
