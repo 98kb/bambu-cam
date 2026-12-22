@@ -16,6 +16,7 @@ Controls: drag = move, wheel = resize, double-click = toggle size,
 hover = glass toolbar (lamp, keep on top, size, close) and printer status (MQTT :8883),
 right-click or tray icon = full menu, Esc = hide to tray.
 Timelapse: with a mode set in the menu, each print gives a video in the Videos folder.
+On the A1 and A1 mini, Steady bed picks (or moves) frames so that the bed stays still.
 Only one instance runs; launching again shows the widget, or restarts it after an update.
 On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 """
@@ -31,12 +32,14 @@ import hashlib
 import itertools
 import json
 import math
+import operator
 import os
 import re
 import select
 import shutil
 import socket
 import ssl
+import statistics
 import struct
 import subprocess
 import sys
@@ -46,11 +49,12 @@ import time
 import tomllib
 from pathlib import Path
 
-from PySide6.QtCore import (QEasingCurve, QMargins, QPointF, QRect, QRectF, QSettings, QSize,
-                            QStandardPaths, Qt, QThread, QTimer, QVariantAnimation, Signal)
+from PySide6.QtCore import (QBuffer, QByteArray, QEasingCurve, QIODevice, QMargins, QPointF, QRect,
+                            QRectF, QSettings, QSize, QStandardPaths, Qt, QThread, QTimer,
+                            QVariantAnimation, Signal)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QFont, QFontMetricsF, QIcon, QImage,
-                           QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+                           QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                            QRadialGradient)
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGraphicsBlurEffect,
                                QGraphicsPixmapItem, QGraphicsScene, QHBoxLayout, QLabel,
@@ -543,46 +547,251 @@ class PrintIdentity:
         return True
 
 
-class Clip:
-    """The frames of one video: JPEG files in a folder of their own, until the video is saved."""
+# Steady bed: on the A1 and A1 mini the bed moves front to back, so the object shakes in a video.
+STEADY_MENU = (("Off", "off"), ("Pick frames", "pick"), ("Move frames", "move"))
+STEADY_MODES = tuple(key for _, key in STEADY_MENU)
+STEADY_MODELS = ("A1", "A1 mini")  # the other models move the bed only down
+TRACK_WIDTH = 64  # pixels across the small gray picture that the bed tracker reads
+AVERAGE = 0.05  # weight of a new picture in the running averages of the picture and its change
+WARMUP = 20  # pictures until the running averages are good enough
+MOVING = 6  # mean change, in gray levels, of a pixel that shows a moving part
+MOVING_PART = (0.05, 0.6)  # least and most part of an anchor picture that moves; more is a change of light
+FOUND = 0.7  # the best match must cost less than this part of the median match
+ANCHOR_AGE = 5 * 60  # seconds of printing until the tracker takes a newer anchor picture
+FAR = 0.06  # part of the frame width: a bed farther than this from the reference is far
+RECENT = 2 * 60  # seconds of printing in the median that shows the working area
+SWITCH = 3 * 60  # seconds of printing in another working area until the reference moves there
 
-    def __init__(self, folder, mode, name, date):
+
+def small_gray(jpg):
+    """The JPEG as rows of gray bytes, TRACK_WIDTH wide, or None. libjpeg decodes it at a small size."""
+    buffer = QBuffer()
+    buffer.setData(QByteArray(jpg))
+    buffer.open(QIODevice.ReadOnly)
+    reader = QImageReader(buffer, b"JPG")
+    size = reader.size()
+    if not size.isValid() or size.width() < TRACK_WIDTH:
+        return None
+    w, h = TRACK_WIDTH, max(8, round(TRACK_WIDTH * size.height() / size.width()))
+    reader.setScaledSize(QSize(w, h))
+    image = reader.read()
+    if image.isNull():
+        return None
+    image = image.convertToFormat(QImage.Format_Grayscale8)
+    data, line = bytes(image.constBits()), image.bytesPerLine()
+    return [data[y * line:y * line + w] for y in range(h)]
+
+
+def halved(rows):
+    """Rows of half the width and height: the mean of each 2 x 2 block."""
+    out = []
+    for a, b in zip(rows[0::2], rows[1::2]):
+        pairs = list(map(operator.add, a, b))
+        out.append([(p + q) // 4 for p, q in zip(pairs[0::2], pairs[1::2])])
+    return out
+
+
+def runs(mask):
+    """For each row of a 0/1 mask, the (start, end) of each run of ones."""
+    out = []
+    for row in mask:
+        edges = [x for x in range(1, len(row)) if row[x] != row[x - 1]]
+        cuts = ([0] if row[0] else []) + edges + ([len(row)] if row[-1] else [])
+        out.append(list(zip(cuts[0::2], cuts[1::2])))
+    return out
+
+
+def mismatch(rows, anchor, spans, sx, sy):
+    """Mean difference between the rows and the anchor moved by (sx, sy), over the moving parts
+    of the anchor (its spans). Infinite when they do not overlap."""
+    h, w = len(rows), len(rows[0])
+    total = weight = 0
+    sub = operator.sub
+    for y in range(max(0, -sy), min(h, h - sy)):
+        row, base = rows[y + sy], anchor[y]
+        for a, b in spans[y]:
+            a, b = max(a, -sx), min(b, w - sx)
+            if a < b:
+                total += sum(map(abs, map(sub, row[a + sx:b + sx], base[a:b])))
+                weight += b - a
+    return total / weight if weight else math.inf
+
+
+def parabola(left, mid, right):
+    """Where a parabola through three equally spaced costs has its least value, from -0.5 to 0.5."""
+    bend = left - 2 * mid + right
+    return max(-0.5, min(0.5, (left - right) / (2 * bend))) if bend > 0 else 0.0
+
+
+class BedTracker:
+    """Where the bed is in a camera picture. Running averages of each pixel and of its change tell
+    the moving parts (the bed, the object, the head) from the fixed printer in an anchor picture.
+    The tracker finds the shift that best matches those parts of the anchor to a new picture, so a
+    bed that stands still is found too. Positions are parts of the frame width, across and down."""
+
+    def __init__(self):
+        self._average = self._change = None
+        self._seen = 0
+        self._anchor = None  # the picture levels of the anchor, as measure() makes them
+        self._offset = (0.0, 0.0)  # the position of the anchor picture
+        self._anchored = 0.0
+
+    def measure(self, jpg, now):
+        """The bed position in this picture, or None when the bed is not found. `now` is in
+        seconds of printing."""
+        rows = small_gray(jpg)
+        if rows is None:
+            return None
+        w = len(rows[0])
+        pixels = [v for row in rows for v in row]
+        if self._average is None or len(self._average) != len(pixels):
+            self._average, self._change = [float(v) for v in pixels], [0.0] * len(pixels)
+            self._seen, self._anchor = 0, None
+        self._change = [c + (abs(v - a) - c) * AVERAGE for v, a, c in zip(pixels, self._average, self._change)]
+        self._average = [a + (v - a) * AVERAGE for v, a in zip(pixels, self._average)]
+        self._seen += 1
+        if self._seen < WARMUP:
+            return None
+        mask = [int(c >= MOVING) for c in self._change]
+        least, most = MOVING_PART
+        moving = least * len(mask) <= sum(mask) <= most * len(mask)  # a picture that can be an anchor
+        if self._anchor is None and not moving:
+            return None
+        mask = [mask[i:i + w] for i in range(0, len(mask), w)]
+        picture = [(rows, runs(mask))]  # the picture and its moving parts, then at half and quarter size
+        for _ in range(2):
+            rows, mask = halved(rows), [[int(v > 0) for v in row] for row in halved([[4 * m for m in row] for row in mask])]
+            picture.append((rows, runs(mask)))
+        if self._anchor is None:
+            self._anchor, self._offset, self._anchored = picture, (0.0, 0.0), now
+            return self._offset
+        shift = self._match(picture)
+        if shift is None:
+            return None
+        sx, sy = shift
+        position = (self._offset[0] + sx / w, self._offset[1] + sy / w)
+        if moving and round(sx) == round(sy) == 0 and now - self._anchored >= ANCHOR_AGE:
+            self._anchor, self._offset, self._anchored = picture, position, now
+        return position
+
+    def _match(self, picture):
+        """The shift in pixels of the full size, or None when no shift matches clearly. A search
+        over a large reach at quarter size, refined at half and full size."""
+        small = picture[-1][0]
+        anchor, spans = self._anchor[-1]
+        h, w = len(small), len(small[0])
+        reach_x, reach_y = w * 4 // 10, h * 4 // 10
+        costs = {(sx, sy): mismatch(small, anchor, spans, sx, sy)
+                 for sx in range(-reach_x, reach_x + 1) for sy in range(-reach_y, reach_y + 1)}
+        bx, by = min(costs, key=costs.get)
+        if costs[(bx, by)] >= FOUND * statistics.median_high(costs.values()):
+            return None
+        for level in (1, 0):
+            near = 2 if level == 0 else 1  # the last search also gives the neighbours for the sub-pixel step
+            (rows, _), (anchor, spans) = picture[level], self._anchor[level]
+            costs = {(sx, sy): mismatch(rows, anchor, spans, sx, sy)
+                     for sx in range(2 * bx - near, 2 * bx + near + 1) for sy in range(2 * by - near, 2 * by + near + 1)}
+            cx, cy = 2 * bx, 2 * by
+            bx, by = min(costs, key=costs.get)
+        mid = costs[(bx, by)]
+        dx = parabola(costs[(bx - 1, by)], mid, costs[(bx + 1, by)]) if abs(bx - cx) < 2 else 0.0
+        dy = parabola(costs[(bx, by - 1)], mid, costs[(bx, by + 1)]) if abs(by - cy) < 2 else 0.0
+        return bx + dx, by + dy
+
+
+class Window:
+    """The camera frames that can stand in for one video frame: those of two capture intervals
+    around the time when the frame of a plain video is due."""
+
+    def __init__(self, due, interval):
+        self.due, self.end = due, due + interval
+        self.number = self.jpg = None  # the frame of a plain video, when it is taken
+        # Candidates are (distance, time, JPEG, shift from the reference). The half before the due
+        # time is also the half after it of the window before, which can choose one of its frames.
+        # A frame of this window must come later than that one, so the half before keeps each near
+        # frame that is nearer than all later ones, in time order. The half after it starts after
+        # the window before has ended, so it keeps only its nearest frame.
+        self.before, self.after = [], None
+        self.found = False
+
+    def offer(self, distance, now, jpg, shift):
+        self.found = True
+        if now > self.due:
+            if self.after is None or distance < self.after[0]:
+                self.after = (distance, now, jpg, shift)
+        elif distance <= FAR:
+            while self.before and self.before[-1][0] > distance:
+                self.before.pop()
+            self.before.append((distance, now, jpg, shift))
+
+    def nearest(self, after):
+        """The nearest frame within FAR that comes later than `after`, or None."""
+        later = next((c for c in self.before if c[1] > after), None)
+        near = [c for c in (later, self.after) if c and c[0] <= FAR]
+        return min(near, key=lambda c: c[:2], default=None)
+
+
+class Clip:
+    """The frames of one video: JPEG files in a folder of their own, until the video is saved.
+    With a steady mode, each frame of a plain video can have a steadier frame from its window."""
+
+    def __init__(self, folder, mode, name, date, steady="off"):
         self.folder, self.mode, self.name, self.date = folder, mode, name, date
+        self.steady = steady  # "off", "pick" or "move"
         self.frames = []
+        self.outcomes = {}  # frame number -> (outcome, shift from the reference, has a steady file)
         self.error = ""  # why a frame could not be written
         self.printed = 0.0  # seconds of printing
         self.interval = MODES[mode]
         self._due = 0.0
         self._number = itertools.count()
+        self._tracker = BedTracker()
+        self._measured = -math.inf  # seconds of printing at the last measurement
+        self._recent = collections.deque()  # (seconds of printing, bed position) of the last RECENT seconds
+        self.reference = None  # the bed position that the video keeps
+        self._away = None  # since when the working area is far from the reference
+        self._windows = []
+        self._chosen = -math.inf  # the time of the last chosen frame: a frame is used once
 
     @classmethod
     def load(cls, folder):
         """The clip that an earlier run of the app left, or None."""
         try:
             info = json.loads((folder / "clip.json").read_text(encoding="utf-8"))
-            clip = cls(folder, info["mode"], info["name"], info["date"])
+            clip = cls(folder, info["mode"], info["name"], info["date"], info.get("steady", "off"))
         except (OSError, ValueError, KeyError, TypeError):
             return None
-        clip.frames = sorted(folder.glob("*.jpg"))
+        clip.frames = sorted(p for p in folder.glob("*.jpg") if p.stem.isdigit())
+        with contextlib.suppress(OSError):
+            for line in (folder / "steady.jsonl").read_text(encoding="utf-8").splitlines():
+                with contextlib.suppress(ValueError, KeyError, TypeError):
+                    entry = json.loads(line)
+                    clip.outcomes[int(entry["n"])] = (entry["o"], tuple(entry["s"]) if entry["s"] else None, bool(entry["f"]))
         return clip
 
     def offer(self, jpg):
-        """Keep this frame if it is time for the next one."""
+        """Keep this frame if it is time for the next one. With a steady mode, also look for the bed."""
+        if self.steady != "off":
+            self._watch(jpg)
         if self.printed < self._due:
             return
         if self.mode == "same" and len(self.frames) == 2 * SAME_LENGTH:
             for path in self.frames[1::2]:
                 path.unlink(missing_ok=True)
+                self.steady_path(path).unlink(missing_ok=True)
             self.frames = self.frames[::2]
             self.interval *= 2
+        due = self._due
         late = self.printed - self._due >= self.interval  # no picture for a while
         self._due = (self.printed if late else self._due) + self.interval
-        path = self.folder / f"{next(self._number):08}.jpg"
+        number = next(self._number)
+        path = self.folder / f"{number:08}.jpg"
         try:
             if not self.frames:
                 self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
                 (self.folder / "clip.json").write_text(json.dumps(
-                    {"mode": self.mode, "name": self.name, "date": self.date}), encoding="utf-8")
+                    {"mode": self.mode, "name": self.name, "date": self.date, "steady": self.steady}),
+                    encoding="utf-8")
             path.write_bytes(jpg)
         except OSError as e:
             self.error = error_text(e)
@@ -590,9 +799,105 @@ class Clip:
                 path.unlink(missing_ok=True)
             return
         self.frames.append(path)
+        for window in self._windows:
+            if window.due == due:
+                window.number, window.jpg = number, jpg
+
+    def steady_path(self, path):
+        return path.with_name(f"{path.stem}-steady.jpg")
+
+    def _watch(self, jpg):
+        """Measure the bed at most once a second, and give the frame to the open windows."""
+        now = self.printed
+        for window in [w for w in self._windows if now > w.end]:
+            self._close(window)
+        if now >= self._due - self.interval and not any(w.due == self._due for w in self._windows):
+            self._windows.append(Window(self._due, self.interval))
+        if now - self._measured < 1:
+            return
+        self._measured = now
+        position = self._tracker.measure(jpg, now)
+        if position is None or not self._follow(now, position):
+            return
+        shift = (position[0] - self.reference[0], position[1] - self.reference[1])
+        for window in self._windows:
+            window.offer(math.hypot(*shift), now, jpg, shift)
+
+    def _follow(self, now, position):
+        """Update the reference with a found bed position. False while there is no reference yet.
+        The reference moves only when the bed works in another area for SWITCH seconds."""
+        self._recent.append((now, position))
+        while self._recent[0][0] < now - RECENT:
+            self._recent.popleft()
+        middle = tuple(statistics.median_high(p[i] for _, p in self._recent) for i in (0, 1))
+        if self.reference is None:
+            if len(self._recent) >= 10:
+                self.reference = middle
+            return self.reference is not None
+        if math.dist(middle, self.reference) <= FAR:
+            self._away = None
+        elif self._away is None:
+            self._away = now
+        elif now - self._away >= SWITCH:
+            self.reference, self._away = middle, None
+        return True
+
+    def _close(self, window):
+        """Decide the frame of a window: the nearest bed, a far bed (drop it) or none found."""
+        self._windows.remove(window)
+        if window.number is None:
+            return
+        path = self.folder / f"{window.number:08}.jpg"
+        if not path.exists():  # thinned out
+            return
+        near = window.nearest(self._chosen)
+        outcome, shift, own = ("far" if window.found else "keep"), None, False
+        if near:
+            _, self._chosen, jpg, shift = near
+            outcome, own = "pick", jpg is not window.jpg
+        try:
+            if own:
+                self.steady_path(path).write_bytes(jpg)
+            with open(self.folder / "steady.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps({"n": window.number, "o": outcome, "s": shift, "f": own}) + "\n")
+        except OSError as e:
+            self.error = error_text(e)
+            return
+        self.outcomes[window.number] = (outcome, shift, own)
+
+    def end(self):
+        """Decide the open windows with the frames they have."""
+        for window in list(self._windows):
+            self._close(window)
+
+    def video(self):
+        """The frames of the video as (path, shift from the reference or None), and why the video
+        is not steady: "" when it is. A video that cannot be steadied is the plain video."""
+        plain = self.picked()
+        if self.steady == "off":
+            return [(path, None) for path in plain], ""
+        frames, lost, chosen = [], 0, 0
+        for path in plain:
+            outcome, shift, own = self.outcomes.get(int(path.stem), ("keep", None, False))
+            if outcome == "far":  # the bed works elsewhere for a short time
+                continue
+            chosen += 1
+            if outcome == "keep" and self.steady == "move":
+                lost += 1
+            elif outcome == "keep":
+                frames.append((path, None))
+            else:
+                frames.append((self.steady_path(path) if own else path, shift if self.steady == "move" else None))
+        if 2 * lost > chosen:
+            reason = "The bed was hard to see in most pictures."
+        elif len(frames) < FPS:
+            reason = "Too few steady pictures for a video."
+        else:
+            return frames, ""
+        return [(path, None) for path in plain], reason
 
     def picked(self):
-        """The frames of the video."""
+        """The frames of a plain video."""
         n = len(self.frames)
         if self.mode == "same" and n > SAME_LENGTH:
             return [self.frames[i * n // SAME_LENGTH] for i in range(SAME_LENGTH)]
@@ -609,6 +914,7 @@ class Timelapse:
         self.new_clip = new_clip  # (mode, name) -> Clip
         self.done = done  # (clip, error): save this clip, or tell the user why there is no video
         self.mode = "off"
+        self.steady = "off"  # for a new video of an A1 or A1 mini
         self.clip = None
         self.printing = False
         self._now = 0.0
@@ -630,6 +936,8 @@ class Timelapse:
             self.finish()
         if not self.clip and self.mode != "off" and state == "RUNNING":
             self.clip = self.new_clip(self.mode, report.get("subtask_name", ""))
+            if report.get("_model") in STEADY_MODELS:
+                self.clip.steady = self.steady
             self._print.start(report)
         if self.clip and state in ("RUNNING", "PAUSE"):
             self.printing = state == "RUNNING"
@@ -656,6 +964,7 @@ class Timelapse:
         clip, self.clip, self.printing = self.clip, None, False
         if clip is None:
             return
+        clip.end()
         if len(clip.frames) >= FPS:
             self.done(clip, "")
             return
@@ -777,6 +1086,24 @@ def move_video(part, folder, job, date):
         return
 
 
+def moved(jpg, shift, cut):
+    """The picture moved by `shift` (parts of its width) and zoomed so that a move of up to `cut`
+    leaves no empty edge. The zoom is the same for each frame of a video, so its edges stay still."""
+    image = QImage.fromData(jpg, "JPG")
+    if image.isNull():
+        return jpg
+    w, h = image.width(), image.height()
+    zoom = max(w / (w - 2 * cut * w), h / (h - 2 * cut * w))
+    cw, ch = w / zoom, h / zoom
+    area = QRectF((w - cw) / 2 + shift[0] * w, (h - ch) / 2 + shift[1] * w, cw, ch).toRect().intersected(image.rect())
+    out = image.copy(area).scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.WriteOnly)
+    out.save(buffer, "JPG", 95)
+    return bytes(data)
+
+
 class Saver(QThread):
     """Makes the video of a clip and deletes its frames. After stop(), they stay for the next start."""
 
@@ -784,6 +1111,7 @@ class Saver(QThread):
         super().__init__()
         self.clip = clip
         self.error = ""
+        self.unsteady = ""  # why the video is not steady
         self._stop = False
         self._proc = None
 
@@ -821,9 +1149,13 @@ class Saver(QThread):
         errors = []
         reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True)
         reader.start()
+        frames, self.unsteady = self.clip.video()
+        cut = max((abs(c) for _, shift in frames if shift for c in shift), default=None)
         try:
-            for path in self.clip.picked():
+            for path, shift in frames:
                 jpg = path.read_bytes()
+                if cut is not None:
+                    jpg = moved(jpg, shift or (0.0, 0.0), cut)
                 if self._stop:
                     proc.kill()
                 try:
@@ -1738,6 +2070,7 @@ class App:
         self.savers = set()
         self.awake = Awake()
         self.timelapse = Timelapse(self.new_clip, self.on_clip)
+        self.model = None  # the printer model of the last status report
         self.alerts = Alerts(lambda title, text, jpg: self.notify(title, text, jpg, alert=True))
         self.alert_shown = False  # the last message is a print alert
         self.widget = CamWidget(cfg)
@@ -1775,6 +2108,8 @@ class App:
                 shutil.rmtree(folder, ignore_errors=True)
         mode = self.widget.settings.value("timelapse", "off")
         self.timelapse.set_mode(mode if mode in MODES and ffmpeg_path() else "off")
+        steady = self.widget.settings.value("steady", "pick")
+        self.timelapse.steady = steady if steady in STEADY_MODES else "pick"
         self.clock = QTimer(interval=1000, timeout=self.on_tick)
         self.clock.start()
         self.follow()
@@ -1794,6 +2129,7 @@ class App:
 
     def on_report(self, report):
         now = time.monotonic()
+        self.model = report.get("_model")
         self.timelapse.report(report, now)
         if self.alerting:
             self.alerts.report(report, now)
@@ -1814,6 +2150,11 @@ class App:
         self.widget.settings.setValue("timelapse", mode)
         self.timelapse.set_mode(mode)
         self.follow()
+
+    def set_steady(self, steady):
+        """An open video keeps its steady mode."""
+        self.widget.settings.setValue("steady", steady)
+        self.timelapse.steady = steady
 
     def set_alerts(self, on):
         self.widget.settings.setValue("alerts", on)
@@ -1853,6 +2194,9 @@ class App:
         self.savers.discard(saver)
         if saver.error:
             self.notify_timelapse("Timelapse not saved", saver.clip, saver.error)
+        elif saver.unsteady:
+            also = f" The video is also incomplete: {saver.clip.error.rstrip('.')}." if saver.clip.error else ""
+            self.notify_timelapse("Timelapse not steady", saver.clip, saver.unsteady + also)
         elif saver.clip.error:
             self.notify_timelapse("Timelapse incomplete", saver.clip, saver.clip.error)
         self.follow()
@@ -1987,6 +2331,17 @@ class App:
             a.setEnabled(ready or mode == "off")
             group.addAction(a)
             a.triggered.connect(lambda _=False, mode=mode: self.set_timelapse(mode))
+        if self.model in STEADY_MODELS:
+            sub.addSeparator()
+            steady = sub.addMenu("Steady bed")
+            steady.setEnabled(ready)
+            group = QActionGroup(steady)
+            for label, key in STEADY_MENU:
+                a = steady.addAction(label)
+                a.setCheckable(True)
+                a.setChecked(self.timelapse.steady == key)
+                group.addAction(a)
+                a.triggered.connect(lambda _=False, key=key: self.set_steady(key))
         alerts = m.addAction("Print alerts")
         alerts.setCheckable(True)
         alerts.setChecked(self.alerting)
