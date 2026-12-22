@@ -474,6 +474,7 @@ class Status(QThread):
 
 
 ACTIVE = {"PREPARE", "RUNNING", "PAUSE"}
+ENDED = ("FINISH", "FAILED")
 STATES = {"IDLE": "Idle", "PREPARE": "Preparing", "RUNNING": "Printing", "PAUSE": "Paused",
           "FINISH": "Finished", "FAILED": "Error"}
 
@@ -678,7 +679,7 @@ class Alerts:
     def forget(self):
         """Know no print, as at the start."""
         self.state = None  # the last state of the known print
-        self.jpg = None  # the newest frame
+        self.jpg = None
         self._print = PrintIdentity()
         self._name, self._percent = "", 0
         self._silent = 0.0  # seconds since the last packet
@@ -717,14 +718,14 @@ class Alerts:
         name, percent = self._name, round(report.get("mc_percent") or 0)
         if self._lost:
             self._lost = False
-            if same and state in ("FINISH", "FAILED"):
+            if same and state in ENDED:
                 self._ended(state, percent)
             elif same and state in ACTIVE:
                 self._alert(name, f"Back in contact: {STATES[state]} at {percent}%")
             else:
                 self._alert(name, f"Back in contact: {STATES[state]}")
         elif same and state != self.state:
-            if state in ("FINISH", "FAILED") and self.active:
+            if state in ENDED and self.active:
                 self._ended(state, percent)
             elif state == "PAUSE" and self.active:
                 self._alert(name, f"Paused at {percent}%")
@@ -1794,9 +1795,10 @@ class App:
         self.alerts.frame(jpg)
 
     def on_report(self, report):
-        self.timelapse.report(report, time.monotonic())
+        now = time.monotonic()
+        self.timelapse.report(report, now)
         if self.alerting:
-            self.alerts.report(report, time.monotonic())
+            self.alerts.report(report, now)
         self.follow()
 
     def on_contact(self):
@@ -1804,9 +1806,10 @@ class App:
             self.alerts.contact(time.monotonic())
 
     def on_tick(self):
-        self.timelapse.tick(time.monotonic())
+        now = time.monotonic()
+        self.timelapse.tick(now)
         if self.alerting:
-            self.alerts.tick(time.monotonic())
+            self.alerts.tick(now)
         self.follow()
 
     def set_timelapse(self, mode):
@@ -1838,7 +1841,7 @@ class App:
 
     def on_clip(self, clip, error):
         if error:
-            self.notify("Timelapse not saved", f"{clip.name or 'Print'}: {error}")
+            self.notify_timelapse("Timelapse not saved", clip, error)
         else:
             self.save(clip)
 
@@ -1851,10 +1854,13 @@ class App:
     def on_saved(self, saver):
         self.savers.discard(saver)
         if saver.error:
-            self.notify("Timelapse not saved", f"{saver.clip.name or 'Print'}: {saver.error}")
+            self.notify_timelapse("Timelapse not saved", saver.clip, saver.error)
         elif saver.clip.error:
-            self.notify("Timelapse incomplete", f"{saver.clip.name or 'Print'}: {saver.clip.error}")
+            self.notify_timelapse("Timelapse incomplete", saver.clip, saver.clip.error)
         self.follow()
+
+    def notify_timelapse(self, title, clip, reason):
+        self.notify(title, f"{clip.name or 'Print'}: {reason}")
 
     def notify(self, title, text, jpg=None, alert=False):
         """A desktop notification. A print alert shows the frame where the system can show an image."""
