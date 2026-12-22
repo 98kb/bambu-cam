@@ -2058,7 +2058,7 @@ class App:
             if jpg and picture.loadFromData(jpg, "JPG"):
                 icon = QIcon(picture)
             else:
-                icon = QSystemTrayIcon.Warning if kind == "failed" or not (alert or kind) else QSystemTrayIcon.Information
+                icon = QSystemTrayIcon.Information if self.message in ("alert", "update") else QSystemTrayIcon.Warning
             self.tray.showMessage(title, text, icon)
             self.linger = time.monotonic() + 10
             return
@@ -2108,8 +2108,7 @@ class App:
             self.notify(f"Bambu Cam {release.version} is available",
                         f"Select Update to {release.version}… in the menu." if self.installs
                         else f"Run {APT_COMMAND}.", kind="update")
-        self.refresh_menu()
-        self.follow()
+        self.update_changed()
         if not manual:
             return  # an automatic check that fails waits for the next one
         if error:
@@ -2143,18 +2142,15 @@ class App:
             if choice == "After this print":
                 u.state = "waiting"
             elif choice == "Update now":
-                self.now_chosen = True
-                self.download()
+                self.download(now=True)
         elif u.state == "waiting":
             choice = self.ask(f"Bambu Cam {u.release.version} installs after this print.",
                               ["Update now", "Cancel the waiting update"])
             if choice == "Update now":
-                self.now_chosen = True
-                self.download()
+                self.download(now=True)
             elif choice == "Cancel the waiting update":
                 u.state = "available"
-        self.refresh_menu()
-        self.follow()
+        self.update_changed()
 
     def update_from_message(self):
         """A click on the update notification does what the menu item does. On Windows it asks
@@ -2167,7 +2163,10 @@ class App:
         if u.state in ("available", "waiting"):
             self.update_clicked()
 
-    def download(self):
+    def download(self, now=False):
+        """`now`: the user chose Update now during a print, so the print check before the install
+        does not ask again."""
+        self.now_chosen = now
         u = self.updates
         u.state, u.target, u.percent = "downloading", u.release, 0
         self.notify(f"Downloading Bambu Cam {u.target.version}", "It installs when the download is done.")
@@ -2190,16 +2189,13 @@ class App:
             if choice != "Update now":
                 shutil.rmtree(Path(path).parent, ignore_errors=True)
                 u.state = "waiting" if choice == "After this print" else "available"
-                self.refresh_menu()
-                self.follow()
+                self.update_changed()
                 return
-        self.now_chosen = False
         if error:
             u.state, self.failed_page = "available", u.target.page
             self.notify("Update failed", f"Bambu Cam {u.target.version} was not installed. "
                         "Click to open the release page.", kind="failed")
-            self.refresh_menu()
-            self.follow()
+            self.update_changed()
             return
         self.installer, u.state = path, "installing"
         self.quit()  # main() runs the installer when the open video is saved
@@ -2209,6 +2205,10 @@ class App:
         if self.installer:
             shutil.rmtree(Path(self.installer).parent, ignore_errors=True)
             self.installer, self.updates.state = None, "available"
+
+    def update_changed(self):
+        self.refresh_menu()
+        self.follow()
 
     def show_update_text(self):
         item = self.updates.menu_text()
