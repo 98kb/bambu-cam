@@ -324,8 +324,14 @@ def test_move():
     windows = [("pick", s) for s in shifts]
     for n in range(0, 60, 20):
         windows[n] = ("keep", None)  # Covers a few frames where the bed was not found: dropped
-    unsteady, frames = save(clip_with("move", windows))
+    cuts, real = [], bambu_cam.moved
+    bambu_cam.moved = lambda jpg, shift, cut: cuts.append(cut) or real(jpg, shift, cut)
+    try:
+        unsteady, frames = save(clip_with("move", windows))
+    finally:
+        bambu_cam.moved = real
     check(unsteady == "" and len(frames) == 57, f"{len(frames)} frames, {unsteady!r}")
+    check(len(cuts) == 57 and len(set(cuts)) == 1, f"the cut changes in a video: {set(cuts)}")
     check(all(size == (320, 180) for *_, size in frames), "the frame size changed")
     off = max(max(abs(x), abs(y)) for x, y, *_ in frames)
     check(off < 0.02, f"the dot moves {off:.3f} of the width in a moved video")
