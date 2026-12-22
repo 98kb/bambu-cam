@@ -39,6 +39,7 @@ import select
 import shutil
 import socket
 import ssl
+import statistics
 import struct
 import subprocess
 import sys
@@ -548,6 +549,7 @@ class PrintIdentity:
 
 # Steady bed: on the A1 and A1 mini the bed moves front to back, so the object shakes in a video.
 STEADY_MENU = (("Off", "off"), ("Pick frames", "pick"), ("Move frames", "move"))
+STEADY_MODES = tuple(key for _, key in STEADY_MENU)
 STEADY_MODELS = ("A1", "A1 mini")  # the other models move the bed only down
 TRACK_WIDTH = 64  # pixels across the small gray picture that the bed tracker reads
 AVERAGE = 0.05  # weight of a new picture in the running averages of the picture and its change
@@ -621,11 +623,6 @@ def parabola(left, mid, right):
     return max(-0.5, min(0.5, (left - right) / (2 * bend))) if bend > 0 else 0.0
 
 
-def median(values):
-    ordered = sorted(values)
-    return ordered[len(ordered) // 2]
-
-
 class BedTracker:
     """Where the bed is in a camera picture. Running averages of each pixel and of its change tell
     the moving parts (the bed, the object, the head) from the fixed printer in an anchor picture.
@@ -687,7 +684,7 @@ class BedTracker:
         costs = {(sx, sy): mismatch(small, anchor, spans, sx, sy)
                  for sx in range(-reach_x, reach_x + 1) for sy in range(-reach_y, reach_y + 1)}
         bx, by = min(costs, key=costs.get)
-        if costs[(bx, by)] >= FOUND * median(costs.values()):
+        if costs[(bx, by)] >= FOUND * statistics.median_high(costs.values()):
             return None
         for level in (1, 0):
             near = 2 if level == 0 else 1  # the last search also gives the neighbours for the sub-pixel step
@@ -820,7 +817,7 @@ class Clip:
         self._recent.append((now, position))
         while self._recent[0][0] < now - RECENT:
             self._recent.popleft()
-        middle = (median(p[0] for _, p in self._recent), median(p[1] for _, p in self._recent))
+        middle = tuple(statistics.median_high(p[i] for _, p in self._recent) for i in (0, 1))
         if self.reference is None:
             if len(self._recent) >= 10:
                 self.reference = middle
@@ -841,10 +838,11 @@ class Clip:
         path = self.folder / f"{window.number:08}.jpg"
         if not path.exists():  # thinned out
             return
-        near = sorted(c for c in window.best if c and c[0] <= FAR and c[1] > self._chosen)
+        near = min((c for c in window.best if c and c[0] <= FAR and c[1] > self._chosen),
+                   key=lambda c: c[:2], default=None)
         outcome, shift, own = ("far" if window.found else "keep"), None, False
         if near:
-            _, self._chosen, jpg, shift = near[0]
+            _, self._chosen, jpg, shift = near
             outcome, own = "pick", jpg is not window.jpg
         try:
             if own:
@@ -2100,7 +2098,7 @@ class App:
         mode = self.widget.settings.value("timelapse", "off")
         self.timelapse.set_mode(mode if mode in MODES and ffmpeg_path() else "off")
         steady = self.widget.settings.value("steady", "pick")
-        self.timelapse.steady = steady if steady in dict(map(reversed, STEADY_MENU)) else "pick"
+        self.timelapse.steady = steady if steady in STEADY_MODES else "pick"
         self.clock = QTimer(interval=1000, timeout=self.on_tick)
         self.clock.start()
         self.follow()
