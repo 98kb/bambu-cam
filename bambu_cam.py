@@ -706,17 +706,29 @@ class Window:
     def __init__(self, due, interval):
         self.due, self.end = due, due + interval
         self.number = self.jpg = None  # the frame of a plain video, when it is taken
-        # The nearest (distance, time, JPEG, shift from the reference) before and after the due
-        # time. The half after it starts after the window before has ended, so it has a frame that
-        # the window before did not choose.
-        self.best = [None, None]
+        # Candidates are (distance, time, JPEG, shift from the reference). The half before the due
+        # time is also the half after it of the window before, which can choose one of its frames.
+        # A frame of this window must come later than that one, so the half before keeps each near
+        # frame that is nearer than all later ones, in time order. The half after it starts after
+        # the window before has ended, so it keeps only its nearest frame.
+        self.before, self.after = [], None
         self.found = False
 
     def offer(self, distance, now, jpg, shift):
         self.found = True
-        half = int(now > self.due)
-        if self.best[half] is None or distance < self.best[half][0]:
-            self.best[half] = (distance, now, jpg, shift)
+        if now > self.due:
+            if self.after is None or distance < self.after[0]:
+                self.after = (distance, now, jpg, shift)
+        elif distance <= FAR:
+            while self.before and self.before[-1][0] > distance:
+                self.before.pop()
+            self.before.append((distance, now, jpg, shift))
+
+    def nearest(self, after):
+        """The nearest frame within FAR that comes later than `after`, or None."""
+        later = next((c for c in self.before if c[1] > after), None)
+        near = [c for c in (later, self.after) if c and c[0] <= FAR]
+        return min(near, key=lambda c: c[:2], default=None)
 
 
 class Clip:
@@ -838,8 +850,7 @@ class Clip:
         path = self.folder / f"{window.number:08}.jpg"
         if not path.exists():  # thinned out
             return
-        near = min((c for c in window.best if c and c[0] <= FAR and c[1] > self._chosen),
-                   key=lambda c: c[:2], default=None)
+        near = window.nearest(self._chosen)
         outcome, shift, own = ("far" if window.found else "keep"), None, False
         if near:
             _, self._chosen, jpg, shift = near

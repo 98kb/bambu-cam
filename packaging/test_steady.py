@@ -196,11 +196,27 @@ def test_pick():
 
 
 def test_window_halves():
-    """A frame at the end of one window is not in the half after the due time of the next one."""
+    """A frame at the end of one window is not in the half after the due time of the next one.
+    When the first window chooses a frame of the shared half, the next one takes a later frame."""
     first, second = bambu_cam.Window(10, 10), bambu_cam.Window(20, 10)
     for window in (first, second):
         window.offer(0.0, 20, b"", (0, 0))
-    check(first.best[1] and second.best[0] and second.best[1] is None, "a frame is in two halves after")
+    check(first.after and second.before and second.after is None, "a frame is in two halves after")
+    folder = FRAMES / str(time.time_ns())
+    folder.mkdir(parents=True)
+    clip = bambu_cam.Clip(folder, "longer", "Benchy", "2026-12-22", "pick")
+    first, second = bambu_cam.Window(10, 10), bambu_cam.Window(20, 10)
+    for n, window in enumerate((first, second)):
+        window.number, window.jpg = n, b"plain"
+        (folder / f"{n:08}.jpg").write_bytes(window.jpg)
+    for distance, now in ((0.01, 12), (0.02, 15), (0.0, 18), (0.03, 19), (0.1, 25)):
+        for window in (first, second):
+            window.offer(distance, now, str(now).encode(), (distance, 0.0))
+    clip._windows = [first, second]
+    clip._close(first)
+    clip._close(second)
+    check(clip.outcomes[0][1] == (0.0, 0.0) and clip.outcomes[1] == ("pick", (0.03, 0.0), True),
+          f"the windows chose {clip.outcomes}")
 
 
 def test_hidden_bed():
