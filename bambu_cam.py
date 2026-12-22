@@ -1739,7 +1739,10 @@ class App:
         self.savers = set()
         self.awake = Awake()
         self.timelapse = Timelapse(self.new_clip, self.on_clip)
+        self.alerts = Alerts(lambda title, text, jpg: self.notify(title, text, jpg, alert=True))
+        self.alert_shown = False  # the last message is a print alert
         self.widget = CamWidget(cfg)
+        self.alerting = self.widget.settings.value("alerts", True, type=bool)
         self.widget.set_on_top(self.widget.settings.value("on_top", True, type=bool))
         self.widget.menu_requested.connect(self.fill_menu)
         self.widget.hide_requested.connect(self.hide)
@@ -1753,6 +1756,7 @@ class App:
             self.tray_menu.aboutToShow.connect(self._rebuild_menu)
             self.tray.setContextMenu(self.tray_menu)
             self.tray.activated.connect(self.on_tray_click)
+            self.tray.messageClicked.connect(self.on_message_click)
             self._rebuild_menu()
             self.tray.show()
             if WINDOWS:  # Qt does not report a change of the taskbar colour
@@ -1761,8 +1765,9 @@ class App:
         self.on_state(self.state)
         qapp.aboutToQuit.connect(self.shutdown)
 
-        self.widget.framed.connect(lambda jpg: self.timelapse.frame(jpg, time.monotonic()))
+        self.widget.framed.connect(self.on_frame)
         self.widget.reported.connect(self.on_report)
+        self.widget.contacted.connect(self.on_contact)
         for folder in frames_folder().glob("*"):  # an earlier run was killed
             clip = Clip.load(folder)
             if clip and len(clip.frames) >= FPS:
@@ -1773,7 +1778,7 @@ class App:
         self.timelapse.set_mode(mode if mode in MODES and ffmpeg_path() else "off")
         self.clock = QTimer(interval=1000, timeout=self.on_tick)
         self.clock.start()
-        self.follow_timelapse()
+        self.follow()
 
     def on_state(self, state):
         self.state = state
@@ -1782,25 +1787,45 @@ class App:
             self.tray.setIcon(tray_icon("capturing" if capturing else state, self.light_taskbar))
             self.tray.setToolTip(f"Bambu Cam · {'Capturing timelapse' if capturing else state.capitalize()}")
 
-    # --- timelapse ---
+    # --- timelapse and print alerts ---
+
+    def on_frame(self, jpg):
+        self.timelapse.frame(jpg, time.monotonic())
+        self.alerts.frame(jpg)
 
     def on_report(self, report):
         self.timelapse.report(report, time.monotonic())
-        self.follow_timelapse()
+        if self.alerting:
+            self.alerts.report(report, time.monotonic())
+        self.follow()
+
+    def on_contact(self):
+        if self.alerting:
+            self.alerts.contact(time.monotonic())
 
     def on_tick(self):
         self.timelapse.tick(time.monotonic())
-        self.follow_timelapse()
+        if self.alerting:
+            self.alerts.tick(time.monotonic())
+        self.follow()
 
     def set_timelapse(self, mode):
         self.widget.settings.setValue("timelapse", mode)
         self.timelapse.set_mode(mode)
-        self.follow_timelapse()
+        self.follow()
 
-    def follow_timelapse(self):
+    def set_alerts(self, on):
+        self.widget.settings.setValue("alerts", on)
+        self.alerting = on
+        self.alerts.forget()
+        self.follow()
+
+    def follow(self):
         """Bring the connections, the sleep of the computer, the tray and a pending quit in line."""
         is_open = self.timelapse.clip is not None
-        self.widget.keep(camera=is_open, status=self.timelapse.mode != "off" and not self.quitting)
+        alerts = self.alerting and not self.quitting
+        self.widget.keep(camera=is_open or (alerts and self.alerts.active),
+                         status=(self.timelapse.mode != "off" or alerts) and not self.quitting)
         self.awake.set(self.timelapse.printing)
         if self.capturing != (is_open or bool(self.savers)):
             self.capturing = not self.capturing
@@ -1813,7 +1838,7 @@ class App:
 
     def on_clip(self, clip, error):
         if error:
-            self.notify("Timelapse not saved", clip, error)
+            self.notify("Timelapse not saved", f"{clip.name or 'Print'}: {error}")
         else:
             self.save(clip)
 
@@ -1826,19 +1851,35 @@ class App:
     def on_saved(self, saver):
         self.savers.discard(saver)
         if saver.error:
-            self.notify("Timelapse not saved", saver.clip, saver.error)
+            self.notify("Timelapse not saved", f"{saver.clip.name or 'Print'}: {saver.error}")
         elif saver.clip.error:
-            self.notify("Timelapse incomplete", saver.clip, saver.clip.error)
-        self.follow_timelapse()
+            self.notify("Timelapse incomplete", f"{saver.clip.name or 'Print'}: {saver.clip.error}")
+        self.follow()
 
-    def notify(self, title, clip, reason):
-        text = f"{clip.name or 'Print'}: {reason}"
+    def notify(self, title, text, jpg=None, alert=False):
+        """A desktop notification. A print alert shows the frame where the system can show an image."""
+        self.alert_shown = alert
         if self.tray:
-            self.tray.showMessage(title, text, QSystemTrayIcon.Warning)
+            picture = QPixmap()
+            if jpg and picture.loadFromData(jpg, "JPG"):
+                icon = QIcon(picture)
+            else:
+                icon = QSystemTrayIcon.Information if alert else QSystemTrayIcon.Warning
+            self.tray.showMessage(title, text, icon)
             self.linger = time.monotonic() + 10
-        else:
-            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-                subprocess.run(["notify-send", "--app-name=Bambu Cam", "--", title, text], timeout=5)
+            return
+        image = []
+        if jpg:
+            path = runtime_dir() / "bambu-cam-alert.jpg"
+            with contextlib.suppress(OSError):
+                path.write_bytes(jpg)
+                image = ["-i", str(path)]
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(["notify-send", "--app-name=Bambu Cam", *image, "--", title, text], timeout=5)
+
+    def on_message_click(self):
+        if self.alert_shown:
+            self.show()
 
     def follow_taskbar(self):
         light = taskbar_is_light()
@@ -1872,8 +1913,9 @@ class App:
         self.widget.save_state()
         self.widget.hide()
         self.timelapse.finish()
+        self.alerts.forget()
         self.refresh_menu()
-        self.follow_timelapse()
+        self.follow()
 
     def shutdown(self):
         """The end of the process, also at a logout. Frames that are not saved wait for the next start."""
@@ -1899,9 +1941,11 @@ class App:
         if dlg.exec() == QDialog.Accepted:
             if not same_printer(self.widget.cfg, dlg.config):
                 self.timelapse.finish()
+            if dlg.config != self.widget.cfg:
+                self.alerts.forget()
             self.widget.cfg = dlg.config
             self.widget.reconnect()
-            self.follow_timelapse()
+            self.follow()
 
     def fill_menu(self, m):
         w = self.widget
@@ -1939,6 +1983,10 @@ class App:
             a.setEnabled(ready or mode == "off")
             group.addAction(a)
             a.triggered.connect(lambda _=False, mode=mode: self.set_timelapse(mode))
+        alerts = m.addAction("Print alerts")
+        alerts.setCheckable(True)
+        alerts.setChecked(self.alerting)
+        alerts.toggled.connect(self.set_alerts)
         m.addAction("Reset position", w.reset_position)
         m.addAction("Reconnect", w.reconnect).setEnabled(w.isVisible())
         m.addAction("Printer settings…", self.edit_printer)

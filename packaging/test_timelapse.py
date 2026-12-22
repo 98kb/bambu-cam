@@ -365,6 +365,7 @@ def pause(seconds):
 
 
 def start():
+    bambu_cam.QSettings("bambu-cam", "widget").setValue("alerts", False)  # only the timelapse
     app = bambu_cam.App(QAPP, {"ip": Printer.IP, "access_code": "12345678", "model": "p1"})
     app.messages = []
     app.tray.showMessage = lambda title, text, icon: app.messages.append((title, text))
