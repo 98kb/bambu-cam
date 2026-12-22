@@ -54,6 +54,8 @@ jobs:
         run: build/windows/venv/Scripts/python.exe packaging/test_relay.py
       - name: Make timelapse videos with the bundled ffmpeg
         run: PATH="$PWD/build/windows/dist/bambu-cam:$PATH" build/windows/venv/Scripts/python.exe packaging/test_timelapse.py
+      - name: Send print alerts
+        run: build/windows/venv/Scripts/python.exe packaging/test_alerts.py
       - name: Install and start
         shell: pwsh
         run: |
