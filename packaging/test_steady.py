@@ -195,6 +195,14 @@ def test_pick():
     check(steady < bambu_cam.FAR / 2 and steady < plain / 3, f"the bed spreads {steady:.3f}, plain {plain:.3f}")
 
 
+def test_window_halves():
+    """A frame at the end of one window is not in the half after the due time of the next one."""
+    first, second = bambu_cam.Window(10, 10), bambu_cam.Window(20, 10)
+    for window in (first, second):
+        window.offer(0.0, 20, b"", (0, 0))
+    check(first.best[1] and second.best[0] and second.best[1] is None, "a frame is in two halves after")
+
+
 def test_hidden_bed():
     """The bed is not seen for a full window: the plain frame stays, and a far move is dropped."""
     def place(t):
@@ -408,7 +416,7 @@ def test_notification():
     close(app)
 
 
-TESTS = [test_tracker, test_anchor, test_pick, test_hidden_bed, test_working_area, test_thinning_and_load,
+TESTS = [test_tracker, test_anchor, test_pick, test_window_halves, test_hidden_bed, test_working_area, test_thinning_and_load,
          test_other_model, test_move, test_pick_video, test_not_steady,
          test_menu, test_next_print, test_notification]
 QAPP = bambu_cam.QApplication([])

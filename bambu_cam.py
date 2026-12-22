@@ -714,7 +714,7 @@ class Window:
 
     def offer(self, distance, now, jpg, shift):
         self.found = True
-        half = int(now >= self.due)
+        half = int(now > self.due)
         if self.best[half] is None or distance < self.best[half][0]:
             self.best[half] = (distance, now, jpg, shift)
 
