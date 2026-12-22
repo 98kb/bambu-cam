@@ -12,6 +12,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -83,14 +84,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
     status = 200
     body = INSTALLER
     requests = []
+    broken = False  # the answer is not HTTP
+    slow = False  # the body comes in small pieces, for about a second
 
     def do_GET(self):
         Handler.requests.append((self.path, dict(self.headers)))
+        if Handler.broken:
+            self.wfile.write(b"nonsense\r\n\r\n")
+            return
         data = json.dumps(Handler.release).encode() if self.path == "/latest" else Handler.body
         self.send_response(Handler.status)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        step = 8192 if Handler.slow else max(len(data), 1)
+        for i in range(0, len(data), step):
+            try:
+                self.wfile.write(data[i:i + step])
+            except BrokenPipeError:  # the app stopped the download
+                return
+            if Handler.slow:
+                time.sleep(0.1)
 
     def log_message(self, *_):
         pass
@@ -125,6 +138,10 @@ def test_check():
     Handler.status, Handler.release = 200, release_json(prerelease=True)
     release, error = run(bambu_cam.Checker())
     check(release is None and error, "a pre-release counts as a success")
+    Handler.broken, Handler.release = True, release_json()
+    release, error = run(bambu_cam.Checker())
+    check(release is None and error, "an answer that is not HTTP counts as a success")
+    Handler.broken = False
 
 
 def test_download():
@@ -150,7 +167,9 @@ def test_download():
     fails(bambu_cam.release_from_json(release_json(installer=False)), "a release with no installer")
     Handler.status = 404
     fails(release, "a missing installer")
-    Handler.status = 200
+    Handler.status, Handler.broken = 200, True
+    fails(release, "an answer that is not HTTP")
+    Handler.broken = False
     left = set(Path(bambu_cam.tempfile.gettempdir()).glob("bambu-cam-update-*")) - before
     check(not left, f"a failed download leaves files: {left}")
 
@@ -168,6 +187,8 @@ class Ask:
     def __call__(self, text, buttons, default=None, escape=None):
         self.asked.append((text, buttons, default))
         answer = self.answers.pop(0) if self.answers else default
+        if callable(answer):  # something happens while the question is open
+            answer = answer()
         return escape if answer == "Esc" else answer
 
 
@@ -317,6 +338,20 @@ def test_app():
     app.tray.messageClicked.emit()
     check(opened == ["https://github.com/98kb/bambu-cam/releases/tag/v1.13.0"], f"opened: {opened}")
 
+    # the print ends while the waiting question is open: the answer does not apply to the download
+    report(app, "RUNNING")
+    ask.answers = ["After this print"]
+    choose_update(app)
+
+    def print_ends():
+        report(app, "FINISH")
+        return "Cancel the waiting update"
+
+    ask.answers = [print_ends]
+    choose_update(app)
+    check(app.updates.state == "downloading", f"a late answer changed the download: {app.updates.state}")
+    wait("failure", lambda: app.downloader is None)
+
     # the manual check reports in a dialog, also with the toggle off
     m, toggle = item(app, "Check for updates automatically")
     check(toggle.isChecked(), "the automatic check is off at the first start")
@@ -368,8 +403,24 @@ def test_live():
     check(path and not error, f"live download of {release.version}: {error}")
     print("live:", release.version, path, flush=True)
 
+def test_quit():
+    """A quit during a download stops it and leaves no file."""
+    Handler.release, Handler.status, Handler.body, Handler.slow = release_json(), 200, INSTALLER, True
+    before = set(Path(bambu_cam.tempfile.gettempdir()).glob("bambu-cam-update-*"))
+    app, ask = start()
+    app.check_updates()  # test_app turned the automatic check off
+    wait("check", lambda: app.updates.state == "available")
+    choose_update(app)
+    check(app.updates.state == "downloading", "no download")
+    downloader = app.downloader
+    stop(app)
+    Handler.slow = False
+    check(downloader.isFinished(), "the download runs after the quit")
+    left = set(Path(bambu_cam.tempfile.gettempdir()).glob("bambu-cam-update-*")) - before
+    check(not left, f"a stopped download leaves files: {left}")
 
-TESTS = [test_version, test_rules, test_check, test_download, test_no_version, test_app, test_linux]
+
+TESTS = [test_version, test_rules, test_check, test_download, test_no_version, test_app, test_quit, test_linux]
 
 
 def main():

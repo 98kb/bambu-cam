@@ -30,6 +30,7 @@ import ctypes.util
 import errno
 import getpass
 import hashlib
+import http.client
 import itertools
 import json
 import math
@@ -1029,7 +1030,7 @@ class Checker(QThread):
             if release is None:
                 raise ValueError("no normal release")
             self.done.emit(release, "")
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             self.done.emit(None, str(e) or type(e).__name__)
 
 
@@ -1055,6 +1056,8 @@ class Downloader(QThread):
             with http_get(self.release.installer) as answer, open(path, "wb") as f:
                 total = int(answer.headers.get("Content-Length") or 0)
                 while chunk := answer.read(65536):
+                    if self.isInterruptionRequested():
+                        raise ValueError("The app quit.")
                     f.write(chunk)
                     sha.update(chunk)
                     got += len(chunk)
@@ -1065,7 +1068,7 @@ class Downloader(QThread):
             if sha.hexdigest() != digest:
                 raise ValueError("The installer differs from its SHA-256 in the release notes.")
             self.done.emit(str(path), "")
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             shutil.rmtree(folder, ignore_errors=True)
             self.done.emit("", str(e) or type(e).__name__)
 
@@ -2137,16 +2140,16 @@ class App:
             return
         if u.state == "available" and not self.printing():
             self.download()
-        elif u.state == "available":
-            choice = self.ask_print()
-            if choice == "After this print":
+        elif u.state in ("available", "waiting"):
+            before = u.state
+            choice = (self.ask_print() if before == "available" else
+                      self.ask(f"Bambu Cam {u.release.version} installs after this print.",
+                               ["Update now", "Cancel the waiting update"]))
+            if u.state != before:
+                pass  # the print ended while the question was open, and the download started
+            elif choice == "After this print":
                 u.state = "waiting"
             elif choice == "Update now":
-                self.download(now=True)
-        elif u.state == "waiting":
-            choice = self.ask(f"Bambu Cam {u.release.version} installs after this print.",
-                              ["Update now", "Cancel the waiting update"])
-            if choice == "Update now":
                 self.download(now=True)
             elif choice == "Cancel the waiting update":
                 u.state = "available"
@@ -2266,6 +2269,10 @@ class App:
         for saver in self.savers:
             saver.stop()
             saver.wait()
+        for worker in (self.checker, self.downloader):  # a running QThread must not be deleted
+            if worker:
+                worker.requestInterruption()
+                worker.wait()
         self.widget.shutdown()
 
     def hide(self):
