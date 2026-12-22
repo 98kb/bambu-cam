@@ -82,7 +82,10 @@ jobs:
         run: |
           # The app runs the installer this way: only the progress window, and the [Run] entry for /update=1
           $setup = (Get-Item dist/bambu-cam-setup.exe).FullName
-          $p = Start-Process $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART /update=1' -Wait -PassThru
+          # Not -Wait: it also waits for the app that the installer starts, which keeps running
+          $p = Start-Process $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART /update=1' -PassThru
+          $null = $p.Handle  # keeps the exit code readable after WaitForExit
+          if (-not $p.WaitForExit(300000)) { throw 'setup did not end in 5 minutes' }
           if ($p.ExitCode) { throw "setup exit code $($p.ExitCode)" }
           $deadline = (Get-Date).AddSeconds(60)
           do {
