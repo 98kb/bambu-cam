@@ -4,6 +4,7 @@ The rules run with invented times. The rest needs openssl. It uses its own folde
 
 Usage: uv run --no-project --with PySide6-Essentials==6.12.1 packaging/test_alerts.py
 """
+import contextlib
 import json
 import shutil
 import socket
@@ -167,7 +168,40 @@ def test_after_silence():
     check(p.sent == [] and not p.rules.active, "an alert after forget")
 
 
-TESTS = [test_events, test_silence, test_after_silence]
+# ---------- contact from the status connection ----------
+
+def test_keepalive():
+    """A printer that sends no report and only answers keepalive still gives contact."""
+    app_side, printer_side = socket.socketpair()
+    heard, stop = [], threading.Event()
+
+    def printer():
+        with printer_side:
+            printer_side.recv(1024)  # CONNECT
+            printer_side.sendall(b"\x20\x02\x00\x00")  # CONNACK
+            while data := printer_side.recv(1024):
+                if data.endswith(b"\xc0\x00"):  # PINGREQ
+                    printer_side.sendall(b"\xd0\x00")  # PINGRESP
+
+    def app():
+        reports = bambu_cam.printer_reports(lambda port: app_side, "code", "serial", stop.is_set,
+                                            bambu_cam.collections.deque(), lambda: heard.append(1),
+                                            keepalive=1)
+        with contextlib.suppress(ConnectionError):
+            check(next(reports, None) is None, "a report from a printer that sent none")
+
+    threading.Thread(target=printer, daemon=True).start()
+    thread = threading.Thread(target=app, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 8
+    while len(heard) < 2:
+        check(time.monotonic() < deadline, "no contact from keepalive replies")
+        time.sleep(0.01)
+    stop.set()
+    thread.join(5)
+
+
+TESTS = [test_events, test_silence, test_after_silence, test_keepalive]
 
 
 def main():

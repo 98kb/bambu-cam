@@ -346,9 +346,10 @@ def clean_report(part):
     return {k: v for k, v in part.items() if k in REPORT_FIELDS and REPORT_FIELDS[k](v)}
 
 
-def printer_reports(connect, code, serial, stop, outbox, keepalive=30):
+def printer_reports(connect, code, serial, stop, outbox, heard, keepalive=30):
     """Yield the `print` dict of each report the printer publishes on :8883.
-    Commands queued in `outbox` (deque of dicts) are published from this thread."""
+    Commands queued in `outbox` (deque of dicts) are published from this thread.
+    `heard()` is called for each other packet, such as a keepalive reply."""
     with connect(8883) as s:
         last_rx = last_tx = time.monotonic()
 
@@ -406,6 +407,7 @@ def printer_reports(connect, code, serial, stop, outbox, keepalive=30):
         while not stop():
             kind, body = packet()
             if kind != 3:  # PUBLISH (QoS 0: topic, then payload)
+                heard()
                 continue
             topic_len = struct.unpack_from(">H", body)[0]
             try:
@@ -419,6 +421,7 @@ def printer_reports(connect, code, serial, stop, outbox, keepalive=30):
 class Status(QThread):
     """Keeps the merged printer report; the printer sends partial updates after the first."""
     report = Signal(dict)
+    contact = Signal()  # a packet that is not a report, such as a keepalive reply
 
     def __init__(self, cfg):
         super().__init__()
@@ -455,7 +458,8 @@ class Status(QThread):
                     raise ConnectionError("no serial")
                 state = {"_model": model_name(serial), "_session": time.monotonic()}
                 connect = lambda port: printer_tls(ip, port, trust, self._set_closer)
-                for part in printer_reports(connect, code, serial, lambda: self._stop, self.outbox):
+                for part in printer_reports(connect, code, serial, lambda: self._stop, self.outbox,
+                                            self.contact.emit):
                     state.update(part)
                     self.report.emit(dict(state))
                     backoff = 1
@@ -995,6 +999,7 @@ class CamWidget(QWidget):
     hide_requested = Signal()
     framed = Signal(object)  # JPEG bytes
     reported = Signal(dict)
+    contacted = Signal()  # a packet from the printer that is not a report
 
     def __init__(self, cfg):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -1054,6 +1059,7 @@ class CamWidget(QWidget):
         if status and self.status is None:
             self.status = Status(self.cfg)
             self.status.report.connect(self.on_report)
+            self.status.contact.connect(self.on_contact)
             self.status.start()
         elif not status:
             self._stop_status()
@@ -1069,6 +1075,7 @@ class CamWidget(QWidget):
         old, self.status = self.status, None
         if old is not None:
             old.report.disconnect(self.on_report)
+            old.contact.disconnect(self.on_contact)
             self._retire(old)
 
     def _current(self, thread):
@@ -1166,6 +1173,10 @@ class CamWidget(QWidget):
         self.reported.emit(report)
         if self.ui > 0.01:
             self.update()
+
+    def on_contact(self):
+        if self._current(self.status):
+            self.contacted.emit()
 
     def toggle_light(self):
         on = not light_on(self.printer)
