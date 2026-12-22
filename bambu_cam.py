@@ -346,9 +346,10 @@ def clean_report(part):
     return {k: v for k, v in part.items() if k in REPORT_FIELDS and REPORT_FIELDS[k](v)}
 
 
-def printer_reports(connect, code, serial, stop, outbox, keepalive=30):
+def printer_reports(connect, code, serial, stop, outbox, heard, keepalive=30):
     """Yield the `print` dict of each report the printer publishes on :8883.
-    Commands queued in `outbox` (deque of dicts) are published from this thread."""
+    Commands queued in `outbox` (deque of dicts) are published from this thread.
+    `heard()` is called for each other packet, such as a keepalive reply."""
     with connect(8883) as s:
         last_rx = last_tx = time.monotonic()
 
@@ -406,6 +407,7 @@ def printer_reports(connect, code, serial, stop, outbox, keepalive=30):
         while not stop():
             kind, body = packet()
             if kind != 3:  # PUBLISH (QoS 0: topic, then payload)
+                heard()
                 continue
             topic_len = struct.unpack_from(">H", body)[0]
             try:
@@ -419,6 +421,7 @@ def printer_reports(connect, code, serial, stop, outbox, keepalive=30):
 class Status(QThread):
     """Keeps the merged printer report; the printer sends partial updates after the first."""
     report = Signal(dict)
+    contact = Signal()  # a packet that is not a report, such as a keepalive reply
 
     def __init__(self, cfg):
         super().__init__()
@@ -455,7 +458,8 @@ class Status(QThread):
                     raise ConnectionError("no serial")
                 state = {"_model": model_name(serial), "_session": time.monotonic()}
                 connect = lambda port: printer_tls(ip, port, trust, self._set_closer)
-                for part in printer_reports(connect, code, serial, lambda: self._stop, self.outbox):
+                for part in printer_reports(connect, code, serial, lambda: self._stop, self.outbox,
+                                            self.contact.emit):
                     state.update(part)
                     self.report.emit(dict(state))
                     backoff = 1
@@ -470,6 +474,7 @@ class Status(QThread):
 
 
 ACTIVE = {"PREPARE", "RUNNING", "PAUSE"}
+ENDED = ("FINISH", "FAILED")
 STATES = {"IDLE": "Idle", "PREPARE": "Preparing", "RUNNING": "Printing", "PAUSE": "Paused",
           "FINISH": "Finished", "FAILED": "Error"}
 
@@ -503,8 +508,39 @@ FPS = 30
 SAME_LENGTH = 30 * FPS  # frames in a "Same length" video
 MODES = {"same": 2, "longer": 10}  # seconds of printing between two frames, at the start of a video
 STATUS_LIMIT = 30 * 60  # seconds without a report until a video is complete
+STEP_LIMIT = 5  # seconds that one tick can count; a longer step is time that the computer slept
 # What tells a print from the next one. Not every printer sends all of them.
 PRINT_FIELDS = ("subtask_name", "task_id", "subtask_id", "gcode_start_time", "mc_percent")
+
+
+class PrintIdentity:
+    """The print that the app saw last: its PRINT_FIELDS, their connection, and those it did not
+    yet compare on this connection."""
+
+    def __init__(self):
+        self._known, self._session, self._unchecked = {}, None, set()
+
+    def start(self, report):
+        """From now on, the print in this report is the known one."""
+        self._known, self._session, self._unchecked = {}, report.get("_session"), set()
+        self.same(report)
+
+    def same(self, report):
+        """False when a new connection shows another print than the known one. While connected,
+        the states show its end. The first reports of a connection can be partial, so each field
+        is compared when it first has a value."""
+        if report.get("_session") != self._session:
+            self._session, self._unchecked = report.get("_session"), set(PRINT_FIELDS)
+        for key in PRINT_FIELDS:
+            new, old = report.get(key), self._known.get(key)
+            if new in (None, "", "0"):  # not known; local prints have the ID "0"
+                continue
+            if key in self._unchecked and old is not None and (
+                    new < old if key == "mc_percent" else new != old):
+                return False
+            self._unchecked.discard(key)
+            self._known[key] = new
+        return True
 
 
 class Clip:
@@ -577,8 +613,7 @@ class Timelapse:
         self.printing = False
         self._now = 0.0
         self._silent = 0.0  # seconds since the last report
-        # The open video: the last PRINT_FIELDS, their connection, and those it did not yet compare.
-        self._known, self._session, self._unchecked = {}, None, set()
+        self._print = PrintIdentity()  # the print of the open video
 
     def set_mode(self, mode):
         """An open video keeps its mode."""
@@ -590,32 +625,14 @@ class Timelapse:
         self.tick(now)
         self._silent = 0.0
         state = report.get("gcode_state")
-        if self.clip and (not self._same_print(report)
+        if self.clip and (not self._print.same(report)
                           or state in STATES and state not in ("RUNNING", "PAUSE")):
             self.finish()
         if not self.clip and self.mode != "off" and state == "RUNNING":
             self.clip = self.new_clip(self.mode, report.get("subtask_name", ""))
-            self._known, self._session, self._unchecked = {}, report.get("_session"), set()
-            self._same_print(report)
+            self._print.start(report)
         if self.clip and state in ("RUNNING", "PAUSE"):
             self.printing = state == "RUNNING"
-
-    def _same_print(self, report):
-        """False when a new connection shows another print than the one in the open video. While
-        connected, the states show its end. The first reports of a connection can be partial, so
-        each field is compared when it first has a value."""
-        if report.get("_session") != self._session:
-            self._session, self._unchecked = report.get("_session"), set(PRINT_FIELDS)
-        for key in PRINT_FIELDS:
-            new, old = report.get(key), self._known.get(key)
-            if new in (None, "", "0"):  # not known; local prints have the ID "0"
-                continue
-            if key in self._unchecked and old is not None and (
-                    new < old if key == "mc_percent" else new != old):
-                return False
-            self._unchecked.discard(key)
-            self._known[key] = new
-        return True
 
     def frame(self, jpg, now):
         self.tick(now)
@@ -624,7 +641,7 @@ class Timelapse:
 
     def tick(self, now):
         """Call this each second. A longer step is time that the computer slept, and does not count."""
-        step, self._now = min(now - self._now, 5), now
+        step, self._now = min(now - self._now, STEP_LIMIT), now
         if not self.clip:
             return
         self._silent += step
@@ -645,6 +662,78 @@ class Timelapse:
         clip.delete()
         if clip.printed >= FPS * MODES[clip.mode]:
             self.done(clip, clip.error or "The camera gave too few pictures.")
+
+
+SILENCE_LIMIT = 2 * 60  # seconds without a packet from the printer until contact is lost
+
+
+class Alerts:
+    """The print alert rules: which change of a print the user hears about. The caller gives the
+    time, in seconds."""
+
+    def __init__(self, send):
+        self.send = send  # (title, text, JPEG or None)
+        self._now = 0.0
+        self.forget()
+
+    def forget(self):
+        """Know no print, as at the start."""
+        self.state = None  # the last state of the known print
+        self.jpg = None
+        self._print = PrintIdentity()
+        self._name, self._percent = "", 0
+        self._silent = 0.0  # seconds since the last packet
+        self._lost = False
+
+    @property
+    def active(self):
+        return self.state in ACTIVE
+
+    def frame(self, jpg):
+        self.jpg = jpg
+
+    def contact(self, now):
+        """A packet from the printer, also a keepalive reply."""
+        self.tick(now)
+        self._silent = 0.0
+
+    def tick(self, now):
+        """Call this each second. A longer step is time that the computer slept, and does not count."""
+        step, self._now = min(now - self._now, STEP_LIMIT), now
+        if not self.active or self._lost:
+            return
+        self._silent += step
+        if self._silent >= SILENCE_LIMIT:
+            self._lost = True
+            self._alert(self._name, f"Lost contact at {self._percent}%")
+
+    def report(self, report, now):
+        self.contact(now)
+        state = report.get("gcode_state")
+        if state not in STATES:  # a partial first report of a connection
+            return
+        same = self.state is not None and self._print.same(report)
+        if not same:
+            self._print.start(report)
+        name, percent = self._name, round(report.get("mc_percent") or 0)
+        if self._lost:
+            self._lost = False
+            if same and state in ENDED:
+                self._ended(state, percent)
+            else:
+                self._alert(name, f"Back in contact: {STATES[state]} at {percent}%")
+        elif same and state != self.state:
+            if state in ENDED and self.active:
+                self._ended(state, percent)
+            elif state == "PAUSE" and self.active:
+                self._alert(name, f"Paused at {percent}%")
+        self.state, self._name, self._percent = state, report.get("subtask_name") or "", percent
+
+    def _ended(self, state, percent):
+        self._alert(self._name, f"{'Finished' if state == 'FINISH' else 'Failed'} at {percent}%")
+
+    def _alert(self, name, text):
+        self.send(name or "Print", text, self.jpg)
 
 
 def error_text(e):
@@ -909,6 +998,7 @@ class CamWidget(QWidget):
     hide_requested = Signal()
     framed = Signal(object)  # JPEG bytes
     reported = Signal(dict)
+    contacted = Signal()  # a packet from the printer that is not a report
 
     def __init__(self, cfg):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -968,6 +1058,7 @@ class CamWidget(QWidget):
         if status and self.status is None:
             self.status = Status(self.cfg)
             self.status.report.connect(self.on_report)
+            self.status.contact.connect(self.on_contact)
             self.status.start()
         elif not status:
             self._stop_status()
@@ -983,6 +1074,7 @@ class CamWidget(QWidget):
         old, self.status = self.status, None
         if old is not None:
             old.report.disconnect(self.on_report)
+            old.contact.disconnect(self.on_contact)
             self._retire(old)
 
     def _current(self, thread):
@@ -1080,6 +1172,10 @@ class CamWidget(QWidget):
         self.reported.emit(report)
         if self.ui > 0.01:
             self.update()
+
+    def on_contact(self):
+        if self._current(self.status):
+            self.contacted.emit()
 
     def toggle_light(self):
         on = not light_on(self.printer)
@@ -1642,7 +1738,10 @@ class App:
         self.savers = set()
         self.awake = Awake()
         self.timelapse = Timelapse(self.new_clip, self.on_clip)
+        self.alerts = Alerts(lambda title, text, jpg: self.notify(title, text, jpg, alert=True))
+        self.alert_shown = False  # the last message is a print alert
         self.widget = CamWidget(cfg)
+        self.alerting = self.widget.settings.value("alerts", True, type=bool)
         self.widget.set_on_top(self.widget.settings.value("on_top", True, type=bool))
         self.widget.menu_requested.connect(self.fill_menu)
         self.widget.hide_requested.connect(self.hide)
@@ -1656,6 +1755,7 @@ class App:
             self.tray_menu.aboutToShow.connect(self._rebuild_menu)
             self.tray.setContextMenu(self.tray_menu)
             self.tray.activated.connect(self.on_tray_click)
+            self.tray.messageClicked.connect(self.on_message_click)
             self._rebuild_menu()
             self.tray.show()
             if WINDOWS:  # Qt does not report a change of the taskbar colour
@@ -1664,8 +1764,9 @@ class App:
         self.on_state(self.state)
         qapp.aboutToQuit.connect(self.shutdown)
 
-        self.widget.framed.connect(lambda jpg: self.timelapse.frame(jpg, time.monotonic()))
+        self.widget.framed.connect(self.on_frame)
         self.widget.reported.connect(self.on_report)
+        self.widget.contacted.connect(self.on_contact)
         for folder in frames_folder().glob("*"):  # an earlier run was killed
             clip = Clip.load(folder)
             if clip and len(clip.frames) >= FPS:
@@ -1676,7 +1777,7 @@ class App:
         self.timelapse.set_mode(mode if mode in MODES and ffmpeg_path() else "off")
         self.clock = QTimer(interval=1000, timeout=self.on_tick)
         self.clock.start()
-        self.follow_timelapse()
+        self.follow()
 
     def on_state(self, state):
         self.state = state
@@ -1685,25 +1786,47 @@ class App:
             self.tray.setIcon(tray_icon("capturing" if capturing else state, self.light_taskbar))
             self.tray.setToolTip(f"Bambu Cam · {'Capturing timelapse' if capturing else state.capitalize()}")
 
-    # --- timelapse ---
+    # --- timelapse and print alerts ---
+
+    def on_frame(self, jpg):
+        self.timelapse.frame(jpg, time.monotonic())
+        self.alerts.frame(jpg)
 
     def on_report(self, report):
-        self.timelapse.report(report, time.monotonic())
-        self.follow_timelapse()
+        now = time.monotonic()
+        self.timelapse.report(report, now)
+        if self.alerting:
+            self.alerts.report(report, now)
+        self.follow()
+
+    def on_contact(self):
+        if self.alerting:
+            self.alerts.contact(time.monotonic())
 
     def on_tick(self):
-        self.timelapse.tick(time.monotonic())
-        self.follow_timelapse()
+        now = time.monotonic()
+        self.timelapse.tick(now)
+        if self.alerting:
+            self.alerts.tick(now)
+        self.follow()
 
     def set_timelapse(self, mode):
         self.widget.settings.setValue("timelapse", mode)
         self.timelapse.set_mode(mode)
-        self.follow_timelapse()
+        self.follow()
 
-    def follow_timelapse(self):
+    def set_alerts(self, on):
+        self.widget.settings.setValue("alerts", on)
+        self.alerting = on
+        self.alerts.forget()
+        self.follow()
+
+    def follow(self):
         """Bring the connections, the sleep of the computer, the tray and a pending quit in line."""
         is_open = self.timelapse.clip is not None
-        self.widget.keep(camera=is_open, status=self.timelapse.mode != "off" and not self.quitting)
+        alerts = self.alerting and not self.quitting
+        self.widget.keep(camera=is_open or (alerts and self.alerts.active),
+                         status=(self.timelapse.mode != "off" or alerts) and not self.quitting)
         self.awake.set(self.timelapse.printing)
         if self.capturing != (is_open or bool(self.savers)):
             self.capturing = not self.capturing
@@ -1716,7 +1839,7 @@ class App:
 
     def on_clip(self, clip, error):
         if error:
-            self.notify("Timelapse not saved", clip, error)
+            self.notify_timelapse("Timelapse not saved", clip, error)
         else:
             self.save(clip)
 
@@ -1729,19 +1852,38 @@ class App:
     def on_saved(self, saver):
         self.savers.discard(saver)
         if saver.error:
-            self.notify("Timelapse not saved", saver.clip, saver.error)
+            self.notify_timelapse("Timelapse not saved", saver.clip, saver.error)
         elif saver.clip.error:
-            self.notify("Timelapse incomplete", saver.clip, saver.clip.error)
-        self.follow_timelapse()
+            self.notify_timelapse("Timelapse incomplete", saver.clip, saver.clip.error)
+        self.follow()
 
-    def notify(self, title, clip, reason):
-        text = f"{clip.name or 'Print'}: {reason}"
+    def notify_timelapse(self, title, clip, reason):
+        self.notify(title, f"{clip.name or 'Print'}: {reason}")
+
+    def notify(self, title, text, jpg=None, alert=False):
+        """A desktop notification. A print alert shows the frame where the system can show an image."""
+        self.alert_shown = alert
         if self.tray:
-            self.tray.showMessage(title, text, QSystemTrayIcon.Warning)
+            picture = QPixmap()
+            if jpg and picture.loadFromData(jpg, "JPG"):
+                icon = QIcon(picture)
+            else:
+                icon = QSystemTrayIcon.Information if alert else QSystemTrayIcon.Warning
+            self.tray.showMessage(title, text, icon)
             self.linger = time.monotonic() + 10
-        else:
-            with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-                subprocess.run(["notify-send", "--app-name=Bambu Cam", "--", title, text], timeout=5)
+            return
+        image = []
+        if jpg:
+            path = runtime_dir() / "bambu-cam-alert.jpg"
+            with contextlib.suppress(OSError):
+                path.write_bytes(jpg)
+                image = ["-i", str(path)]
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(["notify-send", "--app-name=Bambu Cam", *image, "--", title, text], timeout=5)
+
+    def on_message_click(self):
+        if self.alert_shown:
+            self.show()
 
     def follow_taskbar(self):
         light = taskbar_is_light()
@@ -1775,8 +1917,9 @@ class App:
         self.widget.save_state()
         self.widget.hide()
         self.timelapse.finish()
+        self.alerts.forget()
         self.refresh_menu()
-        self.follow_timelapse()
+        self.follow()
 
     def shutdown(self):
         """The end of the process, also at a logout. Frames that are not saved wait for the next start."""
@@ -1802,9 +1945,11 @@ class App:
         if dlg.exec() == QDialog.Accepted:
             if not same_printer(self.widget.cfg, dlg.config):
                 self.timelapse.finish()
+            if dlg.config != self.widget.cfg:
+                self.alerts.forget()
             self.widget.cfg = dlg.config
             self.widget.reconnect()
-            self.follow_timelapse()
+            self.follow()
 
     def fill_menu(self, m):
         w = self.widget
@@ -1842,6 +1987,10 @@ class App:
             a.setEnabled(ready or mode == "off")
             group.addAction(a)
             a.triggered.connect(lambda _=False, mode=mode: self.set_timelapse(mode))
+        alerts = m.addAction("Print alerts")
+        alerts.setCheckable(True)
+        alerts.setChecked(self.alerting)
+        alerts.toggled.connect(self.set_alerts)
         m.addAction("Reset position", w.reset_position)
         m.addAction("Reconnect", w.reconnect).setEnabled(w.isVisible())
         m.addAction("Printer settings…", self.edit_printer)

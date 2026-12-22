@@ -25,6 +25,7 @@
 - **Print status.** Point at the window to see the state, job, progress, time left, and nozzle and bed temperatures.
 - **Chamber light.** Switch the light on and off from the toolbar.
 - **Automatic timelapse.** Get one video of each print. You start and stop nothing.
+- **Print alerts.** Get a desktop notification with a camera picture when a print finishes, fails, pauses or the printer goes silent.
 - **Always in view.** Keep it on top of other windows, at any size.
 
 It supports the X1, X1 Carbon, X1E, P1P, P1S, A1 and A1 mini.
@@ -93,6 +94,16 @@ Select a mode in the menu, under **Timelapse**:
 - Pauses are not in the video.
 - The videos are in the *Bambu Cam* folder in your *Videos* folder. The app never deletes them.
 - The computer stays awake while the printer prints. On desktops without a way to ask for this, such as COSMIC, turn off automatic suspend.
+
+### Print alerts
+
+The app sends a desktop notification when a print finishes, fails or pauses, and when it gets nothing from the printer for 2 minutes during a print. When the printer talks again, a second notification gives its state.
+
+- Turn alerts on and off in the menu, under **Print alerts**. They are on by default.
+- Alerts also come while the widget is hidden to the tray. Without a tray, hiding the widget quits the app, so alerts come only while it is open.
+- Each alert names the print and its progress, and shows the newest camera picture where your desktop can show one. Click the alert to show the widget.
+- A sleeping computer sends no alert. The app does not keep the computer awake for alerts.
+- A print that ended before the app started gives no alert.
 
 ## Configuration
 

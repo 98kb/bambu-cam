@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ideation: New features for Bambu Cam</title>
+<style>
+:root{--bg:#fafaf7;--fg:#1d1d1b;--muted:#5d5d58;--card:#fff;--line:#e3e2dc;--accent:#1f6f5c;--tint:#e8f3ef;--warn:#fbefd9;--bad:#fbe3e1}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:46rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
+h1{font-size:2rem;line-height:1.2;margin:0 0 .25rem}
+h2{font-size:1.35rem;margin:2.5rem 0 .75rem;padding-bottom:.3rem;border-bottom:2px solid var(--line)}
+h3{font-size:1.1rem;margin:0 0 .5rem}
+.sub{color:var(--muted);margin:0}
+details.meta{margin:1rem 0;color:var(--muted);font-size:.9rem}
+dl.kv{display:grid;grid-template-columns:max-content 1fr;gap:.2rem 1rem;margin:.5rem 0}
+dl.kv dt{font-weight:600}
+dl.kv dd{margin:0}
+ul{padding-left:1.25rem}
+code{font-size:.88em;background:#efeee8;padding:.05em .3em;border-radius:4px}
+nav.jump ol{columns:1;padding-left:1.25rem}
+article.idea{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1.1rem 1.25rem;margin:1rem 0}
+.chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.2rem 0 .7rem}
+.chip{display:inline-block;border-radius:999px;padding:.05rem .6rem;font-size:.8rem;font-weight:600;background:var(--tint);color:#174d40}
+.chip.med{background:var(--warn);color:#6b4a0c}
+.chip.low{background:var(--bad);color:#7a231c}
+article.idea dl{display:grid;grid-template-columns:7.5rem 1fr;gap:.35rem 1rem;margin:0}
+article.idea dt{font-weight:600;color:var(--muted)}
+article.idea dd{margin:0}
+figure{margin:.8rem 0;overflow-x:auto}
+figcaption{font-size:.85rem;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:.92rem}
+.tw{overflow-x:auto}
+th,td{border-bottom:1px solid var(--line);padding:.4rem .5rem;text-align:left;vertical-align:top}
+th{background:#f1f0ea}
+footer.composition-signal{margin-top:3rem;color:var(--muted);font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Ideation: New features for Bambu Cam</h1>
+<p class="sub"><time datetime="2026-12-22">2026-12-22</time> · Focus: suggest new features for this project</p>
+</header>
+<details class="meta"><summary>Document metadata</summary>
+<dl class="kv"><dt>date</dt><dd>2026-12-22</dd><dt>topic</dt><dd>features</dd><dt>focus</dt><dd>Suggest new features for this project (bambu-cam)</dd><dt>mode</dt><dd>repo-grounded</dd></dl>
+</details>
+
+<section id="grounding-context">
+<h2>Grounding Context</h2>
+<h3>Codebase Context</h3>
+<ul>
+<li>One file, <code>bambu_cam.py</code> (~2365 lines), PySide6. A floating, always-on-top camera widget for Bambu Lab printers on the LAN. Unofficial, no cloud account. Linux .deb and Windows installer.</li>
+<li>Camera: X1 over RTSPS with ffmpeg; P1/A1 JPEG stream on port 6000. The camera stops when the widget is hidden and no timelapse is capturing (<code>_connect_needed</code>, <code>bambu_cam.py:955</code>).</li>
+<li>Status over MQTT. Only fields in <code>REPORT_FIELDS</code> (<code>bambu_cam.py:335-341</code>) pass: state, job name, ids, start time, nozzle and bed temperatures, percent, time left, light. HMS errors, layer numbers and chamber temperature are dropped.</li>
+<li>Status stays open while hidden only when a timelapse mode is on (<code>follow_timelapse</code>, <code>bambu_cam.py:1706</code>).</li>
+<li>The only command sent is the chamber light (<code>Status.set_light</code>, <code>bambu_cam.py:441</code>). The only notification is the timelapse one (<code>App.notify</code>, <code>bambu_cam.py:1737</code>).</li>
+<li>Automatic timelapse is the newest feature. The app never deletes videos. Printer discovery already scans the subnet (<code>Discovery</code>, <code>bambu_cam.py:1973</code>).</li>
+</ul>
+<h3>External Context</h3>
+<ul>
+<li>Users asked Bambu for LAN-only camera access for years; Bambu Cam fills that gap. Privacy matters to them.</li>
+<li>A third-party LAN-only Telegram alert tool for P1/A1 exists, so people want to hear about print events when away.</li>
+<li>obico-bambu runs failure detection locally on the camera feed. Obico cloud limits free detection to 10 hours a month.</li>
+<li>Since 2025, Authorization Control limits third-party control of critical printer operations. Developer Mode lifts it but Bambu does not support it.</li>
+</ul>
+</section>
+
+<section id="topic-axes">
+<h2>Topic Axes</h2>
+<ol>
+<li>Watching the print: the live picture itself.</li>
+<li>Knowing without watching: alerts and signals when the widget is hidden or the user is away.</li>
+<li>Acting on the printer: commands from the widget.</li>
+<li>After the print: timelapses, records, sharing.</li>
+<li>Reach: more printers, more devices, other apps.</li>
+</ol>
+</section>
+
+<section id="ranked-ideas">
+<h2>Ranked Ideas</h2>
+<nav class="jump" aria-label="Ranked ideas"><ol>
+<li><a href="#i1">I1. Tell me when the print needs me</a></li>
+<li><a href="#i2">I2. Say why the print stopped</a></li>
+<li><a href="#i3">I3. Failure replay</a></li>
+<li><a href="#i4">I4. Copy the frame</a></li>
+<li><a href="#i5">I5. Timelapse shelf and retention</a></li>
+<li><a href="#i6">I6. Show when the status is old</a></li>
+</ol></nav>
+
+<article class="idea" id="i1">
+<h3>I1. Tell me when the print needs me</h3>
+<div class="chips"><span class="chip">Confidence 85%</span><span class="chip">Complexity Low</span><span class="chip">Axis 2</span></div>
+<dl>
+<dt>Description</dt><dd>Send a desktop notification with the last camera frame when a print finishes, fails, pauses, or when the printer stops reporting during a print ("Lost contact at 63%"). Keep the status connection open while the widget is hidden so that this works with the widget in the tray. Optional: bring the widget back on top on a failure or pause.</dd>
+<dt>Axis</dt><dd>Knowing without watching</dd>
+<dt>Basis</dt><dd><code>direct:</code> <code>def notify(self, title, clip, reason):</code> (<code>bambu_cam.py:1737</code>) serves only the timelapse. The state names exist (<code>"FINISH": "Finished", "FAILED": "Error"</code>, <code>bambu_cam.py:474</code>). Silence is already measured, but only to end a video (<code>self._silent</code>, <code>bambu_cam.py:591</code>). <code>external:</code> a LAN-only Telegram alert tool exists for P1/A1.</dd>
+<dt>Rationale</dt><dd>Users hide the widget most of the time. Today a failed print and a healthy print look the same from the tray. The data and the notifier both exist; only the trigger is missing. Five of six idea agents reached this idea on their own.</dd>
+<dt>Downsides</dt><dd>Status must stay connected while hidden even with timelapse off: one more always-on MQTT link. A phone push (ntfy or webhook) is the obvious next request and only works while the PC is on.</dd>
+<dt>Confidence</dt><dd>85%</dd>
+<dt>Complexity</dt><dd>Low</dd>
+</dl>
+</article>
+
+<article class="idea" id="i2">
+<h3>I2. Say why the print stopped</h3>
+<div class="chips"><span class="chip med">Confidence 60%</span><span class="chip med">Complexity Medium</span><span class="chip">Axis 2</span></div>
+<dl>
+<dt>Description</dt><dd>Capture real reports from each printer family as test fixtures. Then add the printer's error fields (HMS, <code>print_error</code>) to the whitelist and show a short cause next to the Paused or Error chip and in the alert: "Filament ran out", "Spaghetti detected". The same captures also unlock layer count ("layer 42/310").</dd>
+<dt>Axis</dt><dd>Knowing without watching</dd>
+<dt>Basis</dt><dd><code>direct:</code> <code>REPORT_FIELDS</code> (<code>bambu_cam.py:335-341</code>) has no error key, and <code>clean_report</code> drops all others. <code>external:</code> the printer's own spaghetti detection may report through HMS; forum reports disagree, so this is unverified.</dd>
+<dt>Rationale</dt><dd>"Paused" sends the user to walk to the printer. A cause tells them what to do. The printer already does the detection, so the app needs no ML.</dd>
+<dt>Downsides</dt><dd>Key names and code meanings are not verified in this repo. The code-to-text table needs care and upkeep. Each new field needs a validator, because the app treats the printer as untrusted.</dd>
+<dt>Confidence</dt><dd>60%</dd>
+<dt>Complexity</dt><dd>Medium</dd>
+</dl>
+</article>
+
+<article class="idea" id="i3">
+<h3>I3. Failure replay</h3>
+<div class="chips"><span class="chip low">Confidence 50%</span><span class="chip low">Complexity High</span><span class="chip">Axis 4</span></div>
+<dl>
+<dt>Description</dt><dd>During a print, keep the last 1-2 minutes of frames in memory at full rate. When the print fails or pauses, save that buffer as a short clip next to the timelapses. The user sees how the print failed, not only that it failed.</dd>
+<dt>Axis</dt><dd>After the print</dd>
+<dt>Basis</dt><dd><code>direct:</code> the timelapse thins frames to keep its length (<code>for path in self.frames[1::2]</code>, <code>self.interval *= 2</code>, <code>bambu_cam.py:537-541</code>), so the frames that show a failure are the ones it drops. A failed state ends the clip (<code>bambu_cam.py:596-597</code>). <code>external:</code> dashcams and cockpit voice recorders keep a short rolling loop at full detail.</dd>
+<dt>Rationale</dt><dd>The most distinctive idea in the set. It answers "why did my 10-hour print fail?" with local video and no account. It reuses the Clip, Saver and ffmpeg path.</dd>
+<dt>Downsides</dt><dd>The camera must stay open for every print, also with timelapse off. Memory cost for the buffer. The verifier judged the basis thin, because no code supports a rolling buffer today.</dd>
+<dt>Confidence</dt><dd>50%</dd>
+<dt>Complexity</dt><dd>High</dd>
+</dl>
+<figure>
+<svg viewBox="0 0 640 150" width="640" height="150" role="img" aria-labelledby="f3t">
+<title id="f3t">Timelapse frames thin out over a print; the replay buffer keeps every frame in the last minutes before the failure.</title>
+<text x="10" y="30" font-size="13" fill="#1d1d1b">Timelapse</text>
+<line x1="110" y1="26" x2="600" y2="26" stroke="#c9c8c0"/>
+<g fill="#1f6f5c"><circle cx="120" cy="26" r="4"/><circle cx="190" cy="26" r="4"/><circle cx="260" cy="26" r="4"/><circle cx="330" cy="26" r="4"/><circle cx="400" cy="26" r="4"/><circle cx="470" cy="26" r="4"/><circle cx="540" cy="26" r="4"/></g>
+<text x="10" y="90" font-size="13" fill="#1d1d1b">Replay</text>
+<line x1="110" y1="86" x2="600" y2="86" stroke="#c9c8c0"/>
+<rect x="490" y="74" width="100" height="24" rx="4" fill="#e8f3ef" stroke="#1f6f5c"/>
+<g fill="#1f6f5c"><circle cx="497" cy="86" r="2"/><circle cx="507" cy="86" r="2"/><circle cx="517" cy="86" r="2"/><circle cx="527" cy="86" r="2"/><circle cx="537" cy="86" r="2"/><circle cx="547" cy="86" r="2"/><circle cx="557" cy="86" r="2"/><circle cx="567" cy="86" r="2"/><circle cx="577" cy="86" r="2"/></g>
+<line x1="595" y1="10" x2="595" y2="110" stroke="#c0392b" stroke-width="2" stroke-dasharray="4 3"/>
+<text x="560" y="128" font-size="12" fill="#c0392b">failure</text>
+<text x="440" y="128" font-size="12" fill="#5d5d58">last 1-2 min</text>
+</svg>
+<figcaption>The timelapse is sparse where detail matters. The replay keeps every frame just before the failure.</figcaption>
+</figure>
+</article>
+
+<article class="idea" id="i4">
+<h3>I4. Copy the frame</h3>
+<div class="chips"><span class="chip">Confidence 80%</span><span class="chip">Complexity Low</span><span class="chip">Axis 1</span></div>
+<dl>
+<dt>Description</dt><dd>A toolbar button and Ctrl+C copy the current frame to the clipboard as an image, named after the job when saved. The user pastes it straight into a forum, Discord or chat.</dd>
+<dt>Axis</dt><dd>Watching the print</dd>
+<dt>Basis</dt><dd><code>direct:</code> the verifier found no clipboard or save-frame code; the frame bytes already reach the app (<code>bambu_cam.py:1698</code>). <code>reasoned:</code> print help threads run on photos, and today the user takes a screenshot and crops it.</dd>
+<dt>Rationale</dt><dd>Small cost, daily use, fits the widget exactly.</dd>
+<dt>Downsides</dt><dd>One more toolbar button on a small widget. Low ambition on its own.</dd>
+<dt>Confidence</dt><dd>80%</dd>
+<dt>Complexity</dt><dd>Low</dd>
+</dl>
+</article>
+
+<article class="idea" id="i5">
+<h3>I5. Timelapse shelf and retention</h3>
+<div class="chips"><span class="chip">Confidence 70%</span><span class="chip">Complexity Low</span><span class="chip">Axis 4</span></div>
+<dl>
+<dt>Description</dt><dd>A tray submenu lists the recent timelapses (open, show in folder). An optional limit keeps the last N videos or N GB, and is off by default.</dd>
+<dt>Axis</dt><dd>After the print</dd>
+<dt>Basis</dt><dd><code>reasoned:</code> automatic timelapse makes one video for every print, and the README says the app never deletes them. Files now pile up with no action from the user, which was not true with manual recording.</dd>
+<dt>Rationale</dt><dd>Finishes the "no chores" promise of the feature that just shipped.</dd>
+<dt>Downsides</dt><dd>Any delete rule risks losing a video the user wanted. It must be opt-in and say clearly what it deletes.</dd>
+<dt>Confidence</dt><dd>70%</dd>
+<dt>Complexity</dt><dd>Low</dd>
+</dl>
+</article>
+
+<article class="idea" id="i6">
+<h3>I6. Show when the status is old</h3>
+<div class="chips"><span class="chip med">Confidence 65%</span><span class="chip">Complexity Low</span><span class="chip">Axis 1</span></div>
+<dl>
+<dt>Description</dt><dd>When the status connection drops, the widget keeps showing the last percent and temperatures as if they were live. Mark them: dim the values and show their age ("status 40 s old").</dd>
+<dt>Axis</dt><dd>Watching the print</dd>
+<dt>Basis</dt><dd><code>direct:</code> the status thread says <code># reconnect on any failure; the widget keeps the last report</code> (<code>bambu_cam.py:462</code>). The camera link already shows an offline message (<code>bambu_cam.py:297</code>), but status has no such mark.</dd>
+<dt>Rationale</dt><dd>A wrong value that looks live is worse than a blank one. Every other status feature depends on the user trusting the numbers.</dd>
+<dt>Downsides</dt><dd>Small and quiet; users notice it only when it matters. Must not flicker on short gaps.</dd>
+<dt>Confidence</dt><dd>65%</dd>
+<dt>Complexity</dt><dd>Low</dd>
+</dl>
+</article>
+</section>
+
+<section id="rejection-summary">
+<h2>Rejection Summary</h2>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>Idea</th><th>Reason Rejected</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Zero-config printer discovery</td><td>Already built: <code>Discovery</code> scans the subnet (<code>bambu_cam.py:1973</code>).</td></tr>
+<tr><td>2</td><td>Stop the camera when hidden</td><td>Already built: <code>_connect_needed</code> (<code>bambu_cam.py:955</code>).</td></tr>
+<tr><td>3</td><td>Pause, resume and stop from the widget</td><td>Authorization Control blocks it on current firmware; risky for a viewer widget.</td></tr>
+<tr><td>4</td><td>Auto chamber light during capture</td><td>Silent side effect on the printer; small gain.</td></tr>
+<tr><td>5</td><td>Phone push (ntfy, webhook)</td><td>Duplicates I1; better as a follow-up to it.</td></tr>
+<tr><td>6</td><td>Auto-hide when idle, reappear on trouble</td><td>The reappear part is folded into I1; auto-hide alone is intrusive.</td></tr>
+<tr><td>7</td><td>Tray progress ring</td><td>Below the meeting-test floor; nice-to-have.</td></tr>
+<tr><td>8</td><td>Layer progress and stall detector</td><td>Layer keys unverified; folded into I2's fixture capture.</td></tr>
+<tr><td>9</td><td>Internal print-event bus</td><td>A refactor, not a feature; do it as part of I1 if needed.</td></tr>
+<tr><td>10</td><td>LAN web page or MJPEG re-serve</td><td>Large scope and security surface; pulls away from a small widget.</td></tr>
+<tr><td>11</td><td>Multiple printers</td><td>Invasive config and thread change for a minority of users.</td></tr>
+<tr><td>12</td><td>Blink between an old frame and live</td><td>Speculative value; old frames exist only while a timelapse runs.</td></tr>
+<tr><td>13</td><td>"Part ready to remove" bed-cool alert</td><td>Threshold depends on plate and material; small gain over I1.</td></tr>
+<tr><td>14</td><td>Print logbook card</td><td>Needs a store and UI outside the widget's scope.</td></tr>
+<tr><td>15</td><td>Crop and zoom region</td><td>No basis beyond reasoning; adds UI to a small widget.</td></tr>
+<tr><td>-</td><td>axis: Acting on the printer</td><td>No survivors. Control is limited by Authorization Control; deliberate gap.</td></tr>
+<tr><td>-</td><td>axis: Reach</td><td>No survivors. Phone push and multi-printer are follow-ups, not first moves; deliberate gap.</td></tr>
+</tbody></table></div>
+</section>
+
+<footer class="composition-signal">Composed 2026-12-22 by ce-ideate from the request "Do you suggest any feature". 39 raw ideas from 5 agents, 23 after merge, 6 kept. Bases checked by one fresh-context verifier.</footer>
+</main>
+</body>
+</html>
