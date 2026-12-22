@@ -138,14 +138,14 @@ def test_after_silence():
     p.say("RUNNING", mc_percent=63)
     p.run(3 * MINUTE, status=False)
     p.reconnect("IDLE")
-    check(p.texts() == ["Lost contact at 63%", "Back in contact: Idle"], f"idle after a power cut: {p.texts()}")
+    check(p.texts() == ["Lost contact at 63%", "Back in contact: Idle at 0%"], f"idle after a power cut: {p.texts()}")
     check(p.sent[1][0] == "Benchy.3mf", "the back in contact alert does not name the lost print")
 
     p = Print()
     p.say("RUNNING", mc_percent=63)
     p.run(3 * MINUTE, status=False)
     p.reconnect("FINISH", subtask_name="Benchy.3mf", mc_percent=2)
-    check(p.texts() == ["Lost contact at 63%", "Back in contact: Finished"], f"another print: {p.texts()}")
+    check(p.texts() == ["Lost contact at 63%", "Back in contact: Finished at 2%"], f"another print: {p.texts()}")
 
     p = Print()
     p.say("RUNNING", mc_percent=50)

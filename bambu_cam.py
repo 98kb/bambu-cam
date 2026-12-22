@@ -720,10 +720,8 @@ class Alerts:
             self._lost = False
             if same and state in ENDED:
                 self._ended(state, percent)
-            elif same and state in ACTIVE:
-                self._alert(name, f"Back in contact: {STATES[state]} at {percent}%")
             else:
-                self._alert(name, f"Back in contact: {STATES[state]}")
+                self._alert(name, f"Back in contact: {STATES[state]} at {percent}%")
         elif same and state != self.state:
             if state in ENDED and self.active:
                 self._ended(state, percent)

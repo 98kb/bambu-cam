@@ -171,7 +171,7 @@ flowchart LR
 | Paused (R5) | Paused at 40% |
 | Lost contact (R6) | Lost contact at 63% |
 | Back in contact, same print active (R7) | Back in contact: Printing at 65% |
-| Back in contact, print gone (R7, AE11) | Back in contact: Idle |
+| Back in contact, print gone (R7, AE11) | Back in contact: Idle at 0% |
 
 The title is the print name (KTD5). The percent is the last known `mc_percent`, rounded.
 
@@ -232,7 +232,7 @@ The title is the print name (KTD5). The percent is the last known `mc_percent`, 
   - Covers AE8. A step of 1 hour, then a new connection with the same print Finished: only the Finished alert.
   - Covers AE9. After "Back in contact", 2 more minutes without contact: a second lost-contact alert.
   - Covers AE10. `forget`, then Finished: no alert.
-  - Covers AE11. After a lost-contact alert, Idle: "Back in contact: Idle".
+  - Covers AE11. After a lost-contact alert, Idle: "Back in contact: Idle at 0%".
   - A keepalive reply alone resets the silence.
   - A new connection with a lower percent, then Finished: no alert for the first print.
   - Idle or Finished with 5 minutes without contact: no alert.
