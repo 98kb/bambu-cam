@@ -1,0 +1,24 @@
+# A plain desktop notification style for evidence captures: the app name, the title, the
+# text, and the image on the left.
+[global]
+    font = DejaVu Sans 11
+    geometry = "440x0-20+20"
+    padding = 12
+    horizontal_padding = 12
+    frame_width = 1
+    frame_color = "#3a3a3a"
+    separator_height = 6
+    separator_color = frame
+    markup = full
+    format = "<b>%a</b>\n<b>%s</b>\n%b"
+    icon_position = left
+    min_icon_size = 0
+    max_icon_size = 128
+    sort = no
+    stack_duplicates = no
+    word_wrap = yes
+
+[urgency_normal]
+    background = "#202124"
+    foreground = "#e8eaed"
+    timeout = 0
