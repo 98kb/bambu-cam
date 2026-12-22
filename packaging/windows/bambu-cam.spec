@@ -1,10 +1,11 @@
 # PyInstaller spec for the Windows app folder. Run by build-windows.sh:
-#   pyinstaller packaging/windows/bambu-cam.spec  (ICON=<path to .ico> in the environment)
+#   pyinstaller packaging/windows/bambu-cam.spec  (ICON=<path to .ico> and VERSION_FILE=<path> in the environment)
 import os
 from pathlib import PurePath
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, "..", ".."))
 ICON = os.path.abspath(os.environ["ICON"])
+VERSION_FILE = os.path.abspath(os.environ["VERSION_FILE"])
 
 # Qt parts the widget never loads. Matched against the bundle path, lower case.
 DROP_FILES = ("opengl32sw.dll", "qt6pdf", "qt6qml", "qt6quick", "qt6virtualkeyboard")
@@ -27,7 +28,7 @@ def wanted(dest):
 
 a = Analysis(
     [os.path.join(ROOT, "bambu_cam.py")],
-    datas=[(os.path.join(ROOT, "bambu_ca.pem"), "."), (ICON, ".")],
+    datas=[(os.path.join(ROOT, "bambu_ca.pem"), "."), (ICON, "."), (VERSION_FILE, ".")],
     excludes=["tkinter", "unittest", "pydoc", "doctest", "lib2to3", "test"],
 )
 a.binaries = [b for b in a.binaries if wanted(b[0])]
