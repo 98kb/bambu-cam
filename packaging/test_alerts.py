@@ -127,11 +127,12 @@ def test_silence():
 
 
 def test_after_silence():
-    p = Print()
-    p.say("RUNNING", mc_percent=63)
-    p.run(3 * MINUTE, status=False)
-    p.reconnect("FAILED", subtask_name="Benchy.3mf", mc_percent=63)
-    check(p.texts() == ["Lost contact at 63%", "Failed at 63%"], f"failed while silent: {p.texts()}")
+    for state, percent, end in (("FAILED", 63, "Failed at 63%"), ("FINISH", 100, "Finished at 100%")):
+        p = Print()
+        p.say("RUNNING", mc_percent=63)
+        p.run(3 * MINUTE, status=False)
+        p.reconnect(state, subtask_name="Benchy.3mf", mc_percent=percent)
+        check(p.texts() == ["Lost contact at 63%", end], f"{state} while silent: {p.texts()}")
 
     p = Print()
     p.say("RUNNING", mc_percent=63)
