@@ -9,6 +9,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -246,14 +247,178 @@ def test_other_model():
     check(clip.steady == "off" and not clip.outcomes, "an X1 video was steadied")
 
 
+# ---------- the saved video ----------
+
+def dot(x, y, colour=(255, 255, 255)):
+    """A dark picture with a bright dot at (x, y), in parts of the width from the centre."""
+    image = QImage(320, 180, QImage.Format_RGB32)
+    image.fill(QColor(20, 20, 20))
+    with QPainter(image) as p:
+        p.fillRect(QRect(round(160 + x * 320) - 6, round(90 + y * 320) - 6, 12, 12), QColor(*colour))
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.WriteOnly)
+    image.save(buffer, "JPG", 95)
+    return bytes(data)
+
+
+def clip_with(steady, windows, name="Benchy"):
+    """A clip as the app leaves it: `windows` is a list of (outcome, shift). A plain frame has a red
+    dot at the centre. A chosen frame has a white dot moved by its shift."""
+    folder = FRAMES / str(time.time_ns())
+    folder.mkdir(parents=True)
+    (folder / "clip.json").write_text(json.dumps({"mode": "longer", "name": name, "date": "2026-12-22", "steady": steady}))
+    lines = []
+    for n, (outcome, shift) in enumerate(windows):
+        (folder / f"{n:08}.jpg").write_bytes(dot(0, 0, (255, 0, 0)))
+        if outcome == "pick":
+            (folder / f"{n:08}-steady.jpg").write_bytes(dot(*shift))
+        lines.append(json.dumps({"n": n, "o": outcome, "s": shift, "f": outcome == "pick"}))
+    (folder / "steady.jsonl").write_text("\n".join(lines) + "\n")
+    return bambu_cam.Clip.load(folder)
+
+
+def frames_of(video):
+    """For each frame of a video: where its brightest spot is, in parts of the width from the
+    centre, and whether it is red."""
+    info = subprocess.run([bambu_cam.ffmpeg_path(), "-i", str(video)], capture_output=True, text=True).stderr
+    size = [int(v) for v in re.search(r"Video:.*?, (\d+)x(\d+)", info).groups()]
+    raw = subprocess.run([bambu_cam.ffmpeg_path(), "-loglevel", "error", "-i", str(video), "-f", "rawvideo",
+                          "-pix_fmt", "rgb24", "-"], check=True, capture_output=True).stdout
+    w, h = size
+    out = []
+    for i in range(0, len(raw), w * h * 3):
+        frame = raw[i:i + w * h * 3]
+        bright = [j // 3 for j in range(0, w * h * 3, 3) if sum(frame[j:j + 3]) > 200]
+        x, y = sum(j % w for j in bright) / len(bright), sum(j // w for j in bright) / len(bright)
+        j = 3 * bright[len(bright) // 2]
+        out.append(((x + 0.5 - w / 2) / w, (y + 0.5 - h / 2) / w, frame[j] > 2 * frame[j + 1] + 40, (w, h)))
+    return out
+
+
+def save(clip):
+    saver = bambu_cam.Saver(clip)
+    saver.run()
+    check(saver.error == "", f"the save failed: {saver.error}")
+    video = max(VIDEOS.glob("*.mp4"), key=lambda v: v.stat().st_mtime_ns)
+    return saver.unsteady, frames_of(video)
+
+
+def test_move():
+    rng = random.Random(5)
+    shifts = [(rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05)) for _ in range(60)]
+    windows = [("pick", s) for s in shifts]
+    for n in range(0, 60, 20):
+        windows[n] = ("keep", None)  # Covers a few frames where the bed was not found: dropped
+    unsteady, frames = save(clip_with("move", windows))
+    check(unsteady == "" and len(frames) == 57, f"{len(frames)} frames, {unsteady!r}")
+    check(all(size == (320, 180) for *_, size in frames), "the frame size changed")
+    off = max(max(abs(x), abs(y)) for x, y, *_ in frames)
+    check(off < 0.02, f"the dot moves {off:.3f} of the width in a moved video")
+
+
+def test_pick_video():
+    windows = [("pick", (0.03, 0.01))] * 40 + [("far", None)] * 10 + [("keep", None)] * 5
+    unsteady, frames = save(clip_with("pick", windows))
+    check(unsteady == "" and len(frames) == 45, f"{len(frames)} frames, {unsteady!r}")
+    check(sum(red for _, _, red, _ in frames) == 5, "the frames without a bed are not the plain ones")
+    x, y, *_ = frames[0]
+    check(abs(x - 0.03) < 0.01 and abs(y - 0.01) < 0.01, f"a picked frame was moved to {x, y}")
+
+
+def test_not_steady():
+    for steady, windows, reason in (
+            ("move", [("keep", None)] * 40 + [("pick", (0, 0))] * 20, "hard to see"),
+            ("pick", [("far", None)] * 40 + [("pick", (0, 0))] * 20, "Too few"),
+            ("move", [("far", None)] * 600 + [("pick", (0, 0))] * 300 + [("keep", None)] * 140, "")):
+        unsteady, frames = save(clip_with(steady, windows))
+        check(reason in unsteady and bool(reason) == bool(unsteady), f"{steady}: {unsteady!r}")
+        if reason:
+            check(len(frames) == len(windows) and all(red for _, _, red, _ in frames), "the plain video was not saved")
+
+
+# ---------- the app ----------
+
+def app_for(model):
+    app = bambu_cam.App(QAPP, {"ip": "127.0.0.1", "access_code": "12345678", "model": "p1"})
+    app.messages = []
+    app.notify = lambda title, text, jpg=None, alert=False: app.messages.append((title, text))
+    app.report = {"_session": 1, "_model": model, "subtask_name": "Benchy", "gcode_state": "IDLE"}
+    app.on_report(app.report)
+    return app
+
+
+def close(app):
+    app.shutdown()
+    app.clock.stop()
+    QAPP.aboutToQuit.disconnect(app.shutdown)
+
+
+def steady_menu(app):
+    """{label: (enabled, checked)} of the Steady bed menu, or None when it is not there."""
+    m = bambu_cam.QMenu()
+    app.fill_menu(m)
+    sub = next(a.menu() for a in m.actions() if a.text() == "Timelapse")
+    steady = next((a.menu() for a in sub.actions() if a.text() == "Steady bed"), None)
+    return steady and {a.text(): (steady.isEnabled() and a.isEnabled(), a.isChecked()) for a in steady.actions()}
+
+
+def test_menu():
+    app = app_for("P1S")
+    check(steady_menu(app) is None, "a P1S has the Steady bed menu")
+    close(app)
+    app = app_for("A1")
+    check(steady_menu(app) == {"Off": (True, False), "Pick frames": (True, True), "Move frames": (True, False)},
+          f"the Steady bed menu of an A1: {steady_menu(app)}")
+    close(app)
+    bambu_cam.ffmpeg_path, real = lambda: None, bambu_cam.ffmpeg_path
+    try:
+        app = app_for("A1 mini")
+        check(not any(enabled for enabled, _ in steady_menu(app).values()), "Steady bed works without ffmpeg")
+        close(app)
+    finally:
+        bambu_cam.ffmpeg_path = real
+
+
+def test_next_print():
+    """A change during a print applies from the next print."""
+    app = app_for("A1")
+    app.set_timelapse("longer")
+    app.set_steady("off")
+    app.on_report({**app.report, "gcode_state": "RUNNING"})
+    app.set_steady("move")
+    check(app.timelapse.clip.steady == "off", "the open video changed its steady mode")
+    app.on_report({**app.report, "gcode_state": "FINISH"})
+    app.on_report({**app.report, "gcode_state": "RUNNING", "subtask_name": "Boat"})
+    check(app.timelapse.clip.steady == "move", "the next video is not steadied")
+    app.set_timelapse("off")
+    close(app)
+    check(bambu_cam.QSettings("bambu-cam", "widget").value("steady") == "move", "the choice is not remembered")
+
+
+def test_notification():
+    app = app_for("A1")
+    clip = clip_with("move", [("keep", None)] * 40, name="Benchy")
+    clip.error = "No space left on device"
+    saver = bambu_cam.Saver(clip)
+    saver.run()
+    app.on_saved(saver)
+    check(app.messages == [("Timelapse not steady", "Benchy: The bed was hard to see in most pictures. "
+                            "The video is also incomplete: No space left on device.")], f"{app.messages}")
+    close(app)
+
+
 TESTS = [test_tracker, test_anchor, test_pick, test_hidden_bed, test_working_area, test_thinning_and_load,
-         test_other_model]
+         test_other_model, test_move, test_pick_video, test_not_steady,
+         test_menu, test_next_print, test_notification]
 QAPP = bambu_cam.QApplication([])
 
 
 def main():
     try:
         for test in TESTS:
+            if sys.argv[1:] and test.__name__ not in sys.argv[1:]:  # run some: test_move test_pick
+                continue
             test()
             print("OK:", test.__name__.removeprefix("test_").replace("_", " "), flush=True)
     finally:

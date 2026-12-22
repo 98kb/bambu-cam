@@ -860,6 +860,32 @@ class Clip:
         for window in list(self._windows):
             self._close(window)
 
+    def video(self):
+        """The frames of the video as (path, shift from the reference or None), and why the video
+        is not steady: "" when it is. A video that cannot be steadied is the plain video."""
+        plain = self.picked()
+        if self.steady == "off":
+            return [(path, None) for path in plain], ""
+        frames, lost, chosen = [], 0, 0
+        for path in plain:
+            outcome, shift, own = self.outcomes.get(int(path.stem), ("keep", None, False))
+            if outcome == "far":  # the bed works elsewhere for a short time
+                continue
+            chosen += 1
+            if outcome == "keep" and self.steady == "move":
+                lost += 1
+            elif outcome == "keep":
+                frames.append((path, None))
+            else:
+                frames.append((self.steady_path(path) if own else path, shift if self.steady == "move" else None))
+        if 2 * lost > chosen:
+            reason = "The bed was hard to see in most pictures."
+        elif len(frames) < FPS:
+            reason = "Too few steady pictures for a video."
+        else:
+            return frames, ""
+        return [(path, None) for path in plain], reason
+
     def picked(self):
         """The frames of a plain video."""
         n = len(self.frames)
@@ -1050,6 +1076,24 @@ def move_video(part, folder, job, date):
         return
 
 
+def moved(jpg, shift, cut):
+    """The picture moved by `shift` (parts of its width) and zoomed so that a move of up to `cut`
+    leaves no empty edge. The zoom is the same for each frame of a video, so its edges stay still."""
+    image = QImage.fromData(jpg, "JPG")
+    if image.isNull():
+        return jpg
+    w, h = image.width(), image.height()
+    zoom = max(w / (w - 2 * cut * w), h / (h - 2 * cut * w))
+    cw, ch = w / zoom, h / zoom
+    area = QRectF((w - cw) / 2 + shift[0] * w, (h - ch) / 2 + shift[1] * w, cw, ch).toRect().intersected(image.rect())
+    out = image.copy(area).scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.WriteOnly)
+    out.save(buffer, "JPG", 95)
+    return bytes(data)
+
+
 class Saver(QThread):
     """Makes the video of a clip and deletes its frames. After stop(), they stay for the next start."""
 
@@ -1057,6 +1101,7 @@ class Saver(QThread):
         super().__init__()
         self.clip = clip
         self.error = ""
+        self.unsteady = ""  # why the video is not steady
         self._stop = False
         self._proc = None
 
@@ -1094,9 +1139,13 @@ class Saver(QThread):
         errors = []
         reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True)
         reader.start()
+        frames, self.unsteady = self.clip.video()
+        cut = max((abs(c) for _, shift in frames if shift for c in shift), default=None)
         try:
-            for path in self.clip.picked():
+            for path, shift in frames:
                 jpg = path.read_bytes()
+                if cut is not None:
+                    jpg = moved(jpg, shift or (0.0, 0.0), cut)
                 if self._stop:
                     proc.kill()
                 try:
@@ -2011,6 +2060,7 @@ class App:
         self.savers = set()
         self.awake = Awake()
         self.timelapse = Timelapse(self.new_clip, self.on_clip)
+        self.model = None  # the printer model of the last status report
         self.alerts = Alerts(lambda title, text, jpg: self.notify(title, text, jpg, alert=True))
         self.alert_shown = False  # the last message is a print alert
         self.widget = CamWidget(cfg)
@@ -2048,6 +2098,8 @@ class App:
                 shutil.rmtree(folder, ignore_errors=True)
         mode = self.widget.settings.value("timelapse", "off")
         self.timelapse.set_mode(mode if mode in MODES and ffmpeg_path() else "off")
+        steady = self.widget.settings.value("steady", "pick")
+        self.timelapse.steady = steady if steady in dict(map(reversed, STEADY_MENU)) else "pick"
         self.clock = QTimer(interval=1000, timeout=self.on_tick)
         self.clock.start()
         self.follow()
@@ -2067,6 +2119,7 @@ class App:
 
     def on_report(self, report):
         now = time.monotonic()
+        self.model = report.get("_model")
         self.timelapse.report(report, now)
         if self.alerting:
             self.alerts.report(report, now)
@@ -2087,6 +2140,11 @@ class App:
         self.widget.settings.setValue("timelapse", mode)
         self.timelapse.set_mode(mode)
         self.follow()
+
+    def set_steady(self, steady):
+        """An open video keeps its steady mode."""
+        self.widget.settings.setValue("steady", steady)
+        self.timelapse.steady = steady
 
     def set_alerts(self, on):
         self.widget.settings.setValue("alerts", on)
@@ -2126,6 +2184,9 @@ class App:
         self.savers.discard(saver)
         if saver.error:
             self.notify_timelapse("Timelapse not saved", saver.clip, saver.error)
+        elif saver.unsteady:
+            also = f" The video is also incomplete: {saver.clip.error.rstrip('.')}." if saver.clip.error else ""
+            self.notify_timelapse("Timelapse not steady", saver.clip, saver.unsteady + also)
         elif saver.clip.error:
             self.notify_timelapse("Timelapse incomplete", saver.clip, saver.clip.error)
         self.follow()
@@ -2260,6 +2321,17 @@ class App:
             a.setEnabled(ready or mode == "off")
             group.addAction(a)
             a.triggered.connect(lambda _=False, mode=mode: self.set_timelapse(mode))
+        if self.model in STEADY_MODELS:
+            sub.addSeparator()
+            steady = sub.addMenu("Steady bed")
+            steady.setEnabled(ready)
+            group = QActionGroup(steady)
+            for label, key in STEADY_MENU:
+                a = steady.addAction(label)
+                a.setCheckable(True)
+                a.setChecked(self.timelapse.steady == key)
+                group.addAction(a)
+                a.triggered.connect(lambda _=False, key=key: self.set_steady(key))
         alerts = m.addAction("Print alerts")
         alerts.setCheckable(True)
         alerts.setChecked(self.alerting)
