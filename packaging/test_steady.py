@@ -169,10 +169,10 @@ def outcomes(clip):
     return [clip.outcomes.get(int(p.stem), ("none",))[0] for p in clip.frames]
 
 
-def chosen(clip):
-    """The camera frames that the windows chose, by frame number."""
+def chosen(clip, numbers=None):
+    """The camera frames that the windows chose, by frame number: all, or those of `numbers`."""
     return {n: (clip.steady_path(clip.folder / f"{n:08}.jpg") if own else clip.folder / f"{n:08}.jpg").read_bytes()
-            for n, (outcome, _, own) in clip.outcomes.items() if outcome == "pick"}
+            for n, (outcome, _, own) in clip.outcomes.items() if outcome == "pick" and (numbers is None or n in numbers)}
 
 
 def spread(places):
@@ -245,6 +245,12 @@ def test_thinning_and_load():
         for path in clip.folder.glob("*-steady.jpg"):
             check(path.with_name(path.name.replace("-steady", "")).exists(), f"{path.name} remains after thinning")
         check(len(clip.frames) <= 40, f"{len(clip.frames)} frames after thinning")
+        kinds = outcomes(clip)
+        check(kinds.count("pick") >= 0.75 * len(kinds), f"Same length outcomes {kinds}")
+        kept = {int(f.stem) for f in clip.frames}
+        steady = spread([p.truth[jpg] for jpg in chosen(clip, kept).values()])
+        plain = spread([p.truth[f.read_bytes()] for f in clip.frames])
+        check(steady < bambu_cam.FAR / 2 and steady < plain / 1.5, f"Same length: the bed spreads {steady:.3f}, plain {plain:.3f}")
     finally:
         bambu_cam.SAME_LENGTH = same
 
