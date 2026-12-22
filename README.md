@@ -27,6 +27,7 @@
 - **Automatic timelapse.** Get one video of each print. You start and stop nothing.
 - **Print alerts.** Get a desktop notification with a camera picture when a print finishes, fails, pauses or the printer goes silent.
 - **Always in view.** Keep it on top of other windows, at any size.
+- **Updates.** Learn when a new version is out. On Windows, install it with one click.
 
 It supports the X1, X1 Carbon, X1E, P1P, P1S, A1 and A1 mini.
 
@@ -104,6 +105,14 @@ The app sends a desktop notification when a print finishes, fails or pauses, and
 - Each alert names the print and its progress, and shows the newest camera picture where your desktop can show one. Click the alert to show the widget.
 - A sleeping computer sends no alert. The app does not keep the computer awake for alerts.
 - A print that ended before the app started gives no alert.
+
+### Updates
+
+The app asks GitHub for the latest release when it starts and then once a day. It is the only request the app makes to the internet on its own, and it sends no printer data and no data about you. To stop it, turn off **Check for updates automatically** in the menu. **Check for updates now** checks at once. A copy run from source does not check.
+
+- When a newer version exists, one notification tells you, and **Update to X…** stays at the top of the menu.
+- On Windows, **Update to X…** downloads the installer, checks it against the SHA-256 in the release notes, installs it and starts the new version. During a print, it asks whether to wait until the print ends, because the update ends the timelapse early.
+- On Linux, **Update to X…** shows the command that installs the update: `sudo apt update && sudo apt upgrade`.
 
 ## Configuration
 
