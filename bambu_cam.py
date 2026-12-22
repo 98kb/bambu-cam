@@ -18,6 +18,8 @@ right-click or tray icon = full menu, Esc = hide to tray.
 Timelapse: with a mode set in the menu, each print gives a video in the Videos folder.
 On the A1 and A1 mini, Steady bed picks (or moves) frames so that the bed stays still.
 Only one instance runs; launching again shows the widget, or restarts it after an update.
+Updates: a release build asks GitHub for the latest release at the start and once a day
+(the menu turns this off); on Windows the menu installs it, on Linux apt does.
 On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 """
 
@@ -29,6 +31,7 @@ import ctypes.util
 import errno
 import getpass
 import hashlib
+import http.client
 import itertools
 import json
 import math
@@ -47,19 +50,21 @@ import tempfile
 import threading
 import time
 import tomllib
+import urllib.request
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import (QBuffer, QByteArray, QEasingCurve, QIODevice, QMargins, QPointF, QRect,
-                            QRectF, QSettings, QSize, QStandardPaths, Qt, QThread, QTimer,
+                            QRectF, QSettings, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
                             QVariantAnimation, Signal)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QFont, QFontMetricsF, QIcon, QImage,
-                           QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontMetricsF, QIcon,
+                           QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
                            QRadialGradient)
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGraphicsBlurEffect,
                                QGraphicsPixmapItem, QGraphicsScene, QHBoxLayout, QLabel,
-                               QLineEdit, QMenu, QPushButton, QSystemTrayIcon, QVBoxLayout,
-                               QWidget)
+                               QLineEdit, QMenu, QMessageBox, QPushButton, QSystemTrayIcon,
+                               QVBoxLayout, QWidget)
 
 WINDOWS = sys.platform == "win32"
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
@@ -1252,6 +1257,163 @@ class Awake:
             self._release = None
 
 
+# ---------- updates ----------
+
+RELEASES_URL = "https://api.github.com/repos/98kb/bambu-cam/releases/latest"
+RELEASES_PAGE = "https://github.com/98kb/bambu-cam/releases"
+INSTALLER = "bambu-cam-setup.exe"  # the name in every release (RELEASING.md)
+APT_COMMAND = "sudo apt update && sudo apt upgrade"
+CHECK_EVERY = 24 * 3600  # seconds between two automatic checks
+
+
+def parse_version(text):
+    """(1, 12, 0) for "1.12.0" or "v1.12.0", else None."""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", text) if isinstance(text, str) else None
+    return tuple(map(int, m.groups())) if m else None
+
+
+def newer(version, than):
+    return parse_version(version) > parse_version(than)
+
+
+def app_version(folder=None):
+    """The version that the build wrote next to the app. None for a run from source."""
+    try:
+        text = ((folder or APP_DIR) / "version").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return text if parse_version(text) else None
+
+
+Release = collections.namedtuple("Release", "version page installer notes")
+
+
+def release_from_json(data):
+    """The release in GitHub's answer, or None when it is not a normal release with a version."""
+    if not isinstance(data, dict) or data.get("draft") or data.get("prerelease"):
+        return None
+    if not parse_version(data.get("tag_name")):
+        return None
+    page = data.get("html_url")
+    page = page if isinstance(page, str) and page.startswith(RELEASES_PAGE + "/") else RELEASES_PAGE
+    installer = next((a.get("browser_download_url") for a in data.get("assets") or ()
+                      if isinstance(a, dict) and a.get("name") == INSTALLER), None)
+    notes = data.get("body")
+    return Release(data["tag_name"].removeprefix("v"), page, installer if isinstance(installer, str) else None,
+                   notes if isinstance(notes, str) else "")
+
+
+def installer_digest(notes):
+    """The SHA-256 of the installer in the release notes, in the format of sha256sum."""
+    m = re.search(r"^([0-9a-fA-F]{64}) [ *]" + re.escape(INSTALLER) + r"\s*$", notes, re.M)
+    return m.group(1).lower() if m else None
+
+
+def http_get(url, accept=None):
+    """Only the request: no version, no account, no other identifier."""
+    headers = {"User-Agent": "bambu-cam", **({"Accept": accept} if accept else {})}
+    return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30,
+                                  context=ssl.create_default_context())
+
+
+class Updates:
+    """The update rules: the newest release, the state of its update, and when the user gets a
+    notification. `notified` is the last version that got one, also before a restart."""
+
+    def __init__(self, version, notified):
+        self.version, self.notified = version, notified
+        self.release = None  # the newest release, newer than this version
+        self.target = None  # the release that downloads or installs
+        self.state = "none"  # none | available | downloading | waiting | installing
+        self.percent = 0
+
+    def checked(self, release):
+        """A check found this release. True when the user gets a notification for it."""
+        if not newer(release.version, self.version):
+            return False
+        self.release = release
+        if self.state == "none":
+            self.state = "available"
+        if self.notified and not newer(release.version, self.notified):
+            return False
+        self.notified = release.version
+        return True
+
+    def menu_text(self):
+        """The text of the update menu item and whether it can be selected, or None."""
+        if self.state == "available":
+            return f"Update to {self.release.version}…", True
+        if self.state == "waiting":
+            return f"Update to {self.release.version} after this print…", True
+        if self.state == "downloading":
+            return f"Downloading {self.target.version}… {self.percent}%", False
+        if self.state == "installing":
+            return f"Installing {self.target.version} when the video is saved…", False
+        return None
+
+
+class Checker(QThread):
+    done = Signal(object, str)  # the release, or None and why
+
+    def run(self):
+        try:
+            with http_get(RELEASES_URL, "application/vnd.github+json") as answer:
+                release = release_from_json(json.loads(answer.read(1 << 20)))
+            if release is None:
+                raise ValueError("no normal release")
+            self.done.emit(release, "")
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            self.done.emit(None, str(e) or type(e).__name__)
+
+
+class Downloader(QThread):
+    """Downloads the installer of a release into a private folder and compares its SHA-256
+    with the release notes. A failure leaves no file."""
+    progress = Signal(int)  # percent
+    done = Signal(str, str)  # the installer, or "" and why
+
+    def __init__(self, release):
+        super().__init__()
+        self.release = release
+
+    def run(self):
+        folder = Path(tempfile.mkdtemp(prefix="bambu-cam-update-"))
+        try:
+            digest = installer_digest(self.release.notes)
+            if not digest:
+                raise ValueError("The release notes give no SHA-256 for the installer.")
+            if not self.release.installer:
+                raise ValueError("The release has no installer.")
+            path, sha, got, shown = folder / INSTALLER, hashlib.sha256(), 0, -1
+            with http_get(self.release.installer) as answer, open(path, "wb") as f:
+                total = int(answer.headers.get("Content-Length") or 0)
+                while chunk := answer.read(65536):
+                    if self.isInterruptionRequested():
+                        raise ValueError("The app quit.")
+                    f.write(chunk)
+                    sha.update(chunk)
+                    got += len(chunk)
+                    percent = min(100, got * 100 // total) if total else 0
+                    if percent != shown:
+                        shown = percent
+                        self.progress.emit(percent)
+            if sha.hexdigest() != digest:
+                raise ValueError("The installer differs from its SHA-256 in the release notes.")
+            self.done.emit(str(path), "")
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            shutil.rmtree(folder, ignore_errors=True)
+            self.done.emit("", str(e) or type(e).__name__)
+
+
+def run_installer(path):
+    """Windows: run the installer after this app has ended. It shows only its progress window
+    and starts the new version. When it fails or the user cancels it, the old version starts again."""
+    app = Path(sys.executable)
+    command = f'""{path}" /SILENT /SUPPRESSMSGBOXES /NORESTART /update=1 || start "" "{app}""'
+    subprocess.Popen(f"cmd /s /c {command}", creationflags=NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+                     close_fds=True)
+
+
 # ---------- widget ----------
 
 RADIUS = 16
@@ -2072,9 +2234,24 @@ class App:
         self.timelapse = Timelapse(self.new_clip, self.on_clip)
         self.model = None  # the printer model of the last status report
         self.alerts = Alerts(lambda title, text, jpg: self.notify(title, text, jpg, alert=True))
-        self.alert_shown = False  # the last message is a print alert
+        self.message = None  # the kind of the last notification: alert, update, failed or None
         self.widget = CamWidget(cfg)
-        self.alerting = self.widget.settings.value("alerts", True, type=bool)
+        settings = self.widget.settings
+        self.alerting = settings.value("alerts", True, type=bool)
+        version = app_version()  # None for a run from source: no checks, no menu items
+        self.updates = Updates(version, settings.value("update/notified", "", type=str)) if version else None
+        self.auto_check = settings.value("update/auto", True, type=bool)
+        self.installs = WINDOWS  # on Linux, apt installs the update
+        self.checker = self.downloader = None
+        self.manual_check = False
+        self.last_check = -math.inf  # wall-clock time of the last check
+        self.installer = None  # the verified installer that runs when the app has ended
+        self.now_chosen = False  # the user chose Update now during a print
+        self.failed_page = RELEASES_PAGE
+        self.update_actions = []
+        self.apt_window = None
+        self.ask = ask
+        self.print_state, self.print_silent, self._print_tick = None, 0.0, time.monotonic()
         self.widget.set_on_top(self.widget.settings.value("on_top", True, type=bool))
         self.widget.menu_requested.connect(self.fill_menu)
         self.widget.hide_requested.connect(self.hide)
@@ -2112,6 +2289,11 @@ class App:
         self.timelapse.steady = steady if steady in STEADY_MODES else "pick"
         self.clock = QTimer(interval=1000, timeout=self.on_tick)
         self.clock.start()
+        if self.updates:
+            self.update_timer = QTimer(interval=3600 * 1000, timeout=self.check_daily)
+            self.update_timer.start()
+            if self.auto_check:
+                self.check_updates()
         self.follow()
 
     def on_state(self, state):
@@ -2129,6 +2311,8 @@ class App:
 
     def on_report(self, report):
         now = time.monotonic()
+        if report.get("gcode_state") in STATES:
+            self.print_state, self.print_silent = report["gcode_state"], 0.0
         self.model = report.get("_model")
         self.timelapse.report(report, now)
         if self.alerting:
@@ -2141,6 +2325,10 @@ class App:
 
     def on_tick(self):
         now = time.monotonic()
+        step, self._print_tick = min(now - self._print_tick, STEP_LIMIT), now
+        self.print_silent += step
+        if self.print_silent >= STATUS_LIMIT:  # as long as an open video waits for the printer
+            self.print_state = None
         self.timelapse.tick(now)
         if self.alerting:
             self.alerts.tick(now)
@@ -2166,8 +2354,12 @@ class App:
         """Bring the connections, the sleep of the computer, the tray and a pending quit in line."""
         is_open = self.timelapse.clip is not None
         alerts = self.alerting and not self.quitting
+        updating = self.installs and self.updates is not None and self.updates.state != "none"  # needs the print state
         self.widget.keep(camera=is_open or (alerts and self.alerts.active),
-                         status=(self.timelapse.mode != "off" or alerts) and not self.quitting)
+                         status=(self.timelapse.mode != "off" or alerts or updating) and not self.quitting)
+        if (updating and self.updates.state == "waiting" and not self.printing() and not is_open
+                and not self.savers and not self.quitting):
+            self.download()
         self.awake.set(self.timelapse.printing)
         if self.capturing != (is_open or bool(self.savers)):
             self.capturing = not self.capturing
@@ -2204,15 +2396,16 @@ class App:
     def notify_timelapse(self, title, clip, reason):
         self.notify(title, f"{clip.name or 'Print'}: {reason}")
 
-    def notify(self, title, text, jpg=None, alert=False):
-        """A desktop notification. A print alert shows the frame where the system can show an image."""
-        self.alert_shown = alert
+    def notify(self, title, text, jpg=None, alert=False, kind=None):
+        """A desktop notification. A print alert shows the frame where the system can show an image.
+        `kind` tells what a click on it does: update or failed."""
+        self.message = "alert" if alert else kind
         if self.tray:
             picture = QPixmap()
             if jpg and picture.loadFromData(jpg, "JPG"):
                 icon = QIcon(picture)
             else:
-                icon = QSystemTrayIcon.Information if alert else QSystemTrayIcon.Warning
+                icon = QSystemTrayIcon.Information if self.message in ("alert", "update") else QSystemTrayIcon.Warning
             self.tray.showMessage(title, text, icon)
             self.linger = time.monotonic() + 10
             return
@@ -2226,8 +2419,156 @@ class App:
             subprocess.run(["notify-send", "--app-name=Bambu Cam", *image, "--", title, text], timeout=5)
 
     def on_message_click(self):
-        if self.alert_shown:
+        if self.message == "alert":
             self.show()
+        elif self.message == "failed":
+            QDesktopServices.openUrl(QUrl(self.failed_page))
+        elif self.message == "update":
+            self.update_from_message()
+
+    # --- updates ---
+
+    def check_daily(self):
+        if self.auto_check and time.time() - self.last_check >= CHECK_EVERY:
+            self.check_updates()
+
+    def set_auto_check(self, on):
+        self.widget.settings.setValue("update/auto", on)
+        self.auto_check = on
+
+    def check_updates(self, manual=False):
+        self.manual_check |= manual
+        if self.checker:
+            return
+        self.last_check = time.time()
+        self.checker = Checker()
+        self.checker.done.connect(self.on_checked, Qt.QueuedConnection)
+        self.checker.start()
+
+    def on_checked(self, release, error):
+        self.checker.wait()
+        self.checker = None
+        manual, self.manual_check = self.manual_check, False
+        u = self.updates
+        if release and u.checked(release):
+            self.widget.settings.setValue("update/notified", release.version)
+            self.notify(f"Bambu Cam {release.version} is available",
+                        f"Select Update to {release.version}… in the menu." if self.installs
+                        else f"Run {APT_COMMAND}.", kind="update")
+        self.update_changed()
+        if not manual:
+            return  # an automatic check that fails waits for the next one
+        if error:
+            self.ask("Could not check for updates", ["OK"])
+        elif newer(release.version, u.version):
+            label = f"Update to {release.version}…"
+            if self.ask(f"Bambu Cam {release.version} is available.", [label, "Close"], escape="Close") == label:
+                self.update_clicked()
+        else:
+            self.ask(f"You have the latest version ({u.version})", ["OK"])
+
+    def printing(self):
+        return self.print_state in ACTIVE
+
+    def ask_print(self):
+        """After this print, Update now, or None to change nothing."""
+        text = ("A print is running. Updating now ends its timelapse early." if self.timelapse.clip
+                else "A print is running. Bambu Cam closes while it updates.")
+        return self.ask(text, ["After this print", "Update now"], default="After this print")
+
+    def update_clicked(self):
+        """The update menu item."""
+        u = self.updates
+        if u.state == "available" and not self.installs:
+            self.show_apt_window()
+            return
+        if u.state == "available" and not self.printing():
+            self.download()
+        elif u.state in ("available", "waiting"):
+            before = u.state
+            choice = (self.ask_print() if before == "available" else
+                      self.ask(f"Bambu Cam {u.release.version} installs after this print.",
+                               ["Update now", "Cancel the waiting update"]))
+            if u.state != before:
+                pass  # the print ended while the question was open, and the download started
+            elif choice == "After this print":
+                u.state = "waiting"
+            elif choice == "Update now":
+                self.download(now=True)
+            elif choice == "Cancel the waiting update":
+                u.state = "available"
+        self.update_changed()
+
+    def update_from_message(self):
+        """A click on the update notification does what the menu item does. On Windows it asks
+        first, unless the print warning asks."""
+        u = self.updates
+        if u.state == "available" and self.installs and not self.printing():
+            version = u.release.version
+            if self.ask(f"Update Bambu Cam to {version}?", ["Update", "Later"], escape="Later") != "Update":
+                return
+        if u.state in ("available", "waiting"):
+            self.update_clicked()
+
+    def download(self, now=False):
+        """`now`: the user chose Update now during a print, so the print check before the install
+        does not ask again."""
+        self.now_chosen = now
+        u = self.updates
+        u.state, u.target, u.percent = "downloading", u.release, 0
+        self.notify(f"Downloading Bambu Cam {u.target.version}", "It installs when the download is done.")
+        self.downloader = Downloader(u.target)
+        self.downloader.progress.connect(self.on_progress, Qt.QueuedConnection)
+        self.downloader.done.connect(self.on_downloaded, Qt.QueuedConnection)
+        self.downloader.start()
+        self.refresh_menu()
+
+    def on_progress(self, percent):
+        self.updates.percent = percent
+        self.show_update_text()
+
+    def on_downloaded(self, path, error):
+        self.downloader.wait()
+        self.downloader = None
+        u = self.updates
+        if not error and self.printing() and not self.now_chosen:  # a print started during the download
+            choice = self.ask_print()
+            if choice != "Update now":
+                shutil.rmtree(Path(path).parent, ignore_errors=True)
+                u.state = "waiting" if choice == "After this print" else "available"
+                self.update_changed()
+                return
+        if error:
+            u.state, self.failed_page = "available", u.target.page
+            self.notify("Update failed", f"Bambu Cam {u.target.version} was not installed. "
+                        "Click to open the release page.", kind="failed")
+            self.update_changed()
+            return
+        self.installer, u.state = path, "installing"
+        self.quit()  # main() runs the installer when the open video is saved
+
+    def drop_installer(self):
+        """The user took the quit back: the update is offered again."""
+        if self.installer:
+            shutil.rmtree(Path(self.installer).parent, ignore_errors=True)
+            self.installer, self.updates.state = None, "available"
+
+    def update_changed(self):
+        self.refresh_menu()
+        self.follow()
+
+    def show_update_text(self):
+        item = self.updates.menu_text()
+        for a in self.update_actions:
+            if shiboken6.isValid(a):
+                a.setText(item[0])
+                a.setEnabled(item[1])
+
+    def show_apt_window(self):
+        self.apt_window = AptDialog(self.updates.release.version)
+        self.apt_window.show()
+        self.apt_window.raise_()
+        self.apt_window.activateWindow()
 
     def follow_taskbar(self):
         light = taskbar_is_light()
@@ -2250,6 +2591,7 @@ class App:
 
     def show(self):
         self.quitting = self.restart = False
+        self.drop_installer()
         self.widget.show()
         self.widget.raise_()
         self.widget.activateWindow()
@@ -2271,6 +2613,10 @@ class App:
         for saver in self.savers:
             saver.stop()
             saver.wait()
+        for worker in (self.checker, self.downloader):  # a running QThread must not be deleted
+            if worker:
+                worker.requestInterruption()
+                worker.wait()
         self.widget.shutdown()
 
     def hide(self):
@@ -2297,6 +2643,13 @@ class App:
 
     def fill_menu(self, m):
         w = self.widget
+        item = self.updates.menu_text() if self.updates else None
+        if item:
+            self.update_actions = [a for a in self.update_actions if shiboken6.isValid(a)]
+            update = m.addAction(item[0], self.update_clicked)
+            update.setEnabled(item[1])
+            self.update_actions.append(update)
+            m.addSeparator()
         m.addAction("Hide widget" if w.isVisible() else "Show widget", self.toggle)
         top = m.addAction("Keep on top")
         top.setCheckable(True)
@@ -2354,6 +2707,12 @@ class App:
         auto.setCheckable(True)
         auto.setChecked(autostart_enabled())
         auto.toggled.connect(set_autostart)
+        if self.updates:
+            check = m.addAction("Check for updates automatically")
+            check.setCheckable(True)
+            check.setChecked(self.auto_check)
+            check.toggled.connect(self.set_auto_check)
+            m.addAction("Check for updates now", lambda: self.check_updates(manual=True))
         m.addSeparator()
         m.addAction("Quit Bambu Cam", self.quit)
 
@@ -2785,6 +3144,54 @@ class SetupDialog(QDialog):
         super().done(r)
 
 
+def ask(text, buttons, default=None, escape=None):
+    """A question with named buttons: the label of the chosen one. Esc chooses `escape`, or
+    closes the question with None."""
+    box = QMessageBox(QMessageBox.Question, "Bambu Cam", text)
+    made = {label: box.addButton(label, QMessageBox.AcceptRole) for label in buttons}
+    if default:
+        box.setDefaultButton(made[default])
+    if escape is None:
+        made[None] = box.addButton(QMessageBox.Cancel)
+        made[None].hide()
+    box.setEscapeButton(made[escape])
+    box.exec()
+    return next((label for label, button in made.items() if button is box.clickedButton()), None)
+
+
+class AptDialog(QDialog):
+    """Linux: apt installs the update. The window shows the command, with a Copy button."""
+
+    def __init__(self, version):
+        super().__init__()
+        self.setWindowTitle("Update Bambu Cam")
+        self.setStyleSheet(SETUP_STYLE)
+        self.setMinimumWidth(440)
+        title = QLabel(f"Bambu Cam {version} is available", objectName="title")
+        sub = QLabel("Your package manager installs it. Run this in a terminal:", objectName="muted",
+                     wordWrap=True)
+        self.command = QLineEdit(APT_COMMAND, readOnly=True)
+        self.copy = QPushButton("Copy", objectName="primary", default=True)
+        self.copy.clicked.connect(lambda: QApplication.clipboard().setText(APT_COMMAND))
+        row = QHBoxLayout()
+        row.addWidget(self.command, 1)
+        row.addWidget(self.copy)
+        close = QPushButton("Close")
+        close.clicked.connect(self.close)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        buttons.addWidget(close)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(6)
+        lay.addWidget(title)
+        lay.addWidget(sub)
+        lay.addSpacing(10)
+        lay.addLayout(row)
+        lay.addSpacing(12)
+        lay.addLayout(buttons)
+
+
 def prefer_xwayland(env):
     """On Wayland, run through XWayland: Wayland lets no app keep itself on top
     or restore its position. A user-set QT_QPA_PLATFORM always wins."""
@@ -2860,7 +3267,9 @@ def main():
     server.newConnection.connect(on_launch)
     app.show()
     code = qapp.exec()
-    if app.restart:  # become the new version
+    if app.installer:
+        run_installer(app.installer)
+    elif app.restart:  # become the new version
         os.execv(sys.executable, sys.orig_argv)
     sys.exit(code)
 

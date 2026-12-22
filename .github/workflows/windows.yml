@@ -58,6 +58,8 @@ jobs:
         run: PATH="$PWD/build/windows/dist/bambu-cam:$PATH" build/windows/venv/Scripts/python.exe packaging/test_steady.py
       - name: Send print alerts
         run: build/windows/venv/Scripts/python.exe packaging/test_alerts.py
+      - name: Check for updates, also against the real latest release
+        run: BAMBU_CAM_LIVE=1 build/windows/venv/Scripts/python.exe packaging/test_update.py
       - name: Install and start
         shell: pwsh
         run: |
@@ -77,6 +79,23 @@ jobs:
           if ($app.MainWindowTitle -notlike 'Connect your printer*') { throw 'setup window did not open' }
           Stop-Process $app
           $app.WaitForExit()
+      - name: Start the new version after an update
+        shell: pwsh
+        run: |
+          # The app runs the installer this way: only the progress window, and the [Run] entry for /update=1
+          $setup = (Get-Item dist/bambu-cam-setup.exe).FullName
+          # Not -Wait: it also waits for the app that the installer starts, which keeps running
+          $p = Start-Process $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART /update=1' -PassThru
+          $null = $p.Handle  # keeps the exit code readable after WaitForExit
+          if (-not $p.WaitForExit(300000)) { throw 'setup did not end in 5 minutes' }
+          if ($p.ExitCode) { throw "setup exit code $($p.ExitCode)" }
+          $deadline = (Get-Date).AddSeconds(60)
+          do {
+            Start-Sleep 1
+            $app = Get-Process bambu-cam -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like 'Connect your printer*'
+          } until ($app -or (Get-Date) -gt $deadline)
+          if (-not $app) { throw 'the new version did not start' }
+          $app | Stop-Process
       - name: Show the video of a simulated X1
         run: |
           curl -fsSL -o "$RUNNER_TEMP/mediamtx.zip" "$MEDIAMTX_URL"

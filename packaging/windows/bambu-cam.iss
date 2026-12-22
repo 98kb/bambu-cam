@@ -33,7 +33,15 @@ Name: "{autoprograms}\Bambu Cam"; Filename: "{app}\bambu-cam.exe"
 
 [Run]
 Filename: "{app}\bambu-cam.exe"; Description: "Start Bambu Cam"; Flags: nowait postinstall skipifsilent
+; An update from the app runs this installer with /update=1, so the new version starts
+Filename: "{app}\bambu-cam.exe"; Flags: nowait; Check: IsUpdate
 
 [Registry]
 ; Remove the autostart entry that the app writes (tray menu), if any
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Bambu Cam"; Flags: dontcreatekey uninsdeletevalue
+
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:update|0}') = '1';
+end;

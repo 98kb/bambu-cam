@@ -5,6 +5,7 @@ set -euo pipefail
 umask 022  # package files must not be group- or world-writable
 cd "$(dirname "$0")"
 VERSION="${VERSION:-1.0.0}"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad VERSION: $VERSION" >&2; exit 1; }
 PY="3.12"
 # Exact interpreter build (python-build-standalone via uv, which checks its SHA-256).
 # Bump deliberately; the build stops if the bundled versions differ.
@@ -68,6 +69,7 @@ rm -f "$OPT"/python/lib/libpython3*.so*
 find "$OPT/python" -type f \( -name '*.so' -o -name '*.so.*' \) -exec strip --strip-unneeded {} + 2>/dev/null
 
 install -m 0644 bambu_cam.py bambu_ca.pem "$OPT/"
+printf '%s\n' "$VERSION" > "$OPT/version"  # the app reads it to check for updates
 cat > "$PKG/usr/bin/bambu-cam" <<'SH'
 #!/bin/sh
 # Fewer malloc arenas: the app has 5 threads, each would get its own.

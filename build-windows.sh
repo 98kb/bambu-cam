@@ -33,10 +33,11 @@ echo "$FFMPEG_SHA256  $STAGE/ffmpeg/ffmpeg.zip" | sha256sum -c --quiet
 "$PY" -I -m zipfile -e "$STAGE/ffmpeg/ffmpeg.zip" "$STAGE/ffmpeg"
 FFMPEG="$(echo "$STAGE"/ffmpeg/ffmpeg-*/)"
 
-# App folder
+# App folder. The app reads its version from a file, to check for updates.
+printf '%s\n' "$VERSION" > "$STAGE/version"
 "$PY" -I packaging/windows/svg2ico.py packaging/bambu-cam.svg packaging/bambu-cam-small.svg "$STAGE/bambu-cam.ico"
 # Only System32 on the PATH: PyInstaller also collects DLLs, such as OpenSSL, that it finds there.
-PATH="$(cygpath "$SYSTEMROOT")/System32" ICON="$STAGE/bambu-cam.ico" "$PY" -I -m PyInstaller --noconfirm --log-level WARN \
+PATH="$(cygpath "$SYSTEMROOT")/System32" ICON="$STAGE/bambu-cam.ico" VERSION_FILE="$STAGE/version" "$PY" -I -m PyInstaller --noconfirm --log-level WARN \
     --distpath "$STAGE/dist" --workpath "$STAGE/work" packaging/windows/bambu-cam.spec
 APP="$STAGE/dist/bambu-cam"
 "$PY" -I packaging/windows/check_dlls.py "$APP/_internal"
