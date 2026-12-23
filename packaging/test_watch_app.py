@@ -14,12 +14,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_alerts as ta  # noqa: E402  (its simulated printer)
 import test_watch_model as tm  # noqa: E402  (its model server)
 from PySide6.QtCore import QEvent, QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QMouseEvent  # noqa: E402
+from PySide6.QtGui import QFont, QFontDatabase, QMouseEvent  # noqa: E402
 
 bambu_cam, tl, check, wait, pause = ta.bambu_cam, ta.tl, ta.check, ta.wait, ta.pause
 Dialog = bambu_cam.WatcherDialog
 EMPTY = bambu_cam.load_watcher()
 OFF, ON = "Print watcher (experimental)", True
+if sys.platform == "win32":  # without a screen, Qt finds no fonts there and draws wide boxes
+    QFontDatabase.addApplicationFont("C:/Windows/Fonts/segoeui.ttf")
+    tl.QAPP.setFont(QFont("Segoe UI"))
 
 
 # ---------- setup window ----------
