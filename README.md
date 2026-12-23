@@ -26,6 +26,7 @@
 - **Chamber light.** Switch the light on and off from the toolbar.
 - **Automatic timelapse.** Get one video of each print. You start and stop nothing.
 - **Print alerts.** Get a desktop notification with a camera picture when a print finishes, fails, pauses or the printer goes silent.
+- **Print watcher (experimental).** A model looks at the camera picture during a print and alerts you to possible spaghetti.
 - **Always in view.** Keep it on top of other windows, at any size.
 - **Updates.** Learn when a new version is out. On Windows, install it with one click.
 
@@ -119,6 +120,25 @@ The app sends a desktop notification when a print finishes, fails or pauses, and
 - A sleeping computer sends no alert. The app does not keep the computer awake for alerts.
 - A print that ended before the app started gives no alert.
 
+### Print watcher
+
+> [!WARNING]
+> The print watcher is experimental. It can miss a failure, and it can give false alarms. It does not pause or stop the print.
+
+A model checks the camera picture while the printer prints. When two checks in a row show a failure, you get a notification, and the camera window shows a message. It is off until you set it up in the menu, under **Print watcher settings…**. Choose one of these:
+
+| Choice | What it finds | Where the pictures go |
+|---|---|---|
+| Download a detector | Spaghetti | They stay on this computer. The detector of [Obico](https://github.com/TheSpaghettiDetective/obico-server) is a download of about 250 MB and needs about 450 MB of memory during a print |
+| Use my own model | Spaghetti and detached parts | To the server that you enter, for example [Ollama](https://ollama.com) on this computer, or a cloud service with the OpenAI chat API. The app asks you before it sends pictures to a server on the internet |
+
+- **Not a failure**, in the message and in the menu, stops the checks for the rest of this print. Without it, the alert repeats every few minutes while the failure is visible.
+- Turn the watcher on and off in the menu, under **Print watcher (experimental)**. It works with **Print alerts** on or off.
+- You get one message when the checks stop working, for example when the picture is too dark or the model does not answer.
+- The watcher stops while the computer sleeps. Without a tray, it works only while the widget is open.
+- The detector needs the Windows or Debian package. A copy run from source needs Python 3.12.
+- To delete the detector, select **Remove** in the settings. The Windows uninstaller also deletes it.
+
 ### Updates
 
 The app asks GitHub for the latest release when it starts and then once a day. It is the only request the app makes to the internet on its own, and it sends no printer data and no data about you. To stop it, turn off **Check for updates automatically** in the menu. **Check for updates now** checks at once. A copy run from source does not check.
@@ -140,6 +160,8 @@ cert_sha256 = "…"  # the printer's TLS certificate, pinned at the first connec
 ```
 
 To change it later, use *Printer settings…* in the menu.
+
+The print watcher keeps its settings in `watcher.toml` in the same folder, with the key of your own model.
 
 The app sends the access code only to the printer with the pinned certificate.
 If the printer gets a new certificate (for example, after a reset), the widget

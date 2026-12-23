@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tangle  # noqa: E402
 import test_update as tu  # noqa: E402  (its local server)
 
 bambu_cam, tl, check = tu.bambu_cam, tu.tl, tu.check
@@ -124,8 +125,7 @@ def test_live():
     check(error == "", f"the real download: {error}")
     source = bambu_cam.make_source({"source": "detector"})
     check(source(bambu_cam.test_picture()) == "good", "the drawn print is spaghetti")
-    source.limit = 0
-    check(source(bambu_cam.test_picture()) == "spaghetti", "the limit has no effect")
+    check(source(tangle.tangle()) == "spaghetti", "the drawn tangle is not spaghetti")
     import numpy
     check(Path(numpy.__file__).is_relative_to(source.runtime), "another numpy")
 
