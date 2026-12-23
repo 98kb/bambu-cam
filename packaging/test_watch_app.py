@@ -325,7 +325,15 @@ def test_app():
     check(texts_of(app) == ["The print is not watched. There is no contact with the printer."], f"{app.messages}")
     printer.silent, bambu_cam.SILENCE_LIMIT = False, limit
     app.set_alerts(False)
-    wait("the failure again", lambda: app.watch.failure)
+    wait("the message in the window", lambda: app.widget.failure)
+    Source.answer = "good"
+    wait("the end of the message after good checks", lambda: not app.widget.failure)
+    Source.answer = "spaghetti"
+    wait("the message again", lambda: app.widget.failure)
+    printer.report["gcode_state"] = "FINISH"
+    wait("the end of the message after the print", lambda: not app.widget.failure)
+    printer.report["gcode_state"] = "RUNNING"
+    wait("the message in the next print", lambda: app.widget.failure)
 
     class OtherPrinter:
         def __init__(self, cfg):

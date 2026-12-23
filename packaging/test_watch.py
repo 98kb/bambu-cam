@@ -263,8 +263,10 @@ def test_stops():
     p.now += HOUR
     p.rules.tick(p.now)
     check(p.sent == [], "a sleep of the computer gave a message")
+    n = len(p.checks)
     p.run(MINUTE)
     check(p.sent == [], "the time after a sleep gave a message")
+    check(len(p.checks) > n, "no checks after a sleep")
 
 
 # ---------- detector test ----------
