@@ -347,6 +347,7 @@ REPORT_FIELDS = {  # the report fields the app reads, with their checks
     "nozzle_temper": _number, "nozzle_target_temper": _number,
     "bed_temper": _number, "bed_target_temper": _number,
     "mc_percent": _number, "mc_remaining_time": _number, "lights_report": _lights,
+    "stg_cur": _number,
 }
 
 
@@ -1048,6 +1049,170 @@ class Alerts:
 
     def _alert(self, name, text):
         self.send(name or "Print", text, self.jpg)
+
+
+# ---------- print watcher ----------
+
+GOOD, DARK = "good", "dark"  # check results that are not a failure
+FAILURES = {"spaghetti": "Possible spaghetti", "detached": "Possible detached part"}
+QUICK_CHECK = 10  # seconds from a suspect result to the check that confirms it
+ALERT_GAP = 5 * 60  # shortest time in seconds between two failure alerts in one print
+GOOD_CHECKS = 3  # good checks in a row that end a failure
+RETRY = 30  # seconds from a check without an answer to the next one
+FAILED_CHECKS = 2  # checks in a row without an answer until the user hears about it
+DARK_LEVEL = 20  # a picture with a lower mean, of 255, is too dark to check
+PRINTING_STAGES = (None, 0, -1, 255)  # `stg_cur` while the printer prints; others are steps such as a filament change
+
+
+def is_dark(jpg):
+    """Whether the picture is too dark to check."""
+    rows = small_gray(jpg)
+    return rows is not None and sum(map(sum, rows)) < DARK_LEVEL * len(rows) * len(rows[0])
+
+
+class Watch:
+    """The print watcher rules: when to check a picture, and what the user hears about the results.
+    The caller gives the time, in seconds, and runs the checks."""
+
+    def __init__(self, send, interval):
+        self.send = send  # (title, text, JPEG or None)
+        self.interval = interval  # seconds between two checks
+        self.contact_alerts = False  # Print alerts tell the user about a lost contact
+        self._now = 0.0
+        self._awake = 0.0  # seconds that the computer was awake; all other times count in these
+        self.forget()
+
+    def forget(self):
+        """Know no print, as at the start."""
+        self.state = None
+        self._stage = None
+        self._print = PrintIdentity()
+        self._name, self._percent = "", 0
+        self._heard = self._awake  # the last packet from the printer
+        self._new_print()
+
+    def _new_print(self):
+        self.failure = None  # the kind of the failure that the user sees now
+        self.dismissed = False  # the user selected Not a failure
+        self._alerted = -math.inf
+        self._stopped = self._dark = False  # the user knows about it
+        self._no_answer = 0  # checks in a row
+        self._next = self._awake
+        self._pause()
+
+    def _pause(self):
+        """No checks for now. A failure stays until the user or later checks end it."""
+        self._picture = self._check = None
+        self._suspect = False
+        self._good = 0
+        self._seen = self._awake  # the last picture
+
+    @property
+    def _watching(self):
+        return self.state == "RUNNING" and not self.dismissed
+
+    @property
+    def _in_contact(self):
+        return self._awake - self._heard < SILENCE_LIMIT
+
+    def dismiss(self):
+        """Not a failure: no checks and no messages for the rest of this print."""
+        self.failure, self.dismissed = None, True
+        self._pause()
+
+    def contact(self, now):
+        """A packet from the printer, also a keepalive reply."""
+        self.tick(now)
+        self._heard = self._awake
+
+    def report(self, report, now):
+        self.contact(now)
+        state = report.get("gcode_state")
+        if state not in STATES:  # a partial first report of a connection
+            return
+        if self.state is None or not self._print.same(report):
+            self._print.start(report)
+            self._new_print()
+        elif state not in ACTIVE:
+            self._new_print()
+        elif state != self.state:
+            self._pause()
+        self.state, self._stage = state, report.get("stg_cur")
+        self._name, self._percent = report.get("subtask_name") or "", round(report.get("mc_percent") or 0)
+
+    def frame(self, jpg, now):
+        self.tick(now)
+        self._seen = self._awake
+        self._picture = jpg if self._watching and self._stage in PRINTING_STAGES else None
+
+    def tick(self, now):
+        """Call this each second. A longer step is time that the computer slept, and does not count."""
+        self._awake += min(now - self._now, STEP_LIMIT)
+        self._now = now
+        if not self._watching:
+            return
+        if not self._in_contact:
+            self._stop("There is no contact with the printer.", tell=not self.contact_alerts)
+        elif self._awake - self._seen >= SILENCE_LIMIT:
+            self._stop("There is no camera picture.")
+
+    def due(self):
+        """The JPEG to check now, or None. Give its result to `result` or `no_answer`."""
+        if (self._check is not None or self._picture is None or self._awake < self._next
+                or not self._watching or not self._in_contact):
+            return None
+        self._check, self._picture = self._picture, None
+        return self._check
+
+    def result(self, jpg, kind, now):
+        """The result for a JPEG from `due`: GOOD, DARK or one of FAILURES."""
+        self.tick(now)
+        if jpg is not self._check:  # the print paused or ended, or the user dismissed the failure
+            return
+        self._check = None
+        self._next = self._awake + self.interval
+        if kind == DARK:
+            if not self._dark:
+                self._dark = True
+                self._say("Too dark to check the print. Turn on the printer light.", jpg)
+            return
+        self._stopped, self._dark, self._no_answer = False, False, 0
+        if kind == GOOD:
+            self._suspect = False
+            self._good += 1
+            if self._good >= GOOD_CHECKS:
+                self.failure = None
+            return
+        self._good = 0
+        if not self._suspect and not self.failure:
+            self._suspect = True
+            self._next = self._awake + min(QUICK_CHECK, self.interval)
+            return
+        self.failure = kind
+        if self._awake - self._alerted >= ALERT_GAP:
+            self._alerted = self._awake
+            self._say(f"{FAILURES[kind]} at {self._percent}%", jpg)
+
+    def no_answer(self, jpg, reason, now):
+        """The check of a JPEG from `due` gave no result."""
+        self.tick(now)
+        if jpg is not self._check:
+            return
+        self._check = None
+        self._no_answer += 1
+        self._next = self._awake + (min(RETRY, self.interval) if self._no_answer < FAILED_CHECKS else self.interval)
+        if self._no_answer >= FAILED_CHECKS:
+            self._stop(f"The model does not answer: {reason}")
+
+    def _stop(self, reason, tell=True):
+        """Checks do not work. The user hears it once, until a check works again."""
+        if not self._stopped:
+            self._stopped = True
+            if tell:
+                self._say(f"The print is not watched. {reason}")
+
+    def _say(self, text, jpg=None):
+        self.send(self._name or "Print", text, jpg)
 
 
 def error_text(e):

@@ -16,7 +16,7 @@ execution: code
 - **Means:** A vision model checks camera pictures at an interval during a print. The user downloads a detector or connects their own model.
 - **Product authority:** The repository owner confirmed the scope on 2026-12-23. Phone alerts and printer control are not active scope.
 - **Stop conditions:** Test the detectors against the Success Criteria before building the rest. If none passes, stop and ask the owner whether to release with only the user's own model.
-- **Open blockers:** The detector test (U1) needs timed recordings of at least 10 failed prints from Bambu cameras. A search on 2026-12-23 found none in public sources (see Open Questions). No unit after U1 starts before the gate passes or the owner decides.
+- **Open blockers:** The detector test (U1) waits for the owner's timed recordings of at least 10 failed and 10 good prints (see Open Questions). No unit after U1 starts before the gate passes or the owner decides.
 - **Execution profile:** One pull request, units in order. U1 is the gate. The owner merges.
 
 ---
@@ -262,11 +262,10 @@ The state diagram in Key Flows gives the states of `Watch`.
 
 **Blocks U1**
 
-- Where do timed recordings of at least 10 failed prints from Bambu cameras come from? Public sources on 2026-12-23 gave none:
+- Do the recordings of the owner's printer pass the test? The owner chose on 2026-12-23 to record failed prints with `packaging/detector/record.py`. Public sources on 2026-12-23 gave none:
   - The [Bambu Timelapse Dataset](https://huggingface.co/datasets/v2thegreat/bambu-timelapse-dataset) (CC BY 4.0) has real-time camera files of 3 good prints. Its timelapses have no times, and 6 of them show spaghetti by the labels of [another project](https://github.com/v3rac1ty/CS441_3DPrintClassifier).
   - CC BY live streams on YouTube show about 9 more good prints from X1C, P2S and H2D cameras. YouTube's terms can still limit a download.
   - No source has confirmed P1 or A1 recordings.
-  - Ways to get failures: record failures made on purpose on the owner's printer, or ask people who have recordings.
 
 A pre-check on 2026-12-23 suggests that the recordings are worth making. It ran the Obico model on timelapses from the Bambu Timelapse Dataset, with up to 40 frames from each part of a print and the labels of the other project. It is not a pass, because these clips have no times.
 
@@ -276,11 +275,10 @@ A pre-check on 2026-12-23 suggests that the recordings are worth making. It ran 
 | The same 7, before the labeled failure | 3 | 1 |
 | 40 good | 0 | 0 |
 
-The missed print is one with strands late in the print. The labels before a failure can be late, so the middle row can contain early detections or false alarms.
+The test uses a limit of 0.3, set before the first recording. The Obico model takes a 416 x 416 RGB picture and gives a score for each of 845 boxes. The missed print is one with strands late in the print. The labels before a failure can be late, so the middle row can contain early detections or false alarms.
 
 **Deferred to implementation**
 
-- The score limit of the Obico model. Its input is 416 x 416 RGB, and its output is a score for each of 845 boxes. U1 sets the limit.
 - Whether each printer model reports `stg_cur` in the Printing state. The owner's printer can show this for one model.
 
 ### Risks

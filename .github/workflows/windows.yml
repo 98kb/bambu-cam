@@ -58,6 +58,8 @@ jobs:
         run: PATH="$PWD/build/windows/dist/bambu-cam:$PATH" build/windows/venv/Scripts/python.exe packaging/test_steady.py
       - name: Send print alerts
         run: build/windows/venv/Scripts/python.exe packaging/test_alerts.py
+      - name: Watch a print, and record one
+        run: build/windows/venv/Scripts/python.exe packaging/test_watch.py
       - name: Check for updates, also against the real latest release
         run: BAMBU_CAM_LIVE=1 build/windows/venv/Scripts/python.exe packaging/test_update.py
       - name: Install and start
