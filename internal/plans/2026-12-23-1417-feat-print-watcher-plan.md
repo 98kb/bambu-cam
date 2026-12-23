@@ -16,7 +16,7 @@ execution: code
 - **Means:** A vision model checks camera pictures at an interval during a print. The user downloads a detector or connects their own model.
 - **Product authority:** The repository owner confirmed the scope on 2026-12-23. Phone alerts and printer control are not active scope.
 - **Stop conditions:** Test the detectors against the Success Criteria before building the rest. If none passes, stop and ask the owner whether to release with only the user's own model.
-- **Open blockers:** The detector test (U1) waits for the owner's timed recordings of at least 10 failed and 10 good prints (see Open Questions). No unit after U1 starts before the gate passes or the owner decides.
+- **Open blockers:** The result of the detector test (U1). No unit after U1 starts before the gate passes or the owner decides.
 - **Execution profile:** One pull request, units in order. U1 is the gate. The owner merges.
 
 ---
@@ -54,6 +54,7 @@ Until someone looks, the print wastes filament and time.
 - **One message for each stop** (session-settled: user-directed — chosen over one message for each print: a later stop would leave the print unwatched in silence). Governs R16, R24.
 - **Test the user's own model in the setup** (session-settled: user-directed — chosen over saving without a test: a wrong model name would show only during a print). Governs R23.
 - **Warn before pictures go to the internet, and require HTTPS there** (session-settled: user-approved — chosen over no distinction between hosts: users of a local camera app expect their pictures to stay at home). Governs R11, R12.
+- **Test on timelapses from the internet, without a time target** (session-settled: user-directed — chosen over about 20 timed recordings by the owner: public sources have no timed recordings of failed Bambu prints). Governs R6, Success Criteria.
 - **Let the computer sleep** (session-settled: user-approved — chosen over keeping it awake for each print: the alert reaches only this computer). Governs R22.
 
 ### Requirements
@@ -160,9 +161,8 @@ These targets apply to each downloaded detector at the default interval. They do
 
 - It finds spaghetti in at least 8 of 10 failed prints.
 - It gives at most 1 false alarm in 10 good prints.
-- Its alert comes within 2 minutes after the spaghetti is clearly visible.
 
-The test uses timed recordings from Bambu cameras, from at least 10 failed and 10 good prints. Single pictures are not enough, because the test measures confirmed alerts (R15) and their delay. A failed print's recording starts before the spaghetti is visible and continues for at least 2 minutes after. A good print's recording covers the whole time in the Printing state.
+The test uses timelapses from Bambu cameras, from at least 10 failed and 10 good prints that did not help to choose the score limit. Single pictures are not enough, because the test measures confirmed alerts (R15). The labels are set before the detector runs. The delay of an alert is not measured, because a timelapse has no times.
 
 ### Scope Boundaries
 
@@ -184,7 +184,7 @@ The test uses timed recordings from Bambu cameras, from at least 10 failed and 1
 
 ### Outstanding Questions
 
-The questions that were deferred to planning are answered in the Planning Contract, except the source of the failed-print recordings, which is in Open Questions there.
+The questions that were deferred to planning are answered in the Planning Contract.
 
 ### Sources / Research
 
@@ -205,7 +205,7 @@ The questions that were deferred to planning are answered in the Planning Contra
 
 - The ONNX runtime and numpy add about 29 MB on Windows and 44 MB on Linux, as compressed packages.
 
-**Product Contract preservation:** Product Contract unchanged. Only its deferred questions moved to the Planning Contract.
+**Product Contract preservation:** changed: Success Criteria. The owner removed the target of 2 minutes on 2026-12-23 and accepted timelapses from the internet. The deferred questions moved to the Planning Contract.
 
 ---
 
@@ -213,7 +213,7 @@ The questions that were deferred to planning are answered in the Planning Contra
 
 ### Key Technical Decisions
 
-- KTD1. **The test uses the same rules as the app.** The gate replays each recording through the `Watch` rules of KTD2, so U1 creates those rules first. A separate test rule could pass while the app fails.
+- KTD1. **The test uses the same rules as the app.** The gate replays each timelapse through the `Watch` rules of KTD2, so U1 creates those rules first. A separate test rule could pass while the app fails.
 - KTD2. **`Watch` is a class of plain rules, like `Alerts` and `Timelapse`.** The caller gives it reports, pictures, results and the time. It returns when to check and calls one function to send a message. It knows nothing about Qt, HTTP or the detector.
 - KTD3. **A source is one function: a JPEG in, one result out.** The result is good, spaghetti or detached. A source that cannot answer raises an error with a reason. A worker thread runs one check at a time.
 - KTD4. **Times.** These are start values, and U1 can change them.
@@ -227,7 +227,7 @@ The questions that were deferred to planning are answered in the Planning Contra
 | Failed checks before "the model does not answer" | 2 in a row, and the second comes 30 seconds after the first | R16 |
 
 - KTD5. **The watcher reads the printer's stage.** The app adds `stg_cur` to `REPORT_FIELDS`. No check runs while the stage is a named step other than printing, such as bed leveling (1), a filament change (4) or nozzle cleaning (14). A stage of 0, -1, 255 or no stage counts as printing, because not every model reports it. The codes come from the ha-bambulab project and are not from Bambu Lab.
-- KTD6. **Dark means a low mean brightness.** `small_gray` already gives a small gray picture. The picture is dark when its mean is below 20 of 255. U1 checks this limit against the recordings.
+- KTD6. **Dark means a low mean brightness.** `small_gray` already gives a small gray picture. The picture is dark when its mean is below 20 of 255. The value is a start value.
 - KTD7. **The runtime is downloaded with the detector.** It is the `onnxruntime` and `numpy` wheels from PyPI, at a fixed version with fixed hashes. The app unpacks them into its data folder and adds that folder to the import path only when a detector is active. The download from Obico's release also has a fixed hash.
 - KTD8. **An address is at home only when every IP address of its host is loopback, private or link-local.** The app resolves the host before each request and connects only to the address that it checked. An address that is not clearly at home counts as internet, which includes VPN ranges such as 100.64.0.0/10. The app follows no redirects, because a redirect could send the picture and the key to another host.
 - KTD9. **The model answers with one word.** The prompt asks for `NONE`, `SPAGHETTI` or `DETACHED`. The app accepts an answer only when exactly one of these words is in it. Any other answer is a failed check. The request uses no optional fields, because servers differ in what they accept.
@@ -260,14 +260,13 @@ The state diagram in Key Flows gives the states of `Watch`.
 
 ### Open Questions
 
-**Blocks U1**
+**Deferred to implementation**
 
-- Do the recordings of the owner's printer pass the test? The owner chose on 2026-12-23 to record failed prints with `packaging/detector/record.py`. Public sources on 2026-12-23 gave none:
-  - The [Bambu Timelapse Dataset](https://huggingface.co/datasets/v2thegreat/bambu-timelapse-dataset) (CC BY 4.0) has real-time camera files of 3 good prints. Its timelapses have no times, and 6 of them show spaghetti by the labels of [another project](https://github.com/v3rac1ty/CS441_3DPrintClassifier).
-  - CC BY live streams on YouTube show about 9 more good prints from X1C, P2S and H2D cameras. YouTube's terms can still limit a download.
-  - No source has confirmed P1 or A1 recordings.
+- Whether each printer model reports `stg_cur` in the Printing state. The owner's printer can show this for one model.
 
-A pre-check on 2026-12-23 suggests that the recordings are worth making. It ran the Obico model on timelapses from the Bambu Timelapse Dataset, with up to 40 frames from each part of a print and the labels of the other project. It is not a pass, because these clips have no times.
+### Pre-check
+
+On 2026-12-23 the Obico model ran on timelapses from the [Bambu Timelapse Dataset](https://huggingface.co/datasets/v2thegreat/bambu-timelapse-dataset) (CC BY 4.0), with up to 40 frames from each part of a print and the labels of [another project](https://github.com/v3rac1ty/CS441_3DPrintClassifier). It set the score limit of 0.3, so none of these prints is in the test.
 
 | Prints | Two suspect samples in a row, score limit 0.3 | Score limit 0.4 |
 |---|---|---|
@@ -275,16 +274,12 @@ A pre-check on 2026-12-23 suggests that the recordings are worth making. It ran 
 | The same 7, before the labeled failure | 3 | 1 |
 | 40 good | 0 | 0 |
 
-The test uses a limit of 0.3, set before the first recording. The Obico model takes a 416 x 416 RGB picture and gives a score for each of 845 boxes. The missed print is one with strands late in the print. The labels before a failure can be late, so the middle row can contain early detections or false alarms.
-
-**Deferred to implementation**
-
-- Whether each printer model reports `stg_cur` in the Printing state. The owner's printer can show this for one model.
-
 ### Risks
 
-- A detector that passes on recordings from one printer model can fail on another. The detector list names the models that the test used.
-- Failures made on purpose can look different from real ones. The test report says which recordings were made on purpose.
+- The time from the start of spaghetti to the alert is unknown, and thin early strands can be missed. The documents make no promise about the time.
+
+- A detector that passes on some printer models can fail on another. The test report names the models that are known.
+- The labels were set by eye by the same agent that built the test. The list of prints is in the repository, so the owner can check them.
 - The Obico release can move or go away. The download then fails with a reason, and the watcher stays off.
 
 ---
@@ -295,14 +290,14 @@ The test uses a limit of 0.3, set before the first recording. The Obico model ta
 
 - **Goal:** Show whether a detector meets the Success Criteria.
 - **Requirements:** R6, R13, R15, R18, R24, Success Criteria, KTD1, KTD2, KTD4, KTD6
-- **Dependencies:** The recordings in Open Questions.
-- **Files:** `bambu_cam.py` (the `Watch` rules), `packaging/test_watch.py`, `packaging/detector/record.py`, `packaging/detector/replay.py`, `internal/detector-test.md`
+- **Dependencies:** None.
+- **Files:** `bambu_cam.py` (the `Watch` rules), `packaging/test_watch.py`, `packaging/detector/prints.csv`, `packaging/detector/replay.py`, `internal/detector-test.md`
 - **Approach:**
   1. Write the `Watch` rules and their tests.
-  2. `record.py` saves the camera pictures of one print with their times and the print state. It uses the app's own connection code.
-  3. `replay.py` reads a list of recordings with their labels, runs a detector through `Watch` at 30 seconds, and writes the confirmed alert time for each print.
-  4. Write the results for each recording, with source, printer model and license, in `internal/detector-test.md`.
-- **Execution note:** Test-first for `Watch`. Recordings and models stay out of the repository.
+  2. `prints.csv` lists the timelapses with their labels, committed before the first run.
+  3. `replay.py` downloads the timelapses and runs a detector through `Watch`, with each new picture as one check.
+  4. Write the results for each print, with its source, in `internal/detector-test.md`.
+- **Execution note:** Test-first for `Watch`. Videos and models stay out of the repository.
 - **Test scenarios:**
   - Covers AE1. A suspect result and then a good quick check gives no alert.
   - Two suspect results give one alert with the percent.
@@ -318,7 +313,7 @@ The test uses a limit of 0.3, set before the first recording. The Obico model ta
   - A lost contact that Print alerts reported gives no second message.
   - A sleep of one hour gives no message when the computer wakes.
   - A result that arrives after the print ended changes nothing.
-- **Verification:** The report shows at least 8 of 10 failed prints found, at most 1 false alarm in 10 good prints, and each alert within 2 minutes. If not, the work stops and the owner decides.
+- **Verification:** The report shows at least 8 of 10 failed prints found and at most 1 false alarm in 10 good prints. If not, the work stops and the owner decides.
 
 ### U2. The user's own model
 
@@ -402,7 +397,7 @@ The test uses a limit of 0.3, set before the first recording. The Obico model ta
 |---|---|---|
 | Rules and sources | `uv run --no-project --with PySide6-Essentials==6.12.1 packaging/test_<name>.py` for each new test file | U1-U5 |
 | Existing behavior | The same command for the other `packaging/test_*.py` files | U1-U5 |
-| Detector gate | `packaging/detector/replay.py` on the labeled recordings, results in `internal/detector-test.md` | U1 |
+| Detector gate | `packaging/detector/replay.py` on the labeled timelapses, results in `internal/detector-test.md` | U1 |
 | Linux package | `./build-deb.sh`, then a check of one picture in the packaged app | U3 |
 | Windows package | The `Windows build` workflow | U3-U6 |
 
@@ -413,4 +408,4 @@ The test uses a limit of 0.3, set before the first recording. The Obico model ta
 - U1 passed, or the owner decided how to continue and the plan records that decision.
 - Each requirement has a test or a still, or is marked "check on the device".
 - The installers contain no model and no runtime.
-- No recordings, models, keys or abandoned code are in the pull request.
+- No videos, models, keys or abandoned code are in the pull request.
