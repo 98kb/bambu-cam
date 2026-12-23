@@ -2,6 +2,8 @@
 
 Date: 2026-12-23. Result: **FAIL**. The detector found 9 of 13 failed prints (69%; the target is 80%). It gave a false alarm in 1 of 60 good prints (2%; the limit is 10%).
 
+Decision: the owner accepted this detector on 2026-12-23, with the label "experimental".
+
 - Model: `model-weights-5a6b1be1fa.onnx` from Obico, SHA-256 `0a6ebd8e30db...`, score limit 0.3.
 - Method: `packaging/detector/replay.py` with the labels in `packaging/detector/prints.csv`. The labels were set by eye and committed before the detector ran. They are not changed after the run.
 - An alert more than 10 pictures before the labeled start counts as a false alarm, not as a find.

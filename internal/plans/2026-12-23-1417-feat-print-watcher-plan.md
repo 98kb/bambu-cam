@@ -15,8 +15,8 @@ execution: code
 - **Objective:** A user near their computer learns soon after a print turns to spaghetti, without looking at the camera.
 - **Means:** A vision model checks camera pictures at an interval during a print. The user downloads a detector or connects their own model.
 - **Product authority:** The repository owner confirmed the scope on 2026-12-23. Phone alerts and printer control are not active scope.
-- **Stop conditions:** Test the detectors against the Success Criteria before building the rest. If none passes, stop and ask the owner whether to release with only the user's own model.
-- **Open blockers:** The result of the detector test (U1). No unit after U1 starts before the gate passes or the owner decides.
+- **Stop conditions:** Test the detectors against the Success Criteria before building the rest. Obico was below the target, and the owner accepted it as experimental on 2026-12-23.
+- **Open blockers:** None.
 - **Execution profile:** One pull request, units in order. U1 is the gate. The owner merges.
 
 ---
@@ -55,6 +55,7 @@ Until someone looks, the print wastes filament and time.
 - **Test the user's own model in the setup** (session-settled: user-directed — chosen over saving without a test: a wrong model name would show only during a print). Governs R23.
 - **Warn before pictures go to the internet, and require HTTPS there** (session-settled: user-approved — chosen over no distinction between hosts: users of a local camera app expect their pictures to stay at home). Governs R11, R12.
 - **Test on timelapses from the internet, without a time target** (session-settled: user-directed — chosen over about 20 timed recordings by the owner: public sources have no timed recordings of failed Bambu prints). Governs R6, Success Criteria.
+- **Release Obico below the target, and label the watcher as experimental** (session-settled: user-directed — chosen over a release with only the user's own model: it found 9 of 13 failed prints by the rule, but in 12 of 13 an alert came while the spaghetti was visible, with 1 false alarm in 60 good prints). Governs R6, R26.
 - **Let the computer sleep** (session-settled: user-approved — chosen over keeping it awake for each print: the alert reaches only this computer). Governs R22.
 
 ### Requirements
@@ -63,6 +64,7 @@ Until someone looks, the print wastes filament and time.
 
 - R1. The watcher is off until the user sets up a source; a completed setup turns it on.
 - R2. The watcher has its own menu toggle, which persists between runs and works whether Print alerts is on or off.
+- R26. The menu item, the setup window and the documents label the watcher as experimental.
 - R25. One source is active at a time. When the user removes the active detector, the watcher turns off.
 - R3. While the watcher is on, the app keeps the connections it needs open, also when the widget is hidden. The camera uses the slow hidden rate and stays open only during a print.
 
@@ -70,7 +72,7 @@ Until someone looks, the print wastes filament and time.
 
 - R4. The installer contains no model and no model runtime; a user who does not choose a detector downloads nothing extra.
 - R5. The app shows a list of detectors. Each entry gives its total download size, maker, license and what it can find.
-- R6. A detector is in the list only when it meets the Success Criteria.
+- R6. A detector is in the list only when it meets the Success Criteria or the owner accepted its test result. The owner accepted Obico.
 - R7. The app checks each downloaded file against a known hash before use. The user can remove a detector to free its disk space.
 - R8. Downloaded detectors run on this computer, send no pictures anywhere, and look only for spaghetti.
 
@@ -205,7 +207,7 @@ The questions that were deferred to planning are answered in the Planning Contra
 
 - The ONNX runtime and numpy add about 29 MB on Windows and 44 MB on Linux, as compressed packages.
 
-**Product Contract preservation:** changed: Success Criteria. The owner removed the target of 2 minutes on 2026-12-23 and accepted timelapses from the internet. The deferred questions moved to the Planning Contract.
+**Product Contract preservation:** changed: Success Criteria, R6 and R26 (new). The owner removed the target of 2 minutes on 2026-12-23 and accepted timelapses from the internet. The deferred questions moved to the Planning Contract.
 
 ---
 
@@ -313,7 +315,7 @@ On 2026-12-23 the Obico model ran on timelapses from the [Bambu Timelapse Datase
   - A lost contact that Print alerts reported gives no second message.
   - A sleep of one hour gives no message when the computer wakes.
   - A result that arrives after the print ended changes nothing.
-- **Verification:** The report shows at least 8 of 10 failed prints found and at most 1 false alarm in 10 good prints. If not, the work stops and the owner decides.
+- **Verification:** The report shows at least 8 of 10 failed prints found and at most 1 false alarm in 10 good prints. If not, the work stops and the owner decides. Result: 9 of 13 found, 1 false alarm in 60. The owner accepted it as experimental.
 
 ### U2. The user's own model
 
@@ -338,9 +340,9 @@ On 2026-12-23 the Obico model ran on timelapses from the [Bambu Timelapse Datase
 
 - **Goal:** Download, check, load and remove a detector and its runtime.
 - **Requirements:** R4, R5, R7, R8, R25, KTD3, KTD7
-- **Dependencies:** U1 passed
+- **Dependencies:** U1 accepted
 - **Files:** `bambu_cam.py`, `packaging/test_detector.py`, `packaging/windows/bambu-cam.spec`, `build-deb.sh`
-- **Approach:** Take the download loop with its hash check out of `Downloader`, so both use one loop. The list has only the detectors that passed U1.
+- **Approach:** Take the download loop with its hash check out of `Downloader`, so both use one loop. The list has only Obico.
 - **Test scenarios:**
   - Covers AE9. A file with a wrong hash is deleted, the reason is shown and the detector is not installed.
   - A download that stops halfway leaves no installed detector.
@@ -352,7 +354,7 @@ On 2026-12-23 the Obico model ran on timelapses from the [Bambu Timelapse Datase
 ### U4. Setup window
 
 - **Goal:** Choose a source, set its interval and turn the watcher on.
-- **Requirements:** R1, R5, R10, R11, R12, R14, R22, R23, F1, F2
+- **Requirements:** R1, R5, R26, R10, R11, R12, R14, R22, R23, F1, F2
 - **Dependencies:** U2, U3
 - **Files:** `bambu_cam.py`, `packaging/test_watch_setup.py`
 - **Patterns to follow:** `SetupDialog` and `Probe`.
@@ -383,7 +385,7 @@ On 2026-12-23 the Obico model ran on timelapses from the [Bambu Timelapse Datase
 ### U6. Documents and stills
 
 - **Goal:** Users can find the feature, and reviewers can see it.
-- **Requirements:** R8, R10, R22
+- **Requirements:** R8, R10, R22, R26
 - **Dependencies:** U5
 - **Files:** `README.md`, `packaging/evidence/print_watcher.py`, `packaging/windows/THIRD-PARTY.txt`
 - **Test expectation:** none -- documents and a render recipe.
