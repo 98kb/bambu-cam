@@ -1,20 +1,17 @@
-"""Test the print watcher: its rules, the recorder with a simulated printer, and the detector test.
+"""Test the print watcher: its rules, and the detector test with invented pictures.
 
-The rules run with invented times. The recorder needs openssl. It uses its own folders.
+The rules run with invented times. The rest needs ffmpeg.
 
 Usage: uv run --no-project --with PySide6-Essentials==6.12.1 packaging/test_watch.py
 """
-import json
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "detector")]
 import test_timelapse as tl  # noqa: E402  (its folders and simulated printer)
-import record  # noqa: E402
 import replay  # noqa: E402
 
 bambu_cam, check = tl.bambu_cam, tl.check
@@ -248,29 +245,9 @@ def test_stops():
     check(p.sent == [], "the time after a sleep gave a message")
 
 
-# ---------- recorder and detector test ----------
+# ---------- detector test ----------
 
-WHITE, BLACK, RED = (250, 250, 250), (0, 0, 0), (200, 0, 0)
-
-
-def recording(name, end=30 * MINUTE, red=None, label=None, visible=None, from_start=True, state="FINISH", hole=()):
-    """A recording with a white picture each 5 seconds, or a red one from `red` on."""
-    root = tl.TMP / "recordings"
-    r = record.Recorder(root, lambda _: None)
-    pictures = tl.picture(WHITE), tl.picture(RED)
-    if from_start:
-        r.report({"gcode_state": "PREPARE"}, 0)
-    r.report({"gcode_state": "RUNNING", "mc_percent": 1, "_model": "P1S"}, 0)
-    for t in range(0, end, 5):
-        if t not in hole:
-            r.frame(pictures[red is not None and t >= red], t)
-    folder = r.folder
-    if state:
-        r.report({"gcode_state": state, "mc_percent": 100}, end)
-    folder = folder.rename(root / name)
-    if label:
-        record.label(folder, label, visible, False)
-    return folder
+WHITE, RED = tl.picture((250, 250, 250)), tl.picture((200, 0, 0))
 
 
 def detect(jpg):
@@ -279,115 +256,59 @@ def detect(jpg):
     return BAD if c.red() - c.green() > 100 else GOOD
 
 
-def report(root=None):
-    lines = []
-    passed = replay.test(root or tl.TMP / "recordings", detect, lines.append)
-    shutil.rmtree(tl.TMP / "recordings", ignore_errors=True)
-    return passed, "\n".join(lines)
+def clip(red=(), n=100):
+    return [(i, RED if i in red else WHITE) for i in range(n)]
 
 
-def test_recorder():
-    said = []
-    r = record.Recorder(tl.TMP / "recordings", said.append)
-    r.frame(tl.picture(WHITE), 90)
-    r.report({"gcode_state": "PREPARE", "_session": 1}, 95)
-    r.report({"gcode_state": "RUNNING", "mc_percent": 0, "stg_cur": 1, "_model": "A1", "_session": 1}, 100)
-    folder = r.folder
-    r.frame(tl.picture(BLACK), 101)
-    r.report({"gcode_state": "RUNNING", "mc_percent": 0, "stg_cur": 1, "_session": 1}, 102)
-    r.report({"gcode_state": "PAUSE", "mc_percent": 7, "stg_cur": 0, "_session": 1}, 4000)
-    r.frame(tl.picture(WHITE), 4001)
-    r.report({"gcode_state": "FAILED", "_session": 1}, 4100)
-    r.frame(tl.picture(WHITE), 4101)
-    check(sorted(p.name for p in folder.glob("*.jpg")) == ["00-00-01.jpg", "01-05-01.jpg"], "the pictures")
-    lines = [json.loads(x) for x in (folder / "reports.jsonl").read_text().splitlines()]
-    check(lines == [{"t": 0, "gcode_state": "RUNNING", "mc_percent": 0, "stg_cur": 1},
-                    {"t": 3900, "gcode_state": "PAUSE", "mc_percent": 7, "stg_cur": 0},
-                    {"t": 4000, "gcode_state": "FAILED"}], f"the reports: {lines}")
-    info = json.loads((folder / "info.json").read_text())
-    check(info == {"printer": "A1", "from_start": True, "ended": True}, f"the info: {info}")
-    check(any("too dark" in text for text in said), "no hint about a dark picture")
-    shutil.rmtree(folder)
-
-    r = record.Recorder(tl.TMP / "recordings", said.append)
-    r.report({"gcode_state": "RUNNING", "subtask_name": "a", "_session": 1}, 0)
-    first = r.folder.rename(tl.TMP / "recordings" / "first")
-    r.folder = first
-    r.report({"gcode_state": "RUNNING", "subtask_name": "b", "_session": 2}, 50)
-    infos = [json.loads((f / "info.json").read_text()) for f in (first, r.folder)]
-    check(infos == [{"printer": None, "from_start": False, "ended": False}] * 2, f"another print: {infos}")
-    shutil.rmtree(tl.TMP / "recordings")
-
-
-def test_replay():
-    """The time from the labeled start of the failure to the alert decides."""
-    for name, args, wanted in (
-            ("in time", dict(red=600, visible="00-10-00"), "found after "),
-            ("label too late", dict(red=600, visible="00-11-30"), "found after -"),
-            ("late", dict(red=900, visible="00-10-00"), "too late, after "),
-            ("early", dict(red=300, visible="00-20-00"), "false alarm before the failure"),
-            ("missed", dict(visible="00-10-00"), "missed")):
-        recording(name, label="spaghetti", **args)
-        text = report()[1]
-        check(wanted in text, f"{name}: {text}")
-    for name, args, wanted in (
-            ("good", {}, "| no alarm |"),
-            ("alarm", dict(red=600), "| false alarm |"),
-            ("one red picture", dict(red=1795), "| no alarm |"),
-            ("partial", dict(from_start=False), "does not cover the whole print"),
-            ("killed", dict(state=None), "does not cover the whole print"),
-            ("hole", dict(hole=range(600, 700)), "105 s without a picture")):
-        recording(name, label="good", **args)
-        text = report()[1]
-        check(wanted in text, f"{name}: {text}")
-    recording("short", end=660, red=600, label="spaghetti", visible="00-10-00")
-    text = report()[1]
-    check("less than 2 minutes after" in text, f"short: {text}")
-    recording("no label")
-    text = report()[1]
-    check("not used, no label" in text and "NO RESULT" in text, f"no label: {text}")
+def test_judge():
+    for label, start, red, wanted in (
+            ("spaghetti", 50, range(50, 100), "found, 1 pictures after the start"),
+            ("spaghetti", 50, range(39, 100), "found, -10 pictures after the start"),
+            ("spaghetti", 50, range(38, 100), "false alarm before the failure"),
+            ("spaghetti", 50, (), "missed"),
+            ("spaghetti", 50, (60, 70, 80), "missed"),
+            ("good", None, (), "no alarm"),
+            ("good", None, (99,), "no alarm"),
+            ("good", None, (50, 51), "false alarm")):
+        shown = clip(red)
+        got = replay.judge(replay.Print(label, start, None, "u"), shown, replay.replay(shown, detect))
+        check(got[0] == wanted and got[1] == wanted.startswith(("found", "no alarm")), f"{label} {red}: {got}")
 
 
 def test_verdict():
-    def prints(found, missed, good, alarms):
-        for i in range(found + missed):
-            recording(f"f{i}", end=900, red=600 if i < found else None, label="spaghetti", visible="00-10-00")
-        for i in range(good + alarms):
-            recording(f"g{i}", end=900, red=None if i < good else 600, label="good")
-        return report()
-
-    for counts, wanted in (((8, 2, 9, 1), "PASS"), ((7, 3, 10, 0), "FAIL"), ((10, 0, 8, 2), "FAIL"),
-                           ((9, 0, 10, 0), "NO RESULT")):
-        passed, text = prints(*counts)
-        check(text.splitlines()[-1].startswith(wanted) and passed == (wanted == "PASS"), f"{counts}: {text}")
+    for found, missed, good, alarms, wanted in ((8, 2, 9, 1, "PASS"), (7, 3, 10, 0, "FAIL"), (10, 0, 8, 2, "FAIL"),
+                                                (9, 0, 10, 0, "NO RESULT"), (10, 0, 9, 0, "NO RESULT")):
+        prints = ([replay.Print("spaghetti", 50, None, "a/red")] * found
+                  + [replay.Print("spaghetti", 50, None, "a/white")] * missed
+                  + [replay.Print("good", None, None, "a/white")] * good
+                  + [replay.Print("good", None, None, "a/red")] * alarms)
+        lines = []
+        passed = replay.test(prints, lambda p: clip(range(50, 60) if "red" in p.url else (), 60), detect, lines.append)
+        check(lines[-1].startswith(wanted) and passed == (wanted == "PASS"), f"{found} {missed} {good} {alarms}: {lines[-2:]}")
 
 
-def test_record_printer():
-    """The recorder as the user runs it, in front of a simulated printer."""
-    printer = tl.Printer()
-    bambu_cam.save_config({"ip": printer.IP, "access_code": "12345678", "model": "p1"})
-    root = tl.TMP / "live"
-    code = f"import sys; sys.path.insert(0, {str(HERE / 'detector')!r}); import record; record.GAP = 0.9; sys.exit(record.main())"
-    run = subprocess.Popen([sys.executable, "-c", code, str(root)])
-    try:
-        tl.wait("connection", lambda: printer.cameras == 1)
-        time.sleep(1)
-        printer.report["gcode_state"] = "RUNNING"
-        tl.wait("picture", lambda: len(list(root.glob("*/*.jpg"))) >= 3)
-        printer.report["gcode_state"] = "FINISH"
-        ended = lambda: any(json.loads(p.read_text() or "{}").get("ended") for p in root.glob("*/info.json"))
-        tl.wait("end of the recording", ended)
-        check(run.poll() is None, "the recorder stopped after one print")
-    finally:
-        run.kill()
-        run.wait()
-    folder, = root.iterdir()
-    info = json.loads((folder / "info.json").read_text())
-    check(info == {"printer": "P1S", "from_start": True, "ended": True}, f"the info: {info}")
+def test_list():
+    prints = replay.read_list(replay.LIST)
+    check(all((p.label == "spaghetti") == (p.start is not None) and p.label in ("good", "spaghetti") for p in prints),
+          "a wrong label in the list")
+    check(len({p.url for p in prints}) == len(prints), "a print is twice in the list")
+
+
+def test_pictures():
+    """A video repeats each picture, and only its part before `end` counts."""
+    video = tl.TMP / "clip.mkv"
+    folder = tl.TMP / "frames in"
+    folder.mkdir()
+    for i in range(12):
+        (folder / f"{i:03}.jpg").write_bytes(tl.picture((20 * (i // 3) + 40,) * 3))
+    subprocess.run(["ffmpeg", "-v", "error", "-i", folder / "%03d.jpg", "-c:v", "mjpeg", "-q:v", "2", video], check=True)
+    check([n for n, _ in replay.pictures(video, None, None)] == [0, 3, 6, 9], "repeated pictures")
+    check([n for n, _ in replay.pictures(video, 6, None)] == [0, 3], "the end")
+    check([n for n, _ in replay.pictures(video, None, 2)] == [0, 6], "the most pictures")
 
 
 TESTS = [test_confirm, test_repeat, test_pause, test_dismiss, test_state, test_dark, test_stops,
-         test_recorder, test_replay, test_verdict, test_record_printer]
+         test_judge, test_verdict, test_list, test_pictures]
 
 
 def main():
