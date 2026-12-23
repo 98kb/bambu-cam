@@ -231,10 +231,20 @@ def test_stops():
     p.run(MINUTE, status=False)
     check(len(p.checks) == n, "checks without contact")
 
+    for contact_alerts, wanted in ((True, []), (False, ["The print is not watched. There is no contact with the printer."])):
+        p = Print()
+        p.rules.contact_alerts = contact_alerts
+        p.run(1, camera=False)  # the camera stops a second before the reports
+        p.run(10 * MINUTE, camera=False, status=False)
+        check(p.texts() == wanted, f"both connections stop, Print alerts {contact_alerts}: {p.texts()}")
+        p.run(119, camera=False)
+        check(p.texts() == wanted, "the camera got no time to come back")
+
     p = Print()
     p.rules.contact_alerts = True
     p.run(10 * MINUTE, status=False)
-    check(p.sent == [], f"repeats the lost contact of Print alerts: {p.sent}")
+    p.run(10 * MINUTE, camera=False)
+    check(p.texts() == ["The print is not watched. There is no camera picture."], f"only the contact came back: {p.texts()}")
 
     p = Print()
     p.run(MINUTE)

@@ -10,6 +10,7 @@ Decision: the owner accepted this detector on 2026-12-23, with the label "experi
 - Good prints: Bambu Timelapse Dataset (CC BY 4.0). Failed prints: videos on YouTube, not redistributed here.
 - Known printer models of the failed prints: X1C, P1S, P1P, H2D, H2S. There is no A1.
 - The delay of an alert is not measured.
+- The false alarm rate is for each timelapse of at most 300 pictures. A real print has more checks, and its second check sees almost the same picture, so it can have more false alarms.
 
 ## The four prints that did not count
 

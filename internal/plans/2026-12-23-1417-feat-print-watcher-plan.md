@@ -179,7 +179,7 @@ The test uses timelapses from Bambu cameras, from at least 10 failed and 10 good
 
 - Obico's detector is the candidate for the medium size. The app gets it from Obico's own release, so this project does not distribute an AGPL file. This lowers the license risk but is not legal advice.
 - No small detector is confirmed. If none meets R6, the first release has one size.
-- The accuracy of every candidate on Bambu cameras is unverified.
+- `internal/detector-test.md` gives the accuracy of Obico on Bambu cameras. The other candidates are unverified.
 - After a restart of the app during a print, the app does not remember **Not a failure**, so watcher alerts can start again in that print.
 - That Ollama, LM Studio and the large cloud providers accept pictures through the OpenAI-compatible chat API is unverified.
 - With no system tray, hiding the widget quits the app, so the watcher works there only while the widget is open.
@@ -226,13 +226,15 @@ The questions that were deferred to planning are answered in the Planning Contra
 | Shortest time between two failure alerts | 5 minutes | R18 |
 | Good checks in a row that end an alert | 3 | R18, R19 |
 | Short dropout without a message | 2 minutes, equal to `SILENCE_LIMIT` | R16 |
+| Longest wait for an answer from the user's own model, also in the setup test | 2 minutes, because a server can load a large model first | R16, R23 |
 | Failed checks before "the model does not answer" | 2 in a row, and the second comes 30 seconds after the first | R16 |
 
+  The app reports "no camera picture" only when a printer packet arrives after 2 minutes without a picture. When both connections stop, only the lost contact counts. When the contact returns, the camera gets 2 minutes again.
 - KTD5. **The watcher reads the printer's stage.** The app adds `stg_cur` to `REPORT_FIELDS`. No check runs while the stage is a named step other than printing, such as bed leveling (1), a filament change (4) or nozzle cleaning (14). A stage of 0, -1, 255 or no stage counts as printing, because not every model reports it. The codes come from the ha-bambulab project and are not from Bambu Lab.
 - KTD6. **Dark means a low mean brightness.** `small_gray` already gives a small gray picture. The picture is dark when its mean is below 20 of 255. The value is a start value.
-- KTD7. **The runtime is downloaded with the detector.** It is the `onnxruntime` and `numpy` wheels from PyPI, at a fixed version with fixed hashes. The app unpacks them into its data folder and adds that folder to the import path only when a detector is active. The download from Obico's release also has a fixed hash.
-- KTD8. **An address is at home only when every IP address of its host is loopback, private or link-local.** The app resolves the host before each request and connects only to the address that it checked. An address that is not clearly at home counts as internet, which includes VPN ranges such as 100.64.0.0/10. The app follows no redirects, because a redirect could send the picture and the key to another host.
-- KTD9. **The model answers with one word.** The prompt asks for `NONE`, `SPAGHETTI` or `DETACHED`. The app accepts an answer only when exactly one of these words is in it. Any other answer is a failed check. The request uses no optional fields, because servers differ in what they accept.
+- KTD7. **The runtime is downloaded with the detector.** It is the `onnxruntime` and `numpy` wheels from PyPI, at a fixed version with fixed hashes. The app unpacks them into its data folder and adds that folder to the import path only when a detector is active. The download from Obico's release also has a fixed hash. The wheels fit only Python 3.12 on 64-bit x86 Linux and Windows; elsewhere the setup shows the detector as not available and downloads nothing. Windows locks the files of a loaded runtime, so removal deletes what it can, and the next start deletes the rest before anything loads.
+- KTD8. **An address is at home only when every IP address of its host is loopback, private or link-local.** The app resolves the host before each request and connects only to the address that it checked. An address that is not clearly at home counts as internet, which includes VPN ranges such as 100.64.0.0/10. It connects directly with `http.client`, because `urllib` resolves the name again and uses system proxies. HTTPS checks the certificate against the host name. The app follows no redirects, because a redirect could send the picture and the key to another host.
+- KTD9. **The model answers with one word.** The prompt asks for `NONE`, `SPAGHETTI` or `DETACHED`. The app accepts an answer only when the whole answer is one of these words, without regard to case, spaces and punctuation. "No spaghetti is visible" would otherwise count as spaghetti. Any other answer is a failed check. The request has one optional field, `reasoning_effort: none`. With reasoning, a 4B model in Ollama took 30 to 120 seconds for one picture; without it, 0.5 seconds. A server that answers with error 400 gets the request again without this field.
 - KTD10. **The settings of the user's own model are in `watcher.toml`, next to `config.toml`.** Only the user can read the file, as for the printer access code. The file also holds the hosts that the user confirmed (R11).
 
 ### High-Level Technical Design
@@ -256,7 +258,7 @@ The state diagram in Key Flows gives the states of `Watch`.
 
 ### Assumptions
 
-- `import onnxruntime` needs only `numpy` from its listed dependencies. U3 checks this first on both systems.
+- `import onnxruntime` needs only `numpy` from its listed dependencies. This is checked on Linux; the Windows build checks it there.
 - The packaged Windows app contains only the standard library modules that the app imports, and the Linux build removes some. U3 adds the modules that the runtime needs.
 - A picture each second from the hidden camera is new enough for each check.
 
@@ -278,6 +280,7 @@ On 2026-12-23 the Obico model ran on timelapses from the [Bambu Timelapse Datase
 
 ### Risks
 
+- The false alarm rate is for each timelapse of at most 300 pictures. A real print of 10 hours has about 1200 checks, and its second check sees almost the same picture, so real prints can have more false alarms. The documents do not quote the rate.
 - The time from the start of spaghetti to the alert is unknown, and thin early strands can be missed. The documents make no promise about the time.
 
 - A detector that passes on some printer models can fail on another. The test report names the models that are known.
@@ -323,11 +326,13 @@ On 2026-12-23 the Obico model ran on timelapses from the [Bambu Timelapse Datase
 - **Requirements:** R9, R11, R12, R23, KTD3, KTD8, KTD9, KTD10
 - **Dependencies:** U1
 - **Files:** `bambu_cam.py`, `packaging/test_watch_model.py`
-- **Approach:** Use `urllib` as `http_get` does. The tests use a local HTTP server, which proves the request but not that a real provider accepts it.
+- **Approach:** Use `http.client` with a socket to the checked address (KTD8). The tests use a local HTTP server, which proves the request but not that a real provider accepts it.
 - **Test scenarios:**
   - The request has the picture, the model name and the key; with no key there is no authorization header.
   - `SPAGHETTI.` gives spaghetti, and `none` gives good.
-  - An answer with two of the words, or none of them, is a failed check with a reason.
+  - "No spaghetti is visible", an answer with two of the words and an empty answer are failed checks with a reason.
+  - With proxy variables set, the proxy gets no request.
+  - A name that resolves to another address at the second lookup still connects to the checked address.
   - A wrong model name, a wrong key, a timeout and an answer that is not JSON each give a readable reason without the key in it.
   - 192.168.1.5, ::1 and a host name with only private addresses are at home.
   - 8.8.8.8, 100.64.0.1 and a host with one public address are internet.
@@ -346,8 +351,8 @@ On 2026-12-23 the Obico model ran on timelapses from the [Bambu Timelapse Datase
 - **Test scenarios:**
   - Covers AE9. A file with a wrong hash is deleted, the reason is shown and the detector is not installed.
   - A download that stops halfway leaves no installed detector.
-  - A wheel with a path outside its folder is refused.
   - Removing the active detector deletes its files and turns the watcher off.
+  - A folder that a removal or a stopped download left is deleted at the next start and never counts as installed.
   - The update download still works (`packaging/test_update.py`).
 - **Verification:** The packaged app on Linux and on Windows downloads the detector and checks one picture.
 
@@ -356,8 +361,9 @@ On 2026-12-23 the Obico model ran on timelapses from the [Bambu Timelapse Datase
 - **Goal:** Choose a source, set its interval and turn the watcher on.
 - **Requirements:** R1, R5, R26, R10, R11, R12, R14, R22, R23, F1, F2
 - **Dependencies:** U2, U3
-- **Files:** `bambu_cam.py`, `packaging/test_watch_setup.py`
+- **Files:** `bambu_cam.py`, `packaging/test_watch_app.py`
 - **Patterns to follow:** `SetupDialog` and `Probe`.
+- **Approach:** The window has a choice of source at the top, and below it only the fields of that source: the detector with its facts and a Remove button, or the address, name and key with the Ollama guide. The interval, the sleep note and one main button follow. The main button downloads or tests, then turns the watcher on. A line above the buttons shows progress and reasons. The question for an internet host names the host, and Cancel is the default.
 - **Test scenarios:**
   - Covers AE6. A home address with HTTP shows no warning and completes when the test passes.
   - Covers AE7. No request goes out before the user confirms an internet host; a new host asks again.
@@ -372,7 +378,7 @@ On 2026-12-23 the Obico model ran on timelapses from the [Bambu Timelapse Datase
 - **Requirements:** R2, R3, R13, R16, R17, R19, R20, R21, R22, F3
 - **Dependencies:** U4
 - **Files:** `bambu_cam.py`, `packaging/test_watch_app.py`
-- **Approach:** `App` feeds `Watch` where it feeds `Alerts`. `App.follow` adds the watcher's need for the camera and the status. The camera window draws the message and its button; both menus show **Not a failure** while the message is active.
+- **Approach:** `App` feeds `Watch` where it feeds `Alerts`. `App.follow` adds the watcher's need for the camera and the status. The camera window draws the message and its button; both menus show **Not a failure** at the top while the message is active. The message and its button are always visible, not only while the pointer is over the window. They sit above the status chip and fit the smallest size. The menus have **Print watcher (experimental)** as a toggle after Print alerts, and **Print watcher settings…**. The toggle opens the setup when no source is set up.
 - **Test scenarios:**
   - Covers AE5. With Print alerts off and the widget hidden, a confirmed failure sends an alert and the end of the print sends none.
   - The camera is open while hidden only during a print.

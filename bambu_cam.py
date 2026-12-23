@@ -17,12 +17,15 @@ hover = glass toolbar (lamp, keep on top, size, close) and printer status (MQTT 
 right-click or tray icon = full menu, Esc = hide to tray.
 Timelapse: with a mode set in the menu, each print gives a video in the Videos folder.
 On the A1 and A1 mini, Steady bed picks (or moves) frames so that the bed stays still.
+Print watcher: a downloaded detector, or a model that the user connects, checks the camera
+picture during a print (watcher.toml, next to config.toml).
 Only one instance runs; launching again shows the widget, or restarts it after an update.
 Updates: a release build asks GitHub for the latest release at the start and once a day
 (the menu turns this off); on Windows the menu installs it, on Linux apt does.
 On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 """
 
+import base64
 import collections
 import concurrent.futures
 import contextlib
@@ -32,11 +35,13 @@ import errno
 import getpass
 import hashlib
 import http.client
+import ipaddress
 import itertools
 import json
 import math
 import operator
 import os
+import platform
 import re
 import select
 import shutil
@@ -50,7 +55,9 @@ import tempfile
 import threading
 import time
 import tomllib
+import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 import shiboken6
@@ -71,6 +78,7 @@ NO_WINDOW = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
 # %APPDATA% on Windows: per-user and private, as ~/.config is with mode 0700
 USER_CONFIG = Path(os.environ["APPDATA"]) if WINDOWS else Path.home() / ".config"
 CONFIG = USER_CONFIG / "bambu-cam/config.toml"
+WATCHER = CONFIG.with_name("watcher.toml")
 AUTOSTART = USER_CONFIG / "autostart/bambu-cam.desktop"
 WINDOWS_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 WINDOWS_THEME_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
@@ -1115,6 +1123,11 @@ class Watch:
     def _in_contact(self):
         return self._awake - self._heard < SILENCE_LIMIT
 
+    @property
+    def active(self):
+        """Whether the watcher needs the camera."""
+        return self.state in ACTIVE and not self.dismissed
+
     def dismiss(self):
         """Not a failure: no checks and no messages for the rest of this print."""
         self.failure, self.dismissed = None, True
@@ -1123,6 +1136,8 @@ class Watch:
     def contact(self, now):
         """A packet from the printer, also a keepalive reply."""
         self.tick(now)
+        if not self._in_contact:  # the camera gets time to come back too
+            self._seen = self._awake
         self._heard = self._awake
 
     def report(self, report, now):
@@ -1152,8 +1167,9 @@ class Watch:
         if not self._watching:
             return
         if not self._in_contact:
-            self._stop("There is no contact with the printer.", tell=not self.contact_alerts)
-        elif self._awake - self._seen >= SILENCE_LIMIT:
+            if not self.contact_alerts:
+                self._stop("There is no contact with the printer.")
+        elif self._heard - self._seen >= SILENCE_LIMIT:  # heard later than seen: only the camera stopped
             self._stop("There is no camera picture.")
 
     def due(self):
@@ -1204,15 +1220,327 @@ class Watch:
         if self._no_answer >= FAILED_CHECKS:
             self._stop(f"The model does not answer: {reason}")
 
-    def _stop(self, reason, tell=True):
+    def _stop(self, reason):
         """Checks do not work. The user hears it once, until a check works again."""
         if not self._stopped:
             self._stopped = True
-            if tell:
-                self._say(f"The print is not watched. {reason}")
+            self._say(f"The print is not watched. {reason}")
 
     def _say(self, text, jpg=None):
         self.send(self._name or "Print", text, jpg)
+
+
+class NoAnswer(Exception):
+    """Why a check gave no result, in words for the user."""
+
+
+class Unconfirmed(NoAnswer):
+    """The model is on an internet host that the user did not confirm."""
+
+    def __init__(self, host):
+        super().__init__(f"{host} is on the internet, and you did not allow it. Open Print watcher settings.")
+        self.host = host
+
+
+ANSWER_LIMIT = 2 * 60  # seconds for one answer; a server can load a large model first
+ANSWER_SIZE = 1 << 20  # most bytes of an answer
+HOME = [ipaddress.ip_network(net) for net in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10")]
+PROMPT = ("This picture is from the camera of a 3D printer that is printing. Answer with one word only.\n"
+          "SPAGHETTI: loose, tangled strands of plastic are where the print must be.\n"
+          "DETACHED: a printed part came off the print bed or fell over.\n"
+          "NONE: neither of these is clearly visible.")
+WORDS = {"NONE": GOOD, "SPAGHETTI": "spaghetti", "DETACHED": "detached"}
+
+
+def at_home(ip):
+    """Whether the address is this computer or on the home network."""
+    ip = ipaddress.ip_address(ip.split("%")[0])
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return any(ip in net for net in HOME)
+
+
+def parse_answer(text):
+    """The result in the answer of a model: the whole answer must be one of WORDS."""
+    word = re.sub(r"^[\W_]+|[\W_]+$", "", text) if isinstance(text, str) else ""
+    if word.upper() not in WORDS:
+        raise NoAnswer(f"it answered “{word[:60]}” and not one of the words {', '.join(WORDS)}." if word
+                       else "its answer is empty.")
+    return WORDS[word.upper()]
+
+
+class OwnModel:
+    """The user's own vision model, through the OpenAI-compatible chat API. It connects only to an
+    address that it checked: a proxy, a redirect or a second name lookup could lead elsewhere."""
+
+    def __init__(self, address, model, key="", hosts=()):
+        self.model, self.key, self.hosts = model, key, hosts  # hosts: internet hosts that the user confirmed
+        if not address or not model:
+            raise NoAnswer("Enter the address and the name of the model.")
+        if not (key.isascii() and key.isprintable()):
+            raise NoAnswer("The key has a character that is not valid.")
+        try:
+            url = urllib.parse.urlsplit(address if "://" in address else f"http://{address}")
+            self.secure, self.host = url.scheme == "https", url.hostname
+            self.port = url.port or (443 if self.secure else 80)
+            path = url.path.rstrip("/").removesuffix("/chat/completions") or "/v1"
+            valid = (url.scheme in ("http", "https") and self.host and not (url.username or url.query or url.fragment)
+                     and re.fullmatch(r"[!-~]+", self.host + path))
+        except ValueError:
+            valid = False
+        if not valid:
+            raise NoAnswer("The address is not valid.")
+        self.path = path + "/chat/completions"
+        self._extra = {"reasoning_effort": "none"}  # reasoning takes minutes on a home computer
+        self._socket = None
+        self._stopped = False
+
+    def stop(self):
+        """End a check that runs, for good."""
+        self._stopped = True
+        self._close()
+
+    def _close(self):
+        with contextlib.suppress(OSError, AttributeError):  # not connected
+            self._socket.shutdown(socket.SHUT_RDWR)
+
+    def _connect(self):
+        try:
+            found = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+        except (OSError, UnicodeError):
+            raise NoAnswer(f"{self.host} was not found.") from None
+        if self.host == "localhost":  # can resolve only to ::1, where Ollama does not listen
+            found.append((socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", self.port)))
+        if not all(at_home(address[0]) for *_, address in found):
+            if not self.secure:
+                raise NoAnswer(f"{self.host} is on the internet, so the address must start with https://.")
+            if self.host not in self.hosts:
+                raise Unconfirmed(self.host)
+        for family, kind, protocol, _, address in found:
+            s = socket.socket(family, kind, protocol)
+            s.settimeout(10)
+            try:
+                s.connect(address)
+            except OSError as e:
+                s.close()
+                error = e
+                continue
+            self._socket = s  # stop() can close it from here on
+            if self.secure:
+                try:
+                    self._socket = s = ssl.create_default_context().wrap_socket(s, server_hostname=self.host)
+                except BaseException:
+                    s.close()
+                    raise
+            s.settimeout(ANSWER_LIMIT)
+            return s
+        raise error
+
+    def __call__(self, jpg):
+        """The result for a JPEG. NoAnswer when there is none."""
+        status, data = self._ask(jpg)
+        if status == 400 and self._extra:  # not every server knows this field
+            self._extra = {}
+            status, data = self._ask(jpg)
+        return self._result(status, data)
+
+    def _ask(self, jpg):
+        """The HTTP status and the body of the answer."""
+        body = json.dumps({"model": self.model, **self._extra, "messages": [{"role": "user", "content": [
+            {"type": "text", "text": PROMPT},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode()}},
+        ]}]}).encode()
+        headers = {"Content-Type": "application/json", "User-Agent": "bambu-cam",
+                   **({"Authorization": f"Bearer {self.key}"} if self.key else {})}
+        late = threading.Event()
+        timer = threading.Timer(ANSWER_LIMIT, lambda: (late.set(), self._close()))  # also for a server that drips
+        timer.daemon = True
+        kind = http.client.HTTPSConnection if self.secure else http.client.HTTPConnection
+        connection = kind(self.host, self.port)
+        try:
+            connection.sock = self._connect()
+            timer.start()
+            if self._stopped:
+                raise NoAnswer("the check was stopped.")
+            connection.request("POST", self.path, body, headers)
+            answer = connection.getresponse()
+            data = answer.read(ANSWER_SIZE)
+            if late.is_set():
+                raise TimeoutError
+            return answer.status, data
+        except ssl.SSLCertVerificationError as e:
+            raise NoAnswer(f"the certificate of {self.host} is not valid: {e.verify_message}.") from None
+        except (OSError, http.client.HTTPException) as e:
+            if late.is_set() or isinstance(e, TimeoutError):
+                raise NoAnswer(f"{self.host} did not answer in time.") from None
+            reason = error_text(e) if isinstance(e, OSError) else ""
+            raise NoAnswer(f"no connection to {self.host}{f' ({reason})' if reason else ''}.") from None
+        finally:
+            timer.cancel()
+            connection.close()
+            self._socket = None
+
+    def _result(self, status, data):
+        if 300 <= status < 400:
+            raise NoAnswer(f"{self.host} points to another address. Enter that address.")
+        try:
+            data = json.loads(data)
+        except ValueError:
+            data = None
+        if status != 200:
+            error = data.get("error") if isinstance(data, dict) else None
+            text = error.get("message") if isinstance(error, dict) else error
+            text = text if isinstance(text, str) and text else f"error {status}"
+            if self.key:
+                text = text.replace(self.key, "…")
+            raise NoAnswer(f"{self.host} says: {' '.join(text.split())[:200]}")
+        try:
+            text = data["choices"][0]["message"]["content"]
+        except (TypeError, KeyError, IndexError):
+            raise NoAnswer(f"{self.host} did not answer like the OpenAI API.") from None
+        return parse_answer(text)
+
+
+Download = collections.namedtuple("Download", "url sha256 size")
+Detector = collections.namedtuple("Detector", "name maker license finds model limit")
+OBICO = Detector("Obico", "Obico", "AGPL-3.0", "spaghetti", Download(
+    "https://github.com/TheSpaghettiDetective/obico-server/releases/download/ml-models-2026-11-23/"
+    "model-weights-5a6b1be1fa.onnx", "0a6ebd8e30dbf6a450c50f9c0a5406f04ba7eb1c99fd5996e888c78bb383b9aa", 202223918),
+    0.3)  # the limit is the score from which a picture is suspect
+# onnxruntime 1.32.0 and numpy 2.5.5 for the bundled Python, from PyPI
+WHEELS = "https://files.pythonhosted.org/packages/"
+RUNTIMES = {
+    ("linux", "x86_64", (3, 12)): (
+        Download(WHEELS + "a3/81/55845186c20cba59f614991f4065dea148e48eeb9749893768c85ce64327/"
+                 "onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl",
+                 "99e1074c4b2197accd5073052a465361be17b89c093b8ffb6e6bd8f986c52df8", 27780211),
+        Download(WHEELS + "99/61/522b973ba38987b22a4a71beaed2ea6ac9fd4f687baaa2bc9a45100625e0/"
+                 "numpy-2.5.5-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+                 "704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507", 15720599)),
+    ("win32", "AMD64", (3, 12)): (
+        Download(WHEELS + "a9/3e/27039badc39a1b01628b6b40b1ff1bf4a886e6dfb2f311c483606b7c86f7/"
+                 "onnxruntime-1.32.0-cp312-cp312-win_amd64.whl",
+                 "efe7456952c243a05a53d5b8732953625144642c2f3989094277f6217f0c0c40", 16698767),
+        Download(WHEELS + "d1/71/b1ce51834c21020d189332979d38ba7350eb6cd7ca8c8ec424a663b0ca6f/"
+                 "numpy-2.5.5-cp312-cp312-win_amd64.whl",
+                 "919eb420662b0b4ba34889df503f3d5329775b0c1d5f7e5f5af4fba8315b1e30", 12580189)),
+}
+
+
+def detector_downloads():
+    """The files of the detector for this Python and system: the model, then the runtime. Empty when
+    the runtime does not fit."""
+    runtime = RUNTIMES.get((sys.platform, platform.machine(), sys.version_info[:2]))
+    return (OBICO.model, *runtime) if runtime else ()
+
+
+def detectors_folder():
+    return Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)) / "detector"
+
+
+def installed_detector():
+    """The folder of the installed detector, or None. The file `complete` is made last and deleted first."""
+    return next((path.parent for path in detectors_folder().glob("*/complete")), None)
+
+
+def remove_detector():
+    """Windows locks the files of a loaded runtime; clean_detectors deletes those at the next start."""
+    for path in detectors_folder().glob("*/complete"):
+        path.unlink()
+    clean_detectors()
+
+
+def clean_detectors():
+    """Delete what a removal or a stopped download left."""
+    for folder in detectors_folder().glob("*"):
+        if not (folder / "complete").exists():
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+class LocalDetector:
+    """An ONNX detector that runs on this computer: the best score of its boxes against a limit."""
+
+    def __init__(self, model, limit, runtime=None):
+        """`runtime` is the folder with onnxruntime and numpy, when they are not installed."""
+        self.model, self.limit, self.runtime = model, limit, runtime
+        self._session = None
+
+    def stop(self):
+        """A check takes less than a second."""
+
+    def __call__(self, jpg):
+        if self.runtime and str(self.runtime) not in sys.path:
+            sys.path.append(str(self.runtime))
+        import numpy
+        if self._session is None:
+            import onnxruntime
+            onnxruntime.disable_telemetry_events()  # the Windows build sends usage data by default
+            self._session = onnxruntime.InferenceSession(str(self.model), providers=["CPUExecutionProvider"])
+        image = QImage.fromData(jpg, "JPG")
+        if image.isNull():
+            raise NoAnswer("the picture is damaged.")
+        entry = self._session.get_inputs()[0]
+        h, w = entry.shape[2:]
+        # smooth, unlike Obico: thin strands stay visible, and spaghetti scores higher
+        image = image.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_RGB888)
+        rows = numpy.frombuffer(image.constBits(), numpy.uint8).reshape(h, image.bytesPerLine())
+        pixels = rows[:, :w * 3].reshape(h, w, 3).transpose(2, 0, 1)[None].astype(numpy.float32) / 255
+        scores = self._session.run(None, {entry.name: pixels})[1]
+        return "spaghetti" if scores.max() >= self.limit else GOOD
+
+
+class Check(QThread):
+    """One check of one picture by a source: a function from a JPEG to a result."""
+    done = Signal(str, str)  # the result, or "" and why
+
+    def __init__(self, source, jpg):
+        super().__init__()
+        self.source, self.jpg = source, jpg
+
+    def run(self):
+        try:
+            self.done.emit(DARK if is_dark(self.jpg) else self.source(self.jpg), "")
+        except NoAnswer as e:
+            self.done.emit("", str(e))
+        except Exception as e:  # a runtime that does not load, or its own errors
+            self.done.emit("", f"{type(e).__name__}: {e}"[:200])
+
+
+# ---------- print watcher settings ----------
+
+INTERVALS = {"detector": 30, "own": 2 * 60}  # default seconds between two checks, for each source
+INTERVAL_MENU = (("10 seconds", 10), ("20 seconds", 20), ("30 seconds", 30), ("1 minute", 60),
+                 ("2 minutes", 120), ("3 minutes", 180), ("5 minutes", 300))
+
+
+def load_watcher():
+    """The watcher settings. Each value that is missing or not valid has its default."""
+    try:
+        saved = tomllib.loads(WATCHER.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = {}
+    out = {key: saved[key] if isinstance(saved.get(key), str) else "" for key in ("source", "address", "model", "key")}
+    if out["source"] not in INTERVALS:
+        out["source"] = ""
+    for source, default in INTERVALS.items():
+        value = saved.get(f"{source}_interval")
+        out[f"{source}_interval"] = value if value in dict(INTERVAL_MENU).values() else default
+    hosts = saved.get("hosts")
+    out["hosts"] = [h for h in hosts if isinstance(h, str)] if isinstance(hosts, list) else []
+    return out
+
+
+def save_watcher(settings):
+    write_private(WATCHER, "".join(f"{k} = {json.dumps(v, ensure_ascii=False)}\n" for k, v in settings.items()))
+
+
+def make_source(settings):
+    """The source of the settings, or None when it is not set up."""
+    if settings["source"] == "own":
+        with contextlib.suppress(NoAnswer):
+            return OwnModel(*(settings[k] for k in ("address", "model", "key", "hosts")))
+    folder = installed_detector() if settings["source"] == "detector" else None
+    return LocalDetector(folder / "model.onnx", OBICO.limit, folder / "runtime") if folder else None
 
 
 def error_text(e):
@@ -1481,6 +1809,19 @@ def http_get(url, accept=None):
                                   context=ssl.create_default_context())
 
 
+def fetch(url, path, step):
+    """Download to a file. `step(bytes so far, all bytes or 0)` can raise to stop it. Gives the SHA-256."""
+    sha, got = hashlib.sha256(), 0
+    with http_get(url) as answer, open(path, "wb") as f:
+        total = int(answer.headers.get("Content-Length") or 0)
+        while chunk := answer.read(65536):
+            f.write(chunk)
+            sha.update(chunk)
+            got += len(chunk)
+            step(got, total)
+    return sha.hexdigest()
+
+
 class Updates:
     """The update rules: the newest release, the state of its update, and when the user gets a
     notification. `notified` is the last version that got one, also before a restart."""
@@ -1549,25 +1890,62 @@ class Downloader(QThread):
                 raise ValueError("The release notes give no SHA-256 for the installer.")
             if not self.release.installer:
                 raise ValueError("The release has no installer.")
-            path, sha, got, shown = folder / INSTALLER, hashlib.sha256(), 0, -1
-            with http_get(self.release.installer) as answer, open(path, "wb") as f:
-                total = int(answer.headers.get("Content-Length") or 0)
-                while chunk := answer.read(65536):
-                    if self.isInterruptionRequested():
-                        raise ValueError("The app quit.")
-                    f.write(chunk)
-                    sha.update(chunk)
-                    got += len(chunk)
-                    percent = min(100, got * 100 // total) if total else 0
-                    if percent != shown:
-                        shown = percent
-                        self.progress.emit(percent)
-            if sha.hexdigest() != digest:
+            path, shown = folder / INSTALLER, -1
+
+            def step(got, total):
+                nonlocal shown
+                if self.isInterruptionRequested():
+                    raise ValueError("The app quit.")
+                percent = min(100, got * 100 // total) if total else 0
+                if percent != shown:
+                    shown = percent
+                    self.progress.emit(percent)
+
+            if fetch(self.release.installer, path, step) != digest:
                 raise ValueError("The installer differs from its SHA-256 in the release notes.")
             self.done.emit(str(path), "")
         except (OSError, ValueError, http.client.HTTPException) as e:
             shutil.rmtree(folder, ignore_errors=True)
             self.done.emit("", str(e) or type(e).__name__)
+
+
+class DetectorInstaller(QThread):
+    """Downloads the detector and its runtime, and checks each file against its known SHA-256 before
+    use. A failure leaves nothing."""
+    progress = Signal(int)  # percent
+    done = Signal(str)  # "" or why it failed
+
+    def run(self):
+        files = detector_downloads()
+        folder = detectors_folder() / str(time.time_ns())  # never one that Windows still locks
+        whole, before, shown = sum(f.size for f in files), 0, -1
+
+        def step(got, _):
+            nonlocal shown
+            if self.isInterruptionRequested():
+                raise ValueError("The download was stopped.")
+            percent = min(100, (before + got) * 100 // whole)
+            if percent != shown:
+                shown = percent
+                self.progress.emit(percent)
+
+        try:
+            folder.mkdir(mode=0o700, parents=True)
+            for file in files:
+                wheel = file.url.endswith(".whl")
+                path = folder / ("wheel.zip" if wheel else "model.onnx")
+                if fetch(file.url, path, step) != file.sha256:
+                    raise ValueError(f"{file.url.rsplit('/', 1)[1]} differs from its known SHA-256.")
+                before += file.size
+                if wheel:
+                    with zipfile.ZipFile(path) as z:
+                        z.extractall(folder / "runtime")
+                    path.unlink()
+            (folder / "complete").touch()
+            self.done.emit("")
+        except (OSError, ValueError, http.client.HTTPException, zipfile.BadZipFile) as e:
+            shutil.rmtree(folder, ignore_errors=True)
+            self.done.emit((error_text(e) if isinstance(e, OSError) else str(e)) or type(e).__name__)
 
 
 def installer_command(path, app):
@@ -1591,6 +1969,7 @@ BTN, PAD = 28, 4
 ICON_PEN = QColor(255, 255, 255, 235)
 BAMBU_GREEN = QColor(0x00, 0xAE, 0x42)   # Bambu Studio: lamp on
 HEATING = QColor(0xFF, 0x6F, 0x00)       # Bambu Studio: heater active
+NOT_A_FAILURE = "Not a failure"
 
 
 class _XRect(ctypes.Structure):
@@ -1661,6 +2040,7 @@ class CamWidget(QWidget):
     framed = Signal(object)  # JPEG bytes
     reported = Signal(dict)
     contacted = Signal()  # a packet from the printer that is not a report
+    dismissed = Signal()  # the user selected Not a failure
 
     def __init__(self, cfg):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -1673,6 +2053,7 @@ class CamWidget(QWidget):
         self.image = self.cover = self.blur = None
         self.aspect = ASPECT
         self.text = "Starting…"
+        self.failure = ""  # the message of the print watcher
         self.hovered = None
         self.pressed = None
         self.ui = 0.0  # toolbar opacity
@@ -2065,6 +2446,45 @@ class CamWidget(QWidget):
             p.drawTiledPixmap(self.crect(), self._grain_tile())
             p.restore()
 
+    def set_failure(self, text):
+        self.failure = text
+        if not text and self.hovered == "dismiss":
+            self.hovered = None
+            self.setCursor(Qt.ArrowCursor)
+        self.update()
+
+    def _failure_font(self, weight):
+        font = QFont(self.font())
+        font.setPixelSize(12)
+        font.setWeight(weight)
+        return font
+
+    def _failure_rects(self):
+        """The failure message above the status chip, and its button."""
+        label = QFontMetricsF(self._failure_font(QFont.DemiBold)).horizontalAdvance(self.failure)
+        button = QFontMetricsF(self._failure_font(QFont.Medium)).horizontalAdvance(NOT_A_FAILURE) + 20
+        w = min(self.cw() - 20, 27 + label + 12 + button + 4)
+        box = QRectF(10, self.ch() - 10 - 24 - 8 - 32, w, 32)
+        return box, QRectF(box.right() - 4 - button, box.top() + 4, button, 24)
+
+    def _paint_failure(self, p):
+        box, button = self._failure_rects()
+        self._glass(p, box, 16)
+        p.fillPath(rounded(box, 16), QColor(150, 20, 16, 150))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 105, 97))
+        p.drawEllipse(QPointF(box.left() + 15, box.center().y()), 4, 4)
+        bold = self._failure_font(QFont.DemiBold)
+        room = QRectF(box.left() + 27, box.top(), button.left() - 8 - box.left() - 27, box.height())
+        p.setFont(bold)
+        p.setPen(ICON_PEN)
+        p.drawText(room, Qt.AlignVCenter | Qt.AlignLeft,
+                   QFontMetricsF(bold).elidedText(self.failure, Qt.ElideRight, room.width()))
+        alpha = 110 if self.pressed == "dismiss" else 80 if self.hovered == "dismiss" else 50
+        p.fillPath(rounded(button, 12), QColor(255, 255, 255, alpha))
+        p.setFont(self._failure_font(QFont.Medium))
+        p.drawText(button, Qt.AlignCenter, NOT_A_FAILURE)
+
     def set_look(self, key, level):
         setattr(self, key, level)
         self.settings.setValue(key, level)
@@ -2111,6 +2531,8 @@ class CamWidget(QWidget):
 
         if self.ui > 0.01 and self.printer:
             self._paint_printer(p, chip.right() + 6)
+        if self.failure:
+            self._paint_failure(p)
 
         # toolbar, top-right, fades in on hover
         if self.ui > 0.01:
@@ -2211,10 +2633,13 @@ class CamWidget(QWidget):
     # --- input ---
 
     def _hit(self, pos):
+        pos = QPointF(pos) - QPointF(MARGIN.left(), MARGIN.top())
+        if self.failure and self._failure_rects()[1].contains(pos):  # visible without the toolbar
+            return "dismiss"
         if self.ui < 0.5:
             return None
         for name, r in self._buttons().items():
-            if r.contains(QPointF(pos) - QPointF(MARGIN.left(), MARGIN.top())):
+            if r.contains(pos):
                 return name
         return None
 
@@ -2252,6 +2677,8 @@ class CamWidget(QWidget):
                 self.toggle_light()
             elif name == "pin":
                 self.set_on_top(not self._on_top())
+            elif name == "dismiss":
+                self.dismissed.emit()
         self.update()
 
     def mouseDoubleClickEvent(self, e):
@@ -2402,10 +2829,17 @@ class App:
         self.timelapse = Timelapse(self.new_clip, self.on_clip)
         self.model = None  # the printer model of the last status report
         self.alerts = Alerts(lambda title, text, jpg: self.notify(title, text, jpg, alert=True))
+        clean_detectors()
+        self.watcher = load_watcher()
+        self.watch = Watch(lambda title, text, jpg: self.notify(title, text, jpg, alert=True), 0)
+        self.source = None  # the model that checks; only during a print, because it can need much memory
+        self.checking = None  # the check that runs
         self.message = None  # the kind of the last notification: alert, update, failed or None
         self.widget = CamWidget(cfg)
         settings = self.widget.settings
         self.alerting = settings.value("alerts", True, type=bool)
+        self.watching = settings.value("watcher", False, type=bool) and make_source(self.watcher) is not None
+        self.set_watch_rules()
         version = app_version()  # None for a run from source: no checks, no menu items
         self.updates = Updates(version, settings.value("update/notified", "", type=str)) if version else None
         self.auto_check = settings.value("update/auto", True, type=bool)
@@ -2445,6 +2879,7 @@ class App:
         self.widget.framed.connect(self.on_frame)
         self.widget.reported.connect(self.on_report)
         self.widget.contacted.connect(self.on_contact)
+        self.widget.dismissed.connect(self.dismiss)
         for folder in frames_folder().glob("*"):  # an earlier run was killed
             clip = Clip.load(folder)
             if clip and len(clip.frames) >= FPS:
@@ -2471,11 +2906,14 @@ class App:
             self.tray.setIcon(tray_icon("capturing" if capturing else state, self.light_taskbar))
             self.tray.setToolTip(f"Bambu Cam · {'Capturing timelapse' if capturing else state.capitalize()}")
 
-    # --- timelapse and print alerts ---
+    # --- timelapse, print alerts and print watcher ---
 
     def on_frame(self, jpg):
         self.timelapse.frame(jpg, time.monotonic())
         self.alerts.frame(jpg)
+        if self.watching:
+            self.watch.frame(jpg, time.monotonic())
+            self.check_picture()
 
     def on_report(self, report):
         now = time.monotonic()
@@ -2485,11 +2923,15 @@ class App:
         self.timelapse.report(report, now)
         if self.alerting:
             self.alerts.report(report, now)
+        if self.watching:
+            self.watch.report(report, now)
         self.follow()
 
     def on_contact(self):
         if self.alerting:
             self.alerts.contact(time.monotonic())
+        if self.watching:
+            self.watch.contact(time.monotonic())
 
     def on_tick(self):
         now = time.monotonic()
@@ -2500,6 +2942,8 @@ class App:
         self.timelapse.tick(now)
         if self.alerting:
             self.alerts.tick(now)
+        if self.watching:
+            self.watch.tick(now)
         self.follow()
 
     def set_timelapse(self, mode):
@@ -2516,15 +2960,92 @@ class App:
         self.widget.settings.setValue("alerts", on)
         self.alerting = on
         self.alerts.forget()
+        self.set_watch_rules()
         self.follow()
+
+    def set_watch_rules(self):
+        self.watch.interval = self.watcher.get(f"{self.watcher['source']}_interval", 0)
+        self.watch.contact_alerts = self.alerting
+
+    def check_picture(self):
+        """Start the check that is due. One runs at a time."""
+        jpg = None if self.checking else self.watch.due()
+        if jpg is None:
+            return
+        self.source = self.source or make_source(self.watcher)
+        if self.source is None:  # the files of the detector are gone
+            self.watch.no_answer(jpg, "it is not installed.", time.monotonic())
+            return
+        self.checking = Check(self.source, jpg)
+        self.checking.done.connect(self.on_checked_picture, Qt.QueuedConnection)
+        self.checking.start()
+
+    def on_checked_picture(self, kind, reason):
+        check, self.checking = self.checking, None
+        check.wait()
+        if kind:
+            self.watch.result(check.jpg, kind, time.monotonic())
+        else:
+            self.watch.no_answer(check.jpg, reason, time.monotonic())
+        self.follow()
+
+    def set_watching(self, on):
+        """The menu toggle. The watcher needs a source first, so without one it opens the setup."""
+        if on and make_source(self.watcher) is None:
+            self.refresh_menu()  # the item is not checked
+            self.edit_watcher()
+            return
+        self.widget.settings.setValue("watcher", on)
+        self.watching = on
+        self.reset_watch()
+
+    def reset_watch(self):
+        """Start again with the settings of now. The result of a running check does not count."""
+        self.watch.forget()
+        self.set_watch_rules()
+        self.drop_source()
+        self.follow()
+        self.refresh_menu()
+
+    def drop_source(self):
+        if self.source:
+            self.source.stop()
+            self.source = None
+
+    def dismiss(self):
+        self.watch.dismiss()
+        self.follow()
+
+    def edit_watcher(self):
+        dlg = WatcherDialog(self.watcher)
+        dlg.removed.connect(self.on_detector_removed)
+        if dlg.exec() == QDialog.Accepted:
+            self.watcher = dlg.settings
+            save_watcher(self.watcher)
+            self.set_watching(True)
+
+    def on_detector_removed(self):
+        """The user removes the detector in the setup window."""
+        if self.watcher["source"] == "detector":
+            self.set_watching(False)
+        if self.checking:
+            self.checking.wait()  # it can hold the files open
+        remove_detector()
 
     def follow(self):
         """Bring the connections, the sleep of the computer, the tray and a pending quit in line."""
         is_open = self.timelapse.clip is not None
         alerts = self.alerting and not self.quitting
+        watching = self.watching and not self.quitting
         updating = self.installs and self.updates is not None and self.updates.state != "none"  # needs the print state
-        self.widget.keep(camera=is_open or (alerts and self.alerts.active),
-                         status=(self.timelapse.mode != "off" or alerts or updating) and not self.quitting)
+        self.widget.keep(camera=is_open or (alerts and self.alerts.active) or (watching and self.watch.active),
+                         status=(self.timelapse.mode != "off" or alerts or watching or updating) and not self.quitting)
+        if not (watching and self.watch.active):
+            self.drop_source()
+        failure = FAILURES.get(self.watch.failure, "")
+        if failure != self.widget.failure:
+            self.widget.set_failure(failure)
+            self.refresh_menu()
         if (updating and self.updates.state == "waiting" and not self.printing() and not is_open
                 and not self.savers and not self.quitting):
             self.download()
@@ -2772,12 +3293,16 @@ class App:
         self.widget.hide()
         self.timelapse.finish()
         self.alerts.forget()
+        self.watch.forget()
         self.refresh_menu()
         self.follow()
 
     def shutdown(self):
         """The end of the process, also at a logout. Frames that are not saved wait for the next start."""
         self.awake.set(False)
+        self.drop_source()
+        if self.checking:
+            self.checking.wait()
         for saver in self.savers:
             saver.stop()
             saver.wait()
@@ -2805,12 +3330,16 @@ class App:
                 self.timelapse.finish()
             if dlg.config != self.widget.cfg:
                 self.alerts.forget()
+                self.watch.forget()
             self.widget.cfg = dlg.config
             self.widget.reconnect()
             self.follow()
 
     def fill_menu(self, m):
         w = self.widget
+        if self.watch.failure:
+            m.addAction(NOT_A_FAILURE, self.dismiss)
+            m.addSeparator()
         item = self.updates.menu_text() if self.updates else None
         if item:
             self.update_actions = [a for a in self.update_actions if shiboken6.isValid(a)]
@@ -2867,6 +3396,11 @@ class App:
         alerts.setCheckable(True)
         alerts.setChecked(self.alerting)
         alerts.toggled.connect(self.set_alerts)
+        watcher = m.addAction("Print watcher (experimental)")
+        watcher.setCheckable(True)
+        watcher.setChecked(self.watching)
+        watcher.toggled.connect(self.set_watching)
+        m.addAction("Print watcher settings…", self.edit_watcher)
         m.addAction("Reset position", w.reset_position)
         m.addAction("Reconnect", w.reconnect).setEnabled(w.isVisible())
         m.addAction("Printer settings…", self.edit_printer)
@@ -2909,17 +3443,21 @@ def load_config():
     return cfg if cfg.get("ip") and cfg.get("access_code") else None
 
 
-def save_config(cfg):
-    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+def write_private(path, body):
+    """Write a settings file that only the user can read."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     if not WINDOWS:  # POSIX modes; on Windows the %APPDATA% ACL already limits access to the user
-        os.chmod(CONFIG.parent, 0o700)
-    body = "".join(f"{k} = {json.dumps(str(cfg[k]))}\n"
-                   for k in ("ip", "access_code", "model", "cert_sha256") if k in cfg)
-    fd = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.chmod(path.parent, 0o700)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     if not WINDOWS:
         os.fchmod(fd, 0o600)  # O_CREAT sets the mode only for a new file
-    with os.fdopen(fd, "w") as f:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(body)
+
+
+def save_config(cfg):
+    write_private(CONFIG, "".join(f"{k} = {json.dumps(str(cfg[k]))}\n"
+                                  for k in ("ip", "access_code", "model", "cert_sha256") if k in cfg))
 
 
 def model_name(serial):
@@ -3069,6 +3607,7 @@ class Probe(QThread):
 SETUP_STYLE = """
 QDialog { background: #17181c; }
 QLabel { color: #e8e8ea; font-size: 13px; }
+QLabel:disabled { color: #8a8c93; }
 QLabel#title { font-size: 18px; font-weight: 600; }
 QLabel#muted, QLabel#hint { color: #9a9ca3; font-size: 12px; }
 QLabel#preview { background: #0f1013; border: 1px solid #2c2e34; border-radius: 12px;
@@ -3111,16 +3650,19 @@ def glyph_icon(kind):
     return QIcon(pm)
 
 
+def setup_style():
+    arrow = runtime_dir() / "bambu-cam-arrow.png"
+    glyph_icon("arrow").pixmap(24, 24).save(str(arrow))
+    return SETUP_STYLE + ("QComboBox::down-arrow { image: url(%s); width: 12px; height: 12px; }" % arrow.as_posix())
+
+
 class SetupDialog(QDialog):
     """First-run (and 'Printer settings…') window: find printer, enter code, test, save."""
 
     def __init__(self, cfg=None):
         super().__init__()
         self.setWindowTitle("Connect your printer")
-        arrow = runtime_dir() / "bambu-cam-arrow.png"
-        glyph_icon("arrow").pixmap(24, 24).save(str(arrow))
-        self.setStyleSheet(SETUP_STYLE + "QComboBox::down-arrow { image: url(%s); width: 12px;"
-                           " height: 12px; }" % arrow.as_posix())
+        self.setStyleSheet(setup_style())
         self.setMinimumWidth(440)
         self.config = None
         self.codes = slicer_access_codes()
@@ -3310,6 +3852,206 @@ class SetupDialog(QDialog):
                     t.cancel()
                 t.wait(3000)
         super().done(r)
+
+
+def test_picture():
+    """A drawn JPEG of a print, for the test of a model in the setup."""
+    image = QImage(640, 360, QImage.Format_RGB32)
+    image.fill(QColor(96, 98, 104))
+    p = QPainter(image)
+    p.fillRect(0, 250, 640, 110, QColor(52, 54, 58))  # the bed
+    p.fillRect(260, 150, 120, 120, QColor(230, 120, 40))  # the print
+    p.end()
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.WriteOnly)
+    image.save(buffer, "JPG", 90)
+    return bytes(data)
+
+
+class WatcherDialog(QDialog):
+    """The setup of the print watcher: choose a source, then download or test it, and turn it on."""
+    removed = Signal()  # the user removes the downloaded detector
+
+    def __init__(self, settings):
+        super().__init__()
+        self.settings = {**settings, "hosts": list(settings["hosts"])}
+        self.worker = None  # the download, or the test of the user's own model
+        self.ask = ask
+        self.setWindowTitle("Print watcher")
+        self.setStyleSheet(setup_style())
+        self.setMinimumWidth(460)
+
+        self.source = QComboBox()
+        self.source.addItem("Download a detector", "detector")
+        self.source.addItem("Use my own model", "own")
+        self.interval = QComboBox()
+        for label, seconds in INTERVAL_MENU:
+            self.interval.addItem(label, seconds)
+
+        files = detector_downloads()
+        self.available = bool(files)
+        size = f"Download: {round(sum(f.size for f in files) / 1e6)} MB. " if files else ""
+        facts = QLabel(f"{OBICO.name} finds {OBICO.finds}. {size}Maker: {OBICO.maker}. License: {OBICO.license}.\n"
+                       "It runs on this computer and sends no pictures." if files else
+                       f"{OBICO.name} does not run on this system. Use the Bambu Cam package or your own model.",
+                       wordWrap=True)
+        self.remove_btn = QPushButton("Remove")
+        self.remove_btn.clicked.connect(self.on_remove)
+        self.detector_view = QWidget()
+        row = QHBoxLayout(self.detector_view)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(facts, 1)
+        row.addWidget(self.remove_btn, 0, Qt.AlignTop)
+
+        self.address = QLineEdit(settings["address"], placeholderText="http://localhost:11434")
+        self.model = QLineEdit(settings["model"], placeholderText="qwen3.5:4b")
+        self.key = QLineEdit(settings["key"], echoMode=QLineEdit.Password, placeholderText="Only if the server needs one")
+        self.own_view = QWidget()
+        own = QVBoxLayout(self.own_view)
+        own.setContentsMargins(0, 0, 0, 0)
+        own.setSpacing(6)
+        for label, field in (("Address", self.address), ("Model", self.model), ("Key", self.key)):
+            own.addWidget(QLabel(label))
+            own.addWidget(field)
+        own.addWidget(QLabel(
+            "It finds spaghetti and detached parts. The server needs the OpenAI chat API, and the model must see "
+            "pictures. For Ollama: install it, run “ollama pull qwen3.5:4b”, then enter the address and the model "
+            "as shown above. How well it finds failures depends on the model.", objectName="hint", wordWrap=True))
+
+        self.message = QLabel(objectName="message", wordWrap=True)
+        self.message.setMinimumHeight(34)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        self.go = QPushButton(objectName="primary", default=True)
+        self.go.clicked.connect(self.on_go)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        buttons.addWidget(cancel)
+        buttons.addWidget(self.go)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(6)
+        lay.addWidget(QLabel("Print watcher (experimental)", objectName="title"))
+        lay.addWidget(QLabel("A model checks the camera picture during a print and alerts you to a possible failure. "
+                             "It can miss failures and give false alarms.", objectName="muted", wordWrap=True))
+        lay.addSpacing(12)
+        lay.addWidget(self.source)
+        lay.addSpacing(4)
+        lay.addWidget(self.detector_view)
+        lay.addWidget(self.own_view)
+        lay.addSpacing(10)
+        lay.addWidget(QLabel("Check every"))
+        lay.addWidget(self.interval)
+        lay.addWidget(QLabel("The watcher stops while the computer sleeps.", objectName="hint"))
+        lay.addSpacing(6)
+        lay.addWidget(self.message)
+        lay.addStretch(1)
+        lay.addLayout(buttons)
+
+        self.interval.activated.connect(lambda _: self.settings.update(
+            {f"{self.source.currentData()}_interval": self.interval.currentData()}))
+        self.source.currentIndexChanged.connect(self.show_source)
+        self.source.setCurrentIndex(max(0, self.source.findData(settings["source"] or "detector")))
+        self.show_source()
+
+    def show_source(self, *_):
+        source, installed = self.source.currentData(), installed_detector() is not None
+        self.detector_view.setVisible(source == "detector")
+        self.own_view.setVisible(source == "own")
+        self.remove_btn.setVisible(installed)
+        self.interval.setCurrentIndex(self.interval.findData(self.settings[f"{source}_interval"]))
+        self.go.setText("Test and turn on" if source == "own" else "Turn on" if installed else "Download and turn on")
+        self.go.setEnabled(source == "own" or self.available)
+        self.message.clear()
+        self.adjustSize()
+
+    def set_busy(self, text):
+        """While the worker runs, only Cancel works."""
+        for w in (self.source, self.detector_view, self.own_view, self.interval, self.go):
+            w.setEnabled(not text)
+        self.message.setText(text)
+
+    def on_remove(self):
+        self.removed.emit()
+        self.show_source()
+
+    def on_go(self):
+        self.settings["source"] = self.source.currentData()
+        if self.settings["source"] == "own":
+            self.settings.update(address=self.address.text().strip(), model=self.model.text().strip(),
+                                 key=self.key.text().strip())
+            self.test()
+        elif installed_detector():
+            self.accept()
+        else:
+            self.worker = DetectorInstaller()
+            self.worker.progress.connect(lambda percent: self.message.setText(f"Downloading… {percent}%"))
+            self.worker.done.connect(self.on_installed, Qt.QueuedConnection)
+            self.set_busy("Downloading…")
+            self.worker.start()
+
+    def on_installed(self, error):
+        self.worker.wait()
+        self.worker = None
+        self.set_busy("")
+        if error:
+            self.message.setText(f"The detector is not installed. {error}")
+        else:
+            self.accept()
+
+    def test(self):
+        try:
+            source = OwnModel(*(self.settings[k] for k in ("address", "model", "key", "hosts")))
+        except NoAnswer as e:
+            self.message.setText(str(e))
+            return
+        self.worker = ModelTest(source)
+        self.worker.done.connect(self.on_tested, Qt.QueuedConnection)
+        self.set_busy("Testing the model. The first answer can take a minute or two…")
+        self.worker.start()
+
+    def on_tested(self, error):
+        self.worker.wait()
+        self.worker = None
+        self.set_busy("")
+        if isinstance(error, Unconfirmed):
+            send = "Send pictures"
+            if self.ask(f"{error.host} is on the internet. Bambu Cam will send camera pictures to it during each print.",
+                        [send, "Cancel"], default="Cancel", escape="Cancel") == send:
+                self.settings["hosts"].append(error.host)
+                self.test()
+        elif error:
+            self.message.setText(f"The test failed: {error}")
+        else:
+            self.accept()
+
+    def done(self, r):
+        worker, self.worker = self.worker, None
+        if worker:
+            worker.done.disconnect()
+            worker.requestInterruption()
+            if isinstance(worker, ModelTest):
+                worker.source.stop()
+            worker.wait()
+        super().done(r)
+
+
+class ModelTest(QThread):
+    """One test picture through the user's own model."""
+    done = Signal(object)  # None, or the NoAnswer
+
+    def __init__(self, source):
+        super().__init__()
+        self.source = source
+
+    def run(self):
+        try:
+            self.source(test_picture())
+            self.done.emit(None)
+        except NoAnswer as e:
+            self.done.emit(e)
 
 
 def ask(text, buttons, default=None, escape=None):

@@ -60,6 +60,12 @@ jobs:
         run: build/windows/venv/Scripts/python.exe packaging/test_alerts.py
       - name: Watch a print
         run: PATH="$PWD/build/windows/dist/bambu-cam:$PATH" build/windows/venv/Scripts/python.exe packaging/test_watch.py
+      - name: Ask a model about a picture
+        run: build/windows/venv/Scripts/python.exe packaging/test_watch_model.py
+      - name: Download the real detector, and check a picture with it
+        run: BAMBU_CAM_LIVE=1 build/windows/venv/Scripts/python.exe packaging/test_detector.py
+      - name: Set up the print watcher, and watch a print in the app
+        run: build/windows/venv/Scripts/python.exe packaging/test_watch_app.py
       - name: Check for updates, also against the real latest release
         run: BAMBU_CAM_LIVE=1 build/windows/venv/Scripts/python.exe packaging/test_update.py
       - name: Install and start

@@ -31,34 +31,15 @@ PICTURES = 300  # most pictures from one good print, evenly spaced
 EARLY = 10  # pictures: an alert this long before the labeled start still finds the failure
 SAME = 1  # mean difference, in gray levels, up to which a video repeats a picture
 PRINTS = 10  # least number of failed and of good prints
-OBICO_SHA256 = "0a6ebd8e30dbf6a450c50f9c0a5406f04ba7eb1c99fd5996e888c78bb383b9aa"
-LIMIT = 0.3  # score from which a picture is suspect; from the pre-check in the plan, on other prints
 
 Print = collections.namedtuple("Print", "label start end url")
 
 
-class Obico:
-    """Obico's spaghetti detector: the best score of its boxes against a limit."""
-
-    def __init__(self, path, limit):
-        import numpy
-        import onnxruntime
-        if hashlib.sha256(path.read_bytes()).hexdigest() != OBICO_SHA256:
-            raise SystemExit(f"{path} is not the tested Obico model.")
-        self.np, self.limit = numpy, limit
-        self.session = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
-        self.input = self.session.get_inputs()[0]
-
-    def __call__(self, jpg):
-        h, w = self.input.shape[2:]
-        image = bambu_cam.QImage.fromData(jpg, "JPG")
-        # smooth, unlike Obico: thin strands stay visible, and spaghetti scores higher
-        image = image.scaled(w, h, bambu_cam.Qt.IgnoreAspectRatio, bambu_cam.Qt.SmoothTransformation)
-        image = image.convertToFormat(bambu_cam.QImage.Format_RGB888)
-        rows = self.np.frombuffer(image.constBits(), self.np.uint8).reshape(h, image.bytesPerLine())
-        pixels = rows[:, :w * 3].reshape(h, w, 3).transpose(2, 0, 1)[None].astype(self.np.float32) / 255
-        scores = self.session.run(None, {self.input.name: pixels})[1]
-        return "spaghetti" if scores.max() >= self.limit else bambu_cam.GOOD
+def obico(path, limit):
+    """The detector of the app, with a model file that is checked first."""
+    if hashlib.sha256(path.read_bytes()).hexdigest() != bambu_cam.OBICO.model.sha256:
+        raise SystemExit(f"{path} is not the tested Obico model.")
+    return bambu_cam.LocalDetector(path, limit)
 
 
 def read_list(path):
@@ -168,11 +149,11 @@ def main():
     p = argparse.ArgumentParser(description="Test the Obico detector on timelapses from Bambu cameras.")
     p.add_argument("folder", type=Path, help="where the videos are, or go")
     p.add_argument("--model", type=Path, required=True)
-    p.add_argument("--limit", type=float, default=LIMIT, help=f"score of a suspect picture ({LIMIT})")
+    p.add_argument("--limit", type=float, default=bambu_cam.OBICO.limit, help="score of a suspect picture")
     a = p.parse_args()
     a.folder.mkdir(parents=True, exist_ok=True)
-    detect = Obico(a.model, a.limit)
-    print(f"Obico {OBICO_SHA256[:12]}, score limit {a.limit}\n")
+    detect = obico(a.model, a.limit)
+    print(f"Obico {bambu_cam.OBICO.model.sha256[:12]}, score limit {a.limit}\n")
 
     def load(item):
         return pictures(video_file(a.folder, item.url), item.end, PICTURES if item.label == "good" else None)
