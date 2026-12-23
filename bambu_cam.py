@@ -2455,7 +2455,7 @@ class CamWidget(QWidget):
 
     def _failure_font(self, weight):
         font = QFont(self.font())
-        font.setPixelSize(12)
+        font.setPixelSize(11)
         font.setWeight(weight)
         return font
 
@@ -2463,7 +2463,7 @@ class CamWidget(QWidget):
         """The failure message above the status chip, and its button."""
         label = QFontMetricsF(self._failure_font(QFont.DemiBold)).horizontalAdvance(self.failure)
         button = QFontMetricsF(self._failure_font(QFont.Medium)).horizontalAdvance(NOT_A_FAILURE) + 20
-        w = min(self.cw() - 20, 27 + label + 12 + button + 4)
+        w = min(self.cw() - 20, 14 + label + 10 + button + 4)
         box = QRectF(10, self.ch() - 10 - 24 - 8 - 32, w, 32)
         return box, QRectF(box.right() - 4 - button, box.top() + 4, button, 24)
 
@@ -2471,11 +2471,8 @@ class CamWidget(QWidget):
         box, button = self._failure_rects()
         self._glass(p, box, 16)
         p.fillPath(rounded(box, 16), QColor(150, 20, 16, 150))
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 105, 97))
-        p.drawEllipse(QPointF(box.left() + 15, box.center().y()), 4, 4)
         bold = self._failure_font(QFont.DemiBold)
-        room = QRectF(box.left() + 27, box.top(), button.left() - 8 - box.left() - 27, box.height())
+        room = QRectF(box.left() + 14, box.top(), button.left() - 8 - box.left() - 14, box.height())
         p.setFont(bold)
         p.setPen(ICON_PEN)
         p.drawText(room, Qt.AlignVCenter | Qt.AlignLeft,
@@ -3880,7 +3877,6 @@ class WatcherDialog(QDialog):
         self.ask = ask
         self.setWindowTitle("Print watcher")
         self.setStyleSheet(setup_style())
-        self.setMinimumWidth(460)
 
         self.source = QComboBox()
         self.source.addItem("Download a detector", "detector")
@@ -3964,14 +3960,19 @@ class WatcherDialog(QDialog):
         self.interval.setCurrentIndex(self.interval.findData(self.settings[f"{source}_interval"]))
         self.go.setText("Test and turn on" if source == "own" else "Turn on" if installed else "Download and turn on")
         self.go.setEnabled(source == "own" or self.available)
-        self.message.clear()
-        self.adjustSize()
+        self.say("")
+
+    def say(self, text):
+        """Show a message, and fit the window to its wrapped texts."""
+        self.message.setText(text)
+        self.layout().activate()
+        self.setFixedSize(460, self.layout().totalHeightForWidth(460))
 
     def set_busy(self, text):
         """While the worker runs, only Cancel works."""
         for w in (self.source, self.detector_view, self.own_view, self.interval, self.go):
             w.setEnabled(not text)
-        self.message.setText(text)
+        self.say(text)
 
     def on_remove(self):
         self.removed.emit()
@@ -3987,7 +3988,7 @@ class WatcherDialog(QDialog):
             self.accept()
         else:
             self.worker = DetectorInstaller()
-            self.worker.progress.connect(lambda percent: self.message.setText(f"Downloading… {percent}%"))
+            self.worker.progress.connect(lambda percent: self.say(f"Downloading… {percent}%"))
             self.worker.done.connect(self.on_installed, Qt.QueuedConnection)
             self.set_busy("Downloading…")
             self.worker.start()
@@ -3997,7 +3998,7 @@ class WatcherDialog(QDialog):
         self.worker = None
         self.set_busy("")
         if error:
-            self.message.setText(f"The detector is not installed. {error}")
+            self.say(f"The detector is not installed. {error}")
         else:
             self.accept()
 
@@ -4005,7 +4006,7 @@ class WatcherDialog(QDialog):
         try:
             source = OwnModel(*(self.settings[k] for k in ("address", "model", "key", "hosts")))
         except NoAnswer as e:
-            self.message.setText(str(e))
+            self.say(str(e))
             return
         self.worker = ModelTest(source)
         self.worker.done.connect(self.on_tested, Qt.QueuedConnection)
@@ -4023,7 +4024,7 @@ class WatcherDialog(QDialog):
                 self.settings["hosts"].append(error.host)
                 self.test()
         elif error:
-            self.message.setText(f"The test failed: {error}")
+            self.say(f"The test failed: {error}")
         else:
             self.accept()
 

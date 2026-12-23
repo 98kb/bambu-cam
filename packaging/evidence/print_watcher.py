@@ -20,6 +20,7 @@ sys.path[:0] = [os.getcwd(), str(Path(__file__).resolve().parents[1])]
 import bambu_cam  # noqa: E402
 import tangle  # noqa: E402
 from PySide6.QtCore import QPoint  # noqa: E402
+from PySide6.QtGui import QCursor  # noqa: E402
 
 SETTINGS = bambu_cam.QSettings
 bambu_cam.QSettings = lambda *_: SETTINGS(str(TMP / "settings.ini"), SETTINGS.IniFormat)
@@ -53,6 +54,7 @@ app.show()
 app.widget.move(300, 200)
 app.widget.image, app.widget.text = bambu_cam.QImage.fromData(picture, "JPG"), ""
 app.widget._rebuild()
+QCursor.setPos(5, 5)  # no toolbar
 settle(0.5)
 show_menu("1-menu")
 grab("4-camera", app.widget.geometry())
@@ -63,6 +65,7 @@ if not hasattr(bambu_cam, "WatcherDialog"):
 
 app.hide()
 app.clock.stop()
+bambu_cam.detector_downloads = lambda: (bambu_cam.OBICO.model, *bambu_cam.RUNTIMES["linux", "x86_64", (3, 12)])
 for number, source in ((2, "detector"), (3, "own")):
     window = bambu_cam.WatcherDialog({**bambu_cam.load_watcher(), "source": source})
     window.move(200, 60)
@@ -72,6 +75,7 @@ for number, source in ((2, "detector"), (3, "own")):
     window.reject()
 
 app.show()
+app.widget.text, app.watching = "", True
 app.watch.interval, now = 30, time.monotonic()
 app.watch.report({"_session": 1, "subtask_name": "Benchy.3mf", "gcode_state": "RUNNING", "mc_percent": 42}, now)
 for _ in range(2):  # a suspect check, and the one that confirms it

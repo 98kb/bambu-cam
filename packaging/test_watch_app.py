@@ -206,7 +206,7 @@ def test_app():
         box, button = widget._failure_rects()
         toolbar = widget._toolbar_rect()
         check(box.contains(button) and widget.crect().contains(box.toRect()) and box.top() > toolbar.bottom()
-              and button.left() > box.left() + 80, f"the message at {width} pixels: {box} {button}")
+              and button.left() > box.left() + 100, f"the message at {width} pixels: {box} {button}")
     check(widget.ui == 0, "the pointer is over the window")
     click(widget, button.center())
     check(not widget.failure and app.watch.dismissed and moves == [], "a click on Not a failure")
