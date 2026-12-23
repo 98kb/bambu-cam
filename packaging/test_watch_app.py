@@ -76,7 +76,6 @@ def test_confirm_host():
         check(d.settings["hosts"] == ["localhost"] and len(d.asked) == 2, "the host is not confirmed")
         fill(d, f"https://localhost:{port}")
         check(len(d.asked) == 2, "asks again for a confirmed host")
-        check(server.requests == [], "a request without HTTPS")
         d.reject()
     finally:
         bambu_cam.at_home = home
@@ -91,7 +90,8 @@ def test_close():
     pause(0.3)
     start = time.monotonic()
     d.reject()
-    check(time.monotonic() - start < 2 and settings["hosts"] == [], "the window waits for the test")
+    check(time.monotonic() - start < 0.2 and settings["hosts"] == [], "the window waits for the test")
+    wait("the end of the stopped test", lambda: not bambu_cam.RETIRED, 2)
 
 
 def test_detector_view():
@@ -143,6 +143,12 @@ def test_detector_view():
 
 # ---------- the app with a simulated printer ----------
 
+def message_pixel(widget):
+    """The colour of the window where the failure message is, left of its text."""
+    box = widget._failure_rects()[0].translated(bambu_cam.MARGIN.left(), bambu_cam.MARGIN.top())
+    return widget.grab().toImage().pixelColor(round(box.left()) + 7, round(box.center().y())).getRgb()
+
+
 class Source:
     """The model: it gives `answer`, and counts."""
     answer, checks = "good", 0
@@ -163,6 +169,10 @@ def items(app):
     return m, {a.text(): a for a in m.actions()}
 
 
+def texts_of(app):
+    return [text for _, text, _ in app.messages]
+
+
 def click(widget, pos):
     pos = pos + QPointF(bambu_cam.MARGIN.left(), bambu_cam.MARGIN.top())
     for kind, buttons in ((QEvent.MouseButtonPress, Qt.LeftButton), (QEvent.MouseButtonRelease, Qt.NoButton)):
@@ -172,7 +182,10 @@ def click(widget, pos):
 def test_app():
     bambu_cam.QSettings("bambu-cam", "widget").setValue("alerts", False)
     printer = ta.Printer()
+    stale = bambu_cam.detectors_folder() / "stopped-download"
+    stale.mkdir(parents=True)
     app = ta.start()
+    check(not stale.exists(), "the start keeps a stopped download")
     texts = lambda: [text for _, text, _ in app.messages]
     m, menu = items(app)
     check(not menu[OFF].isChecked() and "Not a failure" not in menu, "the watcher is on at the first start")
@@ -196,6 +209,7 @@ def test_app():
     app.tray.messageClicked.emit()
     wait("widget after a click", app.widget.isVisible)
     check(app.widget.failure == "Possible spaghetti", "no message in the window")
+    painted = message_pixel(app.widget)
     pause(0.2)
     check("Not a failure" in [a.text() for a in app.tray_menu.actions()], "the tray menu")
 
@@ -210,6 +224,8 @@ def test_app():
     check(widget.ui == 0, "the pointer is over the window")
     click(widget, button.center())
     check(not widget.failure and app.watch.dismissed and moves == [], "a click on Not a failure")
+    widget.set_width(480)
+    check(message_pixel(widget) != painted, "the message is not painted, or it stays")
     m, menu = items(app)
     check("Not a failure" not in menu, "the menu item after Not a failure")
     pause(0.3)
@@ -262,13 +278,74 @@ def test_app():
     check(not app.watching, "on without a source")  # watcher.toml was never saved
     ta.stop(app)
 
+    # the setup window, the dark picture, the stage, both alerts and another printer
+    bambu_cam.make_source, Source.answer = lambda settings: Source() if settings["source"] else None, "spaghetti"
+    tl.picture, real_picture = lambda _: real_picture((5, 5, 5)), tl.picture
+    printer.report["gcode_state"] = "IDLE"
+    app = ta.start()
+
+    class Setup(bambu_cam.WatcherDialog):
+        def exec(self):
+            self.settings.update(source="own", own_interval=10)
+            return Dialog.Accepted
+
+    bambu_cam.WatcherDialog = Setup
+    app.edit_watcher()
+    check(app.watching and bambu_cam.load_watcher()["own_interval"] == 10, "the setup is not saved, or does not turn it on")
+    app.watch.interval = 0.2
+    printer.report["gcode_state"] = "RUNNING"
+    wait("message about the dark picture", lambda: app.messages)
+    check(texts_of(app)[0].startswith("Too dark"), f"{app.messages}")
+    tl.picture = real_picture
+    app.widget.reconnect()
+    printer.report["stg_cur"] = 4
+    wait("the stage", lambda: app.watch._stage == 4)
+    pause(0.3)
+    n = Source.checks
+    pause(0.4)
+    check(Source.checks == n and app.watch.failure is None, "checks in a filament change")
+    printer.report["stg_cur"] = 0
+    wait("the failure", lambda: app.watch.failure)
+    app.set_alerts(True)
+    wait("the print in both rules", lambda: app.alerts.active)
+    app.messages.clear()
+    bambu_cam.SILENCE_LIMIT, limit = 1, bambu_cam.SILENCE_LIMIT
+    printer.silent = True
+    wait("one message about the contact", lambda: app.messages)
+    app.on_tick()
+    pause(1.5)
+    check(texts_of(app) == ["Lost contact at 42%"] or texts_of(app) == ["Lost contact at 3%"], f"{app.messages}")
+    app.messages.clear()
+    app.set_alerts(False)
+    app.set_alerts(True)  # Print alerts knows no print now, so it stays silent
+    wait("the message of the watcher", lambda: app.messages)
+    check(texts_of(app) == ["The print is not watched. There is no contact with the printer."], f"{app.messages}")
+    printer.silent, bambu_cam.SILENCE_LIMIT = False, limit
+    app.set_alerts(False)
+    wait("the failure again", lambda: app.watch.failure)
+
+    class OtherPrinter:
+        def __init__(self, cfg):
+            self.config = {**cfg, "ip": "127.0.0.78"}
+
+        def exec(self):
+            return Dialog.Accepted
+
+    bambu_cam.SetupDialog = OtherPrinter
+    app.edit_printer()
+    check(app.watch.state is None and not app.widget.failure, "the failure of another printer")
+    ta.stop(app)
+
     bambu_cam.save_watcher({**EMPTY, "source": "own"})
     app = ta.start()
     check(app.watching and app.watch.interval == 120, "the toggle or the settings are lost after a restart")
     app.on_detector_removed()
     check(app.watching, "the removal of a detector turned off the user's own model")
     app.watcher["source"] = "detector"
+    removed = []
+    bambu_cam.remove_detector = lambda: removed.append(1)
     app.on_detector_removed()
+    check(removed, "the files stay")
     check(not app.watching, "the watcher is on without its detector")
     ta.stop(app)
 

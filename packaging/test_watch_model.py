@@ -126,7 +126,7 @@ def test_failures():
     check(reason(lambda: ask(Server(status=404, body=json.dumps(error)), key="sk-1"))
           == "127.0.0.1 says: model 'm' not found key … used", "the message of the server")
     check(reason(lambda: ask(Server(status=401, body="<html>"))) == "127.0.0.1 says: error 401", "no message")
-    for body in ("<html>", "[]", '{"choices": []}', '{"choices": [{"message": null}]}'):
+    for body in ("<html>", "[" * 200000, "[]", '{"choices": []}', '{"choices": [{"message": null}]}'):
         check("OpenAI" in reason(lambda: ask(Server(body=body))), body)
     with socket.create_server(("127.0.0.1", 0)) as s:
         port = s.getsockname()[1]

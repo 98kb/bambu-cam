@@ -35,6 +35,7 @@ import errno
 import getpass
 import hashlib
 import http.client
+import io
 import ipaddress
 import itertools
 import json
@@ -1153,6 +1154,9 @@ class Watch:
         elif state != self.state:
             self._pause()
         self.state, self._stage = state, report.get("stg_cur")
+        if self._stage not in PRINTING_STAGES:
+            self._picture = self._check = None
+            self._suspect = False
         self._name, self._percent = report.get("subtask_name") or "", round(report.get("mc_percent") or 0)
 
     def frame(self, jpg, now):
@@ -1269,6 +1273,38 @@ def parse_answer(text):
     return WORDS[word.upper()]
 
 
+class PatientSocket(io.RawIOBase):
+    """A socket for http.client. Its wait for an answer ends at a deadline, or when `stopped()` is
+    true: on Windows, another thread cannot end a read."""
+
+    def __init__(self, sock, stopped):
+        self._sock, self._stopped = sock, stopped
+        self._deadline = time.monotonic() + ANSWER_LIMIT
+
+    def sendall(self, data):
+        self._sock.settimeout(30)
+        self._sock.sendall(data)
+
+    def makefile(self, *_):
+        return io.BufferedReader(self)
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        self._sock.settimeout(0.25)
+        while True:
+            if self._stopped():
+                raise NoAnswer("the check was stopped.")
+            if time.monotonic() > self._deadline:
+                raise TimeoutError
+            with contextlib.suppress(TimeoutError):
+                return self._sock.recv_into(buffer)
+
+    def close(self):
+        """http.client closes this before it reads the body. The caller closes the real socket."""
+
+
 class OwnModel:
     """The user's own vision model, through the OpenAI-compatible chat API. It connects only to an
     address that it checked: a proxy, a redirect or a second name lookup could lead elsewhere."""
@@ -1292,17 +1328,11 @@ class OwnModel:
             raise NoAnswer("The address is not valid.")
         self.path = path + "/chat/completions"
         self._extra = {"reasoning_effort": "none"}  # reasoning takes minutes on a home computer
-        self._socket = None
         self._stopped = False
 
     def stop(self):
         """End a check that runs, for good."""
         self._stopped = True
-        self._close()
-
-    def _close(self):
-        with contextlib.suppress(OSError, AttributeError):  # not connected
-            self._socket.shutdown(socket.SHUT_RDWR)
 
     def _connect(self):
         try:
@@ -1317,6 +1347,8 @@ class OwnModel:
             if self.host not in self.hosts:
                 raise Unconfirmed(self.host)
         for family, kind, protocol, _, address in found:
+            if self._stopped:
+                raise NoAnswer("the check was stopped.")
             s = socket.socket(family, kind, protocol)
             s.settimeout(10)
             try:
@@ -1325,14 +1357,12 @@ class OwnModel:
                 s.close()
                 error = e
                 continue
-            self._socket = s  # stop() can close it from here on
             if self.secure:
                 try:
-                    self._socket = s = ssl.create_default_context().wrap_socket(s, server_hostname=self.host)
+                    s = ssl.create_default_context().wrap_socket(s, server_hostname=self.host)
                 except BaseException:
                     s.close()
                     raise
-            s.settimeout(ANSWER_LIMIT)
             return s
         raise error
 
@@ -1352,40 +1382,28 @@ class OwnModel:
         ]}]}).encode()
         headers = {"Content-Type": "application/json", "User-Agent": "bambu-cam",
                    **({"Authorization": f"Bearer {self.key}"} if self.key else {})}
-        late = threading.Event()
-        timer = threading.Timer(ANSWER_LIMIT, lambda: (late.set(), self._close()))  # also for a server that drips
-        timer.daemon = True
         kind = http.client.HTTPSConnection if self.secure else http.client.HTTPConnection
         connection = kind(self.host, self.port)
         try:
-            connection.sock = self._connect()
-            timer.start()
-            if self._stopped:
-                raise NoAnswer("the check was stopped.")
-            connection.request("POST", self.path, body, headers)
-            answer = connection.getresponse()
-            data = answer.read(ANSWER_SIZE)
-            if late.is_set():
-                raise TimeoutError
-            return answer.status, data
+            with self._connect() as s:
+                connection.sock = PatientSocket(s, lambda: self._stopped)
+                connection.request("POST", self.path, body, headers)
+                answer = connection.getresponse()
+                return answer.status, answer.read(ANSWER_SIZE)
         except ssl.SSLCertVerificationError as e:
             raise NoAnswer(f"the certificate of {self.host} is not valid: {e.verify_message}.") from None
         except (OSError, http.client.HTTPException) as e:
-            if late.is_set() or isinstance(e, TimeoutError):
+            if isinstance(e, TimeoutError):
                 raise NoAnswer(f"{self.host} did not answer in time.") from None
             reason = error_text(e) if isinstance(e, OSError) else ""
             raise NoAnswer(f"no connection to {self.host}{f' ({reason})' if reason else ''}.") from None
-        finally:
-            timer.cancel()
-            connection.close()
-            self._socket = None
 
     def _result(self, status, data):
         if 300 <= status < 400:
             raise NoAnswer(f"{self.host} points to another address. Enter that address.")
         try:
             data = json.loads(data)
-        except ValueError:
+        except (ValueError, RecursionError):
             data = None
         if status != 200:
             error = data.get("error") if isinstance(data, dict) else None
@@ -1491,7 +1509,7 @@ class LocalDetector:
 
 class Check(QThread):
     """One check of one picture by a source: a function from a JPEG to a result."""
-    done = Signal(str, str)  # the result, or "" and why
+    done = Signal(object)  # the result, or the NoAnswer
 
     def __init__(self, source, jpg):
         super().__init__()
@@ -1499,11 +1517,22 @@ class Check(QThread):
 
     def run(self):
         try:
-            self.done.emit(DARK if is_dark(self.jpg) else self.source(self.jpg), "")
+            self.done.emit(DARK if is_dark(self.jpg) else self.source(self.jpg))
         except NoAnswer as e:
-            self.done.emit("", str(e))
+            self.done.emit(e)
         except Exception as e:  # a runtime that does not load, or its own errors
-            self.done.emit("", f"{type(e).__name__}: {e}"[:200])
+            self.done.emit(NoAnswer(f"{type(e).__name__}: {e}"[:200]))
+
+
+RETIRED = set()  # threads that nobody waits for, until they end
+
+
+def retire(thread):
+    """Let a stopped thread end by itself: a connection attempt can hold it for some seconds."""
+    RETIRED.add(thread)
+    thread.finished.connect(lambda: RETIRED.discard(thread))
+    if thread.isFinished():
+        RETIRED.discard(thread)
 
 
 # ---------- print watcher settings ----------
@@ -1584,6 +1613,14 @@ def move_video(part, folder, job, date):
         return
 
 
+def to_jpeg(image, quality):
+    data = QByteArray()
+    buffer = QBuffer(data)
+    buffer.open(QIODevice.WriteOnly)
+    image.save(buffer, "JPG", quality)
+    return bytes(data)
+
+
 def moved(jpg, shift, cut):
     """The picture moved by `shift` (parts of its width) and zoomed so that a move of up to `cut`
     leaves no empty edge. The zoom is the same for each frame of a video, so its edges stay still."""
@@ -1595,11 +1632,7 @@ def moved(jpg, shift, cut):
     cw, ch = w / zoom, h / zoom
     area = QRectF((w - cw) / 2 + shift[0] * w, (h - ch) / 2 + shift[1] * w, cw, ch).toRect().intersected(image.rect())
     out = image.copy(area).scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-    data = QByteArray()
-    buffer = QBuffer(data)
-    buffer.open(QIODevice.WriteOnly)
-    out.save(buffer, "JPG", 95)
-    return bytes(data)
+    return to_jpeg(out, 95)
 
 
 class Saver(QThread):
@@ -1809,17 +1842,27 @@ def http_get(url, accept=None):
                                   context=ssl.create_default_context())
 
 
-def fetch(url, path, step):
-    """Download to a file. `step(bytes so far, all bytes or 0)` can raise to stop it. Gives the SHA-256."""
-    sha, got = hashlib.sha256(), 0
+def fetch(thread, url, path, before=0, whole=0):
+    """Download to a file, and give its SHA-256. The thread emits `progress` in percent of `whole`, or
+    of this file, after `before` bytes of other files. Its interruption stops the download."""
+    sha, got, shown = hashlib.sha256(), before, -1
     with http_get(url) as answer, open(path, "wb") as f:
-        total = int(answer.headers.get("Content-Length") or 0)
+        whole = whole or int(answer.headers.get("Content-Length") or 0)
         while chunk := answer.read(65536):
+            stop_if_interrupted(thread)
             f.write(chunk)
             sha.update(chunk)
             got += len(chunk)
-            step(got, total)
+            percent = min(100, got * 100 // whole) if whole else 0
+            if percent != shown:
+                shown = percent
+                thread.progress.emit(percent)
     return sha.hexdigest()
+
+
+def stop_if_interrupted(thread):
+    if thread.isInterruptionRequested():
+        raise ValueError("The download was stopped.")
 
 
 class Updates:
@@ -1890,18 +1933,8 @@ class Downloader(QThread):
                 raise ValueError("The release notes give no SHA-256 for the installer.")
             if not self.release.installer:
                 raise ValueError("The release has no installer.")
-            path, shown = folder / INSTALLER, -1
-
-            def step(got, total):
-                nonlocal shown
-                if self.isInterruptionRequested():
-                    raise ValueError("The app quit.")
-                percent = min(100, got * 100 // total) if total else 0
-                if percent != shown:
-                    shown = percent
-                    self.progress.emit(percent)
-
-            if fetch(self.release.installer, path, step) != digest:
+            path = folder / INSTALLER
+            if fetch(self, self.release.installer, path) != digest:
                 raise ValueError("The installer differs from its SHA-256 in the release notes.")
             self.done.emit(str(path), "")
         except (OSError, ValueError, http.client.HTTPException) as e:
@@ -1918,29 +1951,20 @@ class DetectorInstaller(QThread):
     def run(self):
         files = detector_downloads()
         folder = detectors_folder() / str(time.time_ns())  # never one that Windows still locks
-        whole, before, shown = sum(f.size for f in files), 0, -1
-
-        def step(got, _):
-            nonlocal shown
-            if self.isInterruptionRequested():
-                raise ValueError("The download was stopped.")
-            percent = min(100, (before + got) * 100 // whole)
-            if percent != shown:
-                shown = percent
-                self.progress.emit(percent)
-
+        whole, before = sum(f.size for f in files), 0
         try:
             folder.mkdir(mode=0o700, parents=True)
             for file in files:
                 wheel = file.url.endswith(".whl")
                 path = folder / ("wheel.zip" if wheel else "model.onnx")
-                if fetch(file.url, path, step) != file.sha256:
+                if fetch(self, file.url, path, before, whole) != file.sha256:
                     raise ValueError(f"{file.url.rsplit('/', 1)[1]} differs from its known SHA-256.")
                 before += file.size
                 if wheel:
                     with zipfile.ZipFile(path) as z:
                         z.extractall(folder / "runtime")
                     path.unlink()
+            stop_if_interrupted(self)
             (folder / "complete").touch()
             self.done.emit("")
         except (OSError, ValueError, http.client.HTTPException, zipfile.BadZipFile) as e:
@@ -2836,7 +2860,7 @@ class App:
         settings = self.widget.settings
         self.alerting = settings.value("alerts", True, type=bool)
         self.watching = settings.value("watcher", False, type=bool) and make_source(self.watcher) is not None
-        self.set_watch_rules()
+        self.reset_interval()
         version = app_version()  # None for a run from source: no checks, no menu items
         self.updates = Updates(version, settings.value("update/notified", "", type=str)) if version else None
         self.auto_check = settings.value("update/auto", True, type=bool)
@@ -2940,6 +2964,7 @@ class App:
         if self.alerting:
             self.alerts.tick(now)
         if self.watching:
+            self.watch.contact_alerts = self.alerting and self.alerts.active
             self.watch.tick(now)
         self.follow()
 
@@ -2957,12 +2982,7 @@ class App:
         self.widget.settings.setValue("alerts", on)
         self.alerting = on
         self.alerts.forget()
-        self.set_watch_rules()
         self.follow()
-
-    def set_watch_rules(self):
-        self.watch.interval = self.watcher.get(f"{self.watcher['source']}_interval", 0)
-        self.watch.contact_alerts = self.alerting
 
     def check_picture(self):
         """Start the check that is due. One runs at a time."""
@@ -2977,13 +2997,13 @@ class App:
         self.checking.done.connect(self.on_checked_picture, Qt.QueuedConnection)
         self.checking.start()
 
-    def on_checked_picture(self, kind, reason):
+    def on_checked_picture(self, result):
         check, self.checking = self.checking, None
         check.wait()
-        if kind:
-            self.watch.result(check.jpg, kind, time.monotonic())
+        if isinstance(result, NoAnswer):
+            self.watch.no_answer(check.jpg, str(result), time.monotonic())
         else:
-            self.watch.no_answer(check.jpg, reason, time.monotonic())
+            self.watch.result(check.jpg, result, time.monotonic())
         self.follow()
 
     def set_watching(self, on):
@@ -2999,10 +3019,13 @@ class App:
     def reset_watch(self):
         """Start again with the settings of now. The result of a running check does not count."""
         self.watch.forget()
-        self.set_watch_rules()
+        self.reset_interval()
         self.drop_source()
         self.follow()
         self.refresh_menu()
+
+    def reset_interval(self):
+        self.watch.interval = self.watcher.get(f"{self.watcher['source']}_interval", 0)
 
     def drop_source(self):
         if self.source:
@@ -3020,13 +3043,14 @@ class App:
             self.watcher = dlg.settings
             save_watcher(self.watcher)
             self.set_watching(True)
+        dlg.deleteLater()
 
     def on_detector_removed(self):
         """The user removes the detector in the setup window."""
         if self.watcher["source"] == "detector":
             self.set_watching(False)
-        if self.checking:
-            self.checking.wait()  # it can hold the files open
+        if self.checking and isinstance(self.checking.source, LocalDetector):
+            self.checking.wait()  # it holds the files open, for less than a second
         remove_detector()
 
     def follow(self):
@@ -3298,8 +3322,8 @@ class App:
         """The end of the process, also at a logout. Frames that are not saved wait for the next start."""
         self.awake.set(False)
         self.drop_source()
-        if self.checking:
-            self.checking.wait()
+        for thread in [*RETIRED, *filter(None, [self.checking])]:
+            thread.wait()  # at most one pending connect timeout
         for saver in self.savers:
             saver.stop()
             saver.wait()
@@ -3859,11 +3883,7 @@ def test_picture():
     p.fillRect(0, 250, 640, 110, QColor(52, 54, 58))  # the bed
     p.fillRect(260, 150, 120, 120, QColor(230, 120, 40))  # the print
     p.end()
-    data = QByteArray()
-    buffer = QBuffer(data)
-    buffer.open(QIODevice.WriteOnly)
-    image.save(buffer, "JPG", 90)
-    return bytes(data)
+    return to_jpeg(image, 90)
 
 
 class WatcherDialog(QDialog):
@@ -3915,7 +3935,7 @@ class WatcherDialog(QDialog):
             "pictures. For Ollama: install it, run “ollama pull qwen3.5:4b”, then enter the address and the model "
             "as shown above. How well it finds failures depends on the model.", objectName="hint", wordWrap=True))
 
-        self.message = QLabel(objectName="message", wordWrap=True)
+        self.message = QLabel(objectName="message", wordWrap=True, textFormat=Qt.PlainText)  # can hold text of a server
         self.message.setMinimumHeight(34)
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
@@ -4008,23 +4028,23 @@ class WatcherDialog(QDialog):
         except NoAnswer as e:
             self.say(str(e))
             return
-        self.worker = ModelTest(source)
+        self.worker = Check(source, test_picture())
         self.worker.done.connect(self.on_tested, Qt.QueuedConnection)
         self.set_busy("Testing the model. The first answer can take a minute or two…")
         self.worker.start()
 
-    def on_tested(self, error):
+    def on_tested(self, result):
         self.worker.wait()
         self.worker = None
         self.set_busy("")
-        if isinstance(error, Unconfirmed):
+        if isinstance(result, Unconfirmed):
             send = "Send pictures"
-            if self.ask(f"{error.host} is on the internet. Bambu Cam will send camera pictures to it during each print.",
+            if self.ask(f"{result.host} is on the internet. Bambu Cam will send camera pictures to it during each print.",
                         [send, "Cancel"], default="Cancel", escape="Cancel") == send:
-                self.settings["hosts"].append(error.host)
+                self.settings["hosts"].append(result.host)
                 self.test()
-        elif error:
-            self.say(f"The test failed: {error}")
+        elif isinstance(result, NoAnswer):
+            self.say(f"The test failed: {result}")
         else:
             self.accept()
 
@@ -4033,26 +4053,10 @@ class WatcherDialog(QDialog):
         if worker:
             worker.done.disconnect()
             worker.requestInterruption()
-            if isinstance(worker, ModelTest):
+            if isinstance(worker, Check):
                 worker.source.stop()
-            worker.wait()
+            retire(worker)
         super().done(r)
-
-
-class ModelTest(QThread):
-    """One test picture through the user's own model."""
-    done = Signal(object)  # None, or the NoAnswer
-
-    def __init__(self, source):
-        super().__init__()
-        self.source = source
-
-    def run(self):
-        try:
-            self.source(test_picture())
-            self.done.emit(None)
-        except NoAnswer as e:
-            self.done.emit(e)
 
 
 def ask(text, buttons, default=None, escape=None):

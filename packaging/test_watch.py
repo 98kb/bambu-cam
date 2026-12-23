@@ -179,6 +179,18 @@ def test_state():
         check(p.checks, f"no check in stage {stage}")
 
     p = Print()
+    p.until_check(BAD)
+    p.rules.frame(b"jpg", p.now)
+    for _ in range(bambu_cam.QUICK_CHECK):
+        p.now += 1
+        p.rules.tick(p.now)
+    jpg = p.rules.due()
+    p.rules.frame(b"next", p.now)
+    p.say(stg_cur=4)  # a filament change starts during the second check
+    p.rules.result(jpg, BAD, p.now)
+    check(jpg and p.sent == [] and p.rules.due() is None, "an alert or a check in a filament change")
+
+    p = Print()
     p.rules.frame(b"jpg", p.now)
     jpg = p.rules.due()
     check(jpg == b"jpg" and p.rules.due() is None, "two checks at a time")
