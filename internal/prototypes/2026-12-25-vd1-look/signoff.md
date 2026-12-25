@@ -37,7 +37,21 @@ The owner named the direction they liked, and gave no separate reason against th
 
 ## Qt match
 
-Open. R16 asks for a real Qt render that the owner accepts before VD2 starts.
+Rendered. Waiting for the owner's verdict. R16 asks for it before VD2 starts.
+
+`qt/render.py` draws the look with Qt Widgets. In each picture the prototype is on
+the left and Qt is on the right:
+
+- `qt/compare-camera.jpg`: at rest, on hover, and a failed print, at 2x scale.
+- `qt/compare-dialog.jpg`: the connect dialog in three states, at 2x scale.
+- `qt/compare-normal-size.png`: hover and the dialog, at 1x scale.
+
+Known differences: the arrows in the hint text are bolder in Qt, some text and
+fields sit about 1 px away, and the Qt dialog has no frame because the desktop
+draws it.
+
+Not tested: Windows, the native window frame, hover and focus on the Qt dialog
+controls, and motion.
 
 ## Proposed changes outside this directory
 
