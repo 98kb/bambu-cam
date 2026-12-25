@@ -1,0 +1,8 @@
+/* Each font is under the SIL Open Font License; the licences are beside the files. */
+@font-face { font-family: Instrument; src: url(instrument-sans-latin.woff2) format("woff2"); font-weight: 400 700; }
+@font-face { font-family: Bricolage; src: url(bricolage-grotesque-latin.woff2) format("woff2"); font-weight: 200 800; }
+@font-face { font-family: B612; src: url(b612-400.woff2) format("woff2"); font-weight: 400; }
+@font-face { font-family: B612; src: url(b612-700.woff2) format("woff2"); font-weight: 700; }
+@font-face { font-family: "B612 Mono"; src: url(b612-mono-400.woff2) format("woff2"); font-weight: 400; }
+@font-face { font-family: "B612 Mono"; src: url(b612-mono-700.woff2) format("woff2"); font-weight: 700; }
+@font-face { font-family: Unbounded; src: url(unbounded.woff2) format("woff2"); font-weight: 200 900; }

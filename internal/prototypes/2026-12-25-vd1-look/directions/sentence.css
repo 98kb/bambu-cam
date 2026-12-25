@@ -1,0 +1,55 @@
+.look-sentence { --accent: #ff7a1f; --accent-hover: #ff8f42; --on-accent: #1f0e03; --sheet: #fbfaf8; --ink: #211e1b; --soft: #67605a; --well: #efece8; --well-line: #8d857d; --focus: #211e1b; --ease: cubic-bezier(.22, 1, .36, 1); font-family: Instrument, sans-serif; }
+.look-sentence[data-theme=dark] { --sheet: #242220; --ink: #f6f2ee; --soft: #b3aaa2; --well: #34312e; --well-line: #847b73; --focus: #f6f2ee; }
+.look-sentence :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.look-sentence .cam { border-radius: 20px; box-shadow: 0 2px 5px #0003, 0 18px 40px -6px #0007; }
+.look-sentence .strip { position: absolute; left: 12px; bottom: 12px; width: max-content; max-width: calc(100% - 24px); height: 36px; border-radius: 12px; padding: 0 14px; display: flex; align-items: center; overflow: hidden; color: #fff; background: #161412a8; backdrop-filter: blur(18px); transition: width .38s var(--ease), height .38s var(--ease), background-color .2s; }
+.look-sentence .say { min-width: 0; flex: 1; }
+.look-sentence .line { font-size: 15px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+.look-sentence .line .open, .look-sentence .more, .look-sentence .tools { display: none; }
+.look-sentence .more { font-size: 13px; line-height: 18px; color: #ffffffd9; gap: 12px; white-space: nowrap; margin-top: 2px; }
+.look-sentence .what { overflow: hidden; text-overflow: ellipsis; }
+.look-sentence .heat { display: flex; align-items: center; gap: 3px; flex: none; }
+.look-sentence .heat .i { width: 14px; height: 14px; } .look-sentence .heat .i-bed { margin-left: 7px; }
+.look-sentence .cam:is(:hover, :focus-within, .keep) .strip { width: calc(100% - 24px); height: 62px; padding-right: 10px; }
+.look-sentence .cam:is(:hover, :focus-within, .keep) :is(.more, .tools) { display: flex; }
+.look-sentence .cam:is(:hover, :focus-within, .keep) .line .open { display: inline; }
+.look-sentence .cam:is(:hover, :focus-within, .keep) .line .rest { display: none; }
+.look-sentence .tools { flex: none; margin-left: 10px; }
+.look-sentence .tools button { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: #ffffffd9; }
+.look-sentence .tools button:hover { background: #ffffff2b; color: #fff; }
+.look-sentence .tools :focus-visible { outline-color: #fff; outline-offset: -2px; }
+.look-sentence .tools [aria-pressed=true] .body { fill: currentColor; }
+.look-sentence .dismiss { display: none; margin-left: 14px; height: 28px; padding: 0 11px; border-radius: 8px; background: #fff; color: #7a130d; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.look-sentence[data-status=suspected] .dismiss { display: block; }
+.look-sentence[data-status=suspected] .strip { background: #8f1c14e0; padding-right: 5px; }
+.look-sentence[data-status=suspected] .heat { display: none; }
+.look-sentence[data-status=offline] .heat { display: none; }
+.look-sentence .cam:is(:hover, :focus-within, .keep) .dismiss { margin-left: 8px; }
+@container (max-width: 400px) { .look-sentence .cam:is(:hover, :focus-within, .keep) :is(.more, .line) { font-size: 13px; } .look-sentence .cam:is(:hover, :focus-within, .keep) .heat, .look-sentence .tools [data-do=size], .look-sentence .tools [data-do=pin] { display: none; } .look-sentence .cam .line { overflow: hidden; text-overflow: ellipsis; } }
+
+.look-sentence .dialog { width: 420px; padding: 28px; border-radius: 20px; background: var(--sheet); color: var(--ink); box-shadow: 0 2px 6px #0002, 0 24px 60px -8px #0006; font-size: 15px; line-height: 1.45; }
+.look-sentence h2 { font-size: 24px; line-height: 1.2; font-weight: 600; letter-spacing: -.015em; }
+.look-sentence .sub { color: var(--soft); margin: 6px 0 22px; }
+.look-sentence label { display: block; font-weight: 600; margin-bottom: 6px; }
+.look-sentence .code { margin-top: 16px; }
+.look-sentence .well { height: 44px; border-radius: 12px; background: var(--well); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--well-line) 100%, transparent); }
+.look-sentence .well:focus-within { box-shadow: inset 0 0 0 2px var(--focus); }
+.look-sentence .well input { padding: 0 14px; } .look-sentence ::placeholder { color: var(--soft); opacity: 1; }
+.look-sentence .well button { width: 44px; height: 44px; display: grid; place-items: center; color: var(--soft); border-radius: 12px; }
+.look-sentence .well button:hover { color: var(--ink); }
+.look-sentence .hint { font-size: 13px; color: var(--soft); margin-top: 8px; }
+.look-sentence .preview { margin-top: 18px; border-radius: 12px; background: var(--well); height: 44px; display: grid; align-items: center; transition: height .45s var(--ease); }
+.look-sentence .preview p { padding: 0 14px; color: var(--soft); }
+.look-sentence[data-step=wrong] .preview { background: #b3261e; } .look-sentence[data-step=wrong] .preview p { color: #fff; font-weight: 600; }
+.look-sentence[data-step=done] .preview { height: 205px; } .look-sentence[data-step=done] .preview p { position: absolute; left: 10px; bottom: 10px; padding: 5px 12px; border-radius: 9px; background: #161412a8; backdrop-filter: blur(18px); color: #fff; font-weight: 600; }
+.look-sentence:is([data-step=search], [data-step=ready]) .preview { display: none; }
+.look-sentence .actions { display: flex; align-items: center; gap: 8px; margin-top: 22px; } .look-sentence .actions i { flex: 1; }
+.look-sentence .actions button { height: 44px; padding: 0 16px; border-radius: 12px; font-weight: 600; }
+.look-sentence .rescan { margin-left: -16px; color: var(--soft); }
+.look-sentence .actions :is(.rescan, .cancel):hover { background: var(--well); color: var(--ink); }
+.look-sentence .connect { background: var(--accent); color: var(--on-accent); padding: 0 22px !important; } .look-sentence .connect:hover { background: var(--accent-hover); }
+.look-sentence .connect:disabled { background: var(--well); color: var(--soft); }
+.look-sentence .list { background: var(--sheet); border-radius: 12px; padding: 5px; box-shadow: 0 0 0 1px var(--well-line), 0 12px 30px #0004; }
+.look-sentence .list button { padding: 10px; border-radius: 8px; } .look-sentence .list button:hover { background: var(--well); }
+@container (max-width: 400px) { .look-sentence[data-status=suspected] .strip { padding-left: 10px; } .look-sentence[data-status=suspected] .cam .line { font-size: 12px; } .look-sentence .cam .dismiss { padding: 0 7px; font-size: 12px; margin-left: 8px; } .look-sentence[data-status=suspected] .cam:is(:hover, :focus-within, .keep) .tools [data-do=light] { display: none; } .look-sentence[data-status=suspected] .tools { margin-left: 0; } .look-sentence[data-status=suspected] .tools button { width: 28px; } }

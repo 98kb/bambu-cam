@@ -1,0 +1,59 @@
+.look-viewfinder { --live: #ff7a1f; --line: #ffffff38; --sheet: #0f1214; --raise: #181c1f; --ink: #eef1f2; --soft: #a3adb1; --edge: #6b767b; --mono: "B612 Mono", monospace; font-family: B612, sans-serif; }
+.look-viewfinder :focus-visible { outline: 1px solid var(--live); outline-offset: 1px; }
+.look-viewfinder .i { width: 16px; height: 16px; stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: miter; }
+
+.look-viewfinder .cam { border-radius: 3px; box-shadow: 0 0 0 1px #000, 0 10px 24px #0006; font: 11px/1 var(--mono); color: #fff; }
+.look-viewfinder .rail { position: absolute; left: 0; right: 0; height: 28px; display: flex; align-items: center; background: #0a0c0dad; backdrop-filter: blur(10px); transition: background-color .09s linear, backdrop-filter .09s linear; }
+.look-viewfinder .top { top: 0; border-radius: 3px 3px 0 0; box-shadow: inset 0 -1px var(--line); }
+.look-viewfinder .rail i { flex: 1; }
+.look-viewfinder .tally { height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 10px; font-weight: 700; background: #0a0c0dad; border-radius: 3px 0 0; }
+.look-viewfinder .tally::before { content: ""; width: 7px; height: 7px; background: var(--live); }
+.look-viewfinder[data-status=offline] .tally::before { background: none; box-shadow: inset 0 0 0 1px #fff; }
+.look-viewfinder .top :is(.model, .state) { padding: 0 10px; line-height: 28px; border-left: 1px solid var(--line); }
+.look-viewfinder .tools { display: flex; }
+.look-viewfinder .tools button { width: 28px; height: 28px; display: grid; place-items: center; border-left: 1px solid var(--line); }
+.look-viewfinder .tools button:hover { background: #fff; color: #0a0c0d; }
+.look-viewfinder .tools :focus-visible { outline-offset: -2px; }
+.look-viewfinder .tools [aria-pressed=true] { box-shadow: inset 0 -2px #fff; }
+.look-viewfinder .foot { bottom: 0; height: 38px; flex-direction: column; align-items: stretch; border-radius: 0 0 3px 3px; box-shadow: inset 0 1px var(--line); }
+.look-viewfinder .figures { height: 27px; display: flex; align-items: center; gap: 14px; padding: 0 10px; white-space: nowrap; }
+.look-viewfinder .figures .percent { font-weight: 700; min-width: 4ch; }
+.look-viewfinder .job { overflow: hidden; text-overflow: ellipsis; font-family: B612, sans-serif; line-height: 1.4; }
+.look-viewfinder .heat { display: flex; align-items: center; gap: 4px; flex: none; } .look-viewfinder .heat .i { width: 13px; height: 13px; }
+.look-viewfinder .scale { position: relative; height: 7px; margin: 0 10px 4px; background: repeating-linear-gradient(90deg, #ffffff80 0 1px, transparent 1px 2%); border-right: 1px solid #ffffff80; }
+.look-viewfinder .scale b { position: absolute; inset: 0 auto 0 0; width: calc(var(--pct) * 1%); background: repeating-linear-gradient(90deg, #fff 0 1px, transparent 1px 4.03px); background: linear-gradient(#fff, #fff) 0 100% / 100% 2px no-repeat; border-right: 2px solid #fff; }
+/* at rest: the tally and the scale */
+.look-viewfinder .cam:not(:hover, :focus-within, .keep) .rail { background: transparent; backdrop-filter: none; box-shadow: none; }
+.look-viewfinder .cam:not(:hover, :focus-within, .keep) .top > :not(.tally, i), .look-viewfinder .cam:not(:hover, :focus-within, .keep) .figures > :not(.percent, .timeleft) { visibility: hidden; }
+.look-viewfinder .cam:not(:hover, :focus-within, .keep) .tally { backdrop-filter: blur(10px); height: 22px; align-self: flex-start; border-radius: 3px 0 0; }
+.look-viewfinder .cam:not(:hover, :focus-within, .keep) .foot { background: #0a0c0dad; backdrop-filter: blur(10px); right: auto; width: max-content; height: 22px; border-radius: 0 0 0 3px; }
+.look-viewfinder .cam:not(:hover, :focus-within, .keep) .figures { height: 22px; } .look-viewfinder .cam:not(:hover, :focus-within, .keep) :is(.figures > :not(.percent, .timeleft), .scale) { display: none; }
+.look-viewfinder .flag { display: none; position: absolute; left: 0; right: 0; bottom: 38px; height: 30px; align-items: center; justify-content: space-between; padding: 0 0 0 10px; background: #c4150c; font-weight: 700; }
+.look-viewfinder[data-status=suspected] .flag { display: flex; } .look-viewfinder .cam:not(:hover, :focus-within, .keep) .flag { bottom: 22px; }
+.look-viewfinder .dismiss { height: 30px; padding: 0 12px; background: #fff; color: #8a0d06; }
+.look-viewfinder .dismiss:hover { background: #ffe3e0; }
+@container (max-width: 400px) { .look-viewfinder :is(.top .state, .job, .top .model, .tools [data-do=pin]) { display: none; } .look-viewfinder .figures { gap: 8px; } }
+
+.look-viewfinder .dialog { width: 600px; border-radius: 3px; background: var(--sheet); color: var(--ink); box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #ffffff1f, 0 16px 40px #0007; font-size: 13px; line-height: 1.5; }
+.look-viewfinder header { padding: 0 16px; height: 40px; display: flex; align-items: center; border-bottom: 1px solid #ffffff24; }
+.look-viewfinder h2 { font-size: 14px; font-weight: 700; }
+.look-viewfinder .split { display: grid; grid-template-columns: 1fr 250px; }
+.look-viewfinder .form { padding: 14px 16px 16px; } .look-viewfinder .sub { color: var(--soft); margin-bottom: 14px; }
+.look-viewfinder label { display: block; color: var(--soft); font-size: 12px; margin-bottom: 4px; } .look-viewfinder .code { margin-top: 12px; }
+.look-viewfinder .well { height: 32px; border: 1px solid var(--edge); border-radius: 2px; background: #000; font: 12px/1 var(--mono); }
+.look-viewfinder .well:focus-within { border-color: var(--live); box-shadow: 0 0 0 1px var(--live); }
+.look-viewfinder .well input { padding: 0 9px; letter-spacing: -.02em; } .look-viewfinder ::placeholder { color: var(--soft); opacity: 1; }
+.look-viewfinder .well button { width: 30px; height: 30px; display: grid; place-items: center; color: var(--soft); } .look-viewfinder .well button:hover { color: #fff; }
+.look-viewfinder .hint { font-size: 12px; color: var(--soft); margin-top: 6px; }
+.look-viewfinder .preview { background: #000; border-left: 1px solid #ffffff24; display: grid; place-items: center; }
+.look-viewfinder .preview img { position: absolute; inset: 0; }
+.look-viewfinder .preview p { padding: 0 24px; text-align: center; color: var(--soft); position: relative; }
+.look-viewfinder[data-step=wrong] .preview p { color: #ff8a80; }
+.look-viewfinder[data-step=done] .preview p { position: absolute; left: 0; top: 0; padding: 4px 9px; background: #0a0c0dc7; color: #fff; font: 700 11px/1.5 var(--mono); }
+.look-viewfinder[data-step=done] .preview p::before { content: ""; display: inline-block; width: 7px; height: 7px; background: var(--live); margin-right: 7px; }
+.look-viewfinder footer { display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid #ffffff24; } .look-viewfinder footer i { flex: 1; }
+.look-viewfinder footer button { height: 30px; padding: 0 14px; border-radius: 2px; border: 1px solid var(--edge); } .look-viewfinder footer button:hover { background: #ffffff1f; }
+.look-viewfinder .connect { background: #eef1f2; color: #0f1214 !important; border-color: #eef1f2 !important; font-weight: 700; } .look-viewfinder .connect:hover { background: #fff !important; }
+.look-viewfinder footer button:disabled { background: var(--raise) !important; color: var(--soft) !important; border-color: var(--raise) !important; }
+.look-viewfinder .list { background: var(--raise); border: 1px solid var(--edge); border-radius: 2px; font: 12px/1 var(--mono); } .look-viewfinder .list button { padding: 9px; } .look-viewfinder .list button:hover { background: #eef1f2; color: #0f1214; }
+@container (max-width: 400px) { .look-viewfinder .flag { font-size: 10px; white-space: nowrap; } .look-viewfinder .dismiss { padding: 0 8px; font-size: 10px; } }
