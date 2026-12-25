@@ -243,6 +243,7 @@ def page(app):
     """(title, buttons) of the open update page."""
     pane = app.widget.page.pane
     check(isinstance(pane, bambu_cam.UpdatePane), f"no update page: {pane}")
+    check(not tl.no_keyboard(app.widget.page), f"controls without keyboard or name: {tl.no_keyboard(app.widget.page)}")
     return pane.heading.text(), [b.text() for b in buttons(pane)]
 
 
