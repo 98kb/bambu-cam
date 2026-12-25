@@ -14,5 +14,9 @@ FFmpeg 8.1 (ffmpeg.exe, *.dll), LGPL build from https://github.com/BtbN/FFmpeg-B
   Source: https://git.ffmpeg.org/ffmpeg.git (the commit is in the version
   string: ffmpeg -version), build scripts in the BtbN/FFmpeg-Builds repository
 
+B612 and B612 Mono (fonts), Copyright 2012 The B612 Project Authors
+  License: SIL Open Font License 1.1, text in _internal\fonts\b612-OFL.txt
+  Source: https://github.com/polarsys/b612
+
 You can replace the Qt and FFmpeg DLLs in the installation folder with your
 own builds of the same version.

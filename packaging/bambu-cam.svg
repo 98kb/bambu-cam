@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <title>Bambu Cam</title>
-  <rect x="16" y="16" width="224" height="224" rx="52" fill="#1b1d21"/>
-  <g fill="#ff7a1f">
-    <rect x="46" y="71" width="110" height="24" rx="12"/>
-    <rect x="46" y="101" width="110" height="24" rx="12"/>
-    <rect x="46" y="131" width="110" height="24" rx="12"/>
-    <rect x="46" y="161" width="110" height="24" rx="12"/>
-    <path d="M166 119Q166 112 172.1 108.5L203.9 90.46Q210 87 210 94L210 162Q210 169 203.9 165.5L172.1 147.5Q166 144 166 137Z"/>
+  <rect x="16" y="16" width="224" height="224" rx="36" fill="#14181a"/>
+  <rect x="44" y="68" width="74" height="24" rx="4" fill="#ff7a1f"/>
+  <g fill="#eef1f2">
+    <rect x="44" y="100" width="114" height="24" rx="4"/>
+    <rect x="44" y="132" width="114" height="24" rx="4"/>
+    <rect x="44" y="164" width="114" height="24" rx="4"/>
+    <path stroke="#eef1f2" stroke-width="8" stroke-linejoin="round" d="M172 129l36-22v74l-36-22Z"/>
   </g>
 </svg>

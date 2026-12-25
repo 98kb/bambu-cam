@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 314">
+  <title>The layers of a print and the camera</title>
+  <rect width="164" height="314" fill="#14181a"/>
+  <rect x="24" y="128" width="46" height="12" rx="2" fill="#ff7a1f"/>
+  <g fill="#eef1f2">
+    <rect x="24" y="145" width="78" height="12" rx="2"/>
+    <rect x="24" y="162" width="78" height="12" rx="2"/>
+    <rect x="24" y="179" width="78" height="12" rx="2"/>
+    <rect x="24" y="196" width="78" height="12" rx="2"/>
+    <rect x="24" y="213" width="78" height="12" rx="2"/>
+    <rect x="24" y="230" width="78" height="12" rx="2"/>
+    <rect x="24" y="247" width="78" height="12" rx="2"/>
+    <rect x="24" y="264" width="78" height="12" rx="2"/>
+    <rect x="24" y="281" width="78" height="12" rx="2"/>
+    <path stroke="#eef1f2" stroke-width="4" stroke-linejoin="round" d="M112 196l26-26v88l-26-26Z"/>
+  </g>
+</svg>

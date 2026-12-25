@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
 Name=Bambu Cam
-GenericName=Printer Camera
-Comment=Floating camera view for Bambu Lab printers
+GenericName=3D Printer Camera
+Comment=Live camera window for Bambu Lab printers
 Exec=/usr/bin/bambu-cam
 Icon=bambu-cam
 Terminal=false
 Categories=Utility;
-Keywords=bambu;3d;printer;camera;stream;
+Keywords=bambu;3d;printer;print;camera;timelapse;stream;
 StartupWMClass=bambu-cam

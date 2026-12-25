@@ -1,4 +1,4 @@
-; Inno Setup 6 script. build-windows.sh defines AppVersion, AppDir and AppIcon.
+; Inno Setup 6 script. build-windows.sh defines AppVersion, AppDir, AppIcon and Pictures.
 ; Installs for the current user only: no administrator rights.
 
 [Setup]
@@ -19,7 +19,16 @@ UninstallDisplayIcon={app}\bambu-cam.exe
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+WizardImageFile={#Pictures}\layers-*.bmp
+WizardSmallImageFile={#Pictures}\icon-*.bmp
 CloseApplications=yes
+
+[Messages]
+ReadyLabel2a=Bambu Cam installs for you only. It needs no administrator rights.%n%nIt is unofficial: not made or endorsed by Bambu Lab.
+ReadyLabel2b=Bambu Cam installs for you only. It needs no administrator rights.%n%nIt is unofficial: not made or endorsed by Bambu Lab.
+FinishedHeadingLabel=Bambu Cam is installed
+FinishedLabel=When it starts, it looks for your printer on the network.%n%nHave the access code ready. The printer shows it under Settings → Network (WLAN) → Access Code.
+FinishedLabelNoIcons=When it starts, it looks for your printer on the network.%n%nHave the access code ready. The printer shows it under Settings → Network (WLAN) → Access Code.
 
 [Files]
 Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
@@ -41,7 +50,7 @@ Filename: "{app}\bambu-cam.exe"; Description: "Start Bambu Cam"; Flags: nowait p
 Filename: "{app}\bambu-cam.exe"; Flags: nowait; Check: IsUpdate
 
 [Registry]
-; Remove the autostart entry that the app writes (tray menu), if any
+; Remove the autostart entry that the app writes (Start at login), if any
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Bambu Cam"; Flags: dontcreatekey uninsdeletevalue
 
 [Code]
