@@ -102,7 +102,7 @@ The picture is always the main thing. At rest, the camera window shows one small
 
 Neutral greys, one orange and one red.
 
-- **Orange (`now`)** means "this is happening now, or do this next": the live light, the progress tip, the print head and the main button. Use it for nothing else. There is one main button in a dialog.
+- **Orange (`now`)** means "this is happening now, or do this next": the live light, the progress tip, the print head, the top layer of the app and tray icons, and the main button. Use it for nothing else. There is one main button on a page.
 - **Red (`alert`)** is only for a possible failure or an error. Always put words with it.
 - **Glass, track and outline** lie on the camera picture. They are the same on a light and a dark desktop.
 - **Sheet, ink, soft, well and edge** are for forms and settings. The app uses only the dark set. The light set is for the website.
@@ -128,7 +128,6 @@ B612 is a typeface made for cockpit screens. It stays clear at small sizes. Use 
 
 - Tags sit 8 px from the sides and the top of the picture.
 - In the camera window, each fact has a fixed corner. Top left: the state and the job. Top right: the buttons. Bottom left: the percent and the time left. Bottom right: the temperatures.
-- A dialog has one sheet: title, one line of explanation, then the form on the left and the picture on the right. Buttons are at the bottom, with the main button at the far right.
 - In the camera window, a form is 480 px wide. Labels are on the left of the fields, and the buttons are at the bottom, with the main button at the far right.
 - The settings are 480 by 348 px, in the place of the camera window. On the left are the small camera picture, the list of pages, **Printer settings…** and **Quit Bambu Cam**. On the right is one page. This page is small, so its fields are 28 px high.
 - An update has a page in the settings, under **Bambu Cam**. The questions, the download, a failure and the Linux command are all there. Do not open another window or a message box.
@@ -142,7 +141,6 @@ Depth comes from one soft shadow under a floating window. Nothing inside a windo
 
 - **Camera window:** `0 1px 3px #0005, 0 12px 28px -4px #0007`.
 - **Edge line:** a 1 px `edge-line` inside the edge of the camera window. It separates a dark picture from a dark desktop.
-- **Dialog:** the desktop draws the frame and the shadow.
 - **Glass:** a 12 px blur of the picture, then the `glass` colour. No shine, no bright rim, no lens effect.
 
 ## Shapes
