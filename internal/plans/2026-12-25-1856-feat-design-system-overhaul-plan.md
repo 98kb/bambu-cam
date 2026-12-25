@@ -15,7 +15,7 @@ execution: code
 - **Objective:** A person who installs and uses Bambu Cam sees one finished product, from the website to the last dialog, and later changes keep it that way.
 - **Means:** Written design rules, six prototype decisions made one at a time in one shared prototype, then a rebuild of every surface to match it.
 - **Product authority:** The repository owner confirmed the scope on 2026-12-25. New product features are not active scope.
-- **Open blockers:** VD1 to VD6 have no sign-off. Implementation planning waits for all six (R14).
+- **Open blockers:** None. The owner signed off VD1 to VD6 by 2026-12-26, so implementation planning can start (R14).
 
 ---
 
@@ -66,7 +66,7 @@ The owner's reason for the product is that entry-level models do not come with g
 ### Visual Decisions
 
 They run in this order.
-The directories are under `internal/prototypes/`, and none exists yet.
+The directories are under `internal/prototypes/`. All six are signed off, and each directory has its record in `signoff.md`.
 
 | ID | Decision | Surfaces that each need a verdict | Directory |
 |---|---|---|---|
@@ -188,14 +188,14 @@ flowchart TB
 
 ### Outstanding Questions
 
-**Resolve Before Planning**
+**Resolved by the sign-offs**
 
-- VD1. What does the finished product look like, and do dialogs follow a light desktop theme?
-- VD2. How does the camera window show its status, controls and failures at every size?
-- VD3. How does a person get from the first start to the first picture?
-- VD4. What stays in the menu, and where do the other settings go?
-- VD5. How do the tray, notifications, updates and installer speak as the same product?
-- VD6. How does the website show the redesigned app and its demo?
+- VD1. What does the finished product look like, and do dialogs follow a light desktop theme? Chosen direction: **Corners**. The app is always dark.
+- VD2. How does the camera window show its status, controls and failures at every size? Chosen direction: **Four corners**.
+- VD3. How does a person get from the first start to the first picture? Chosen direction: **In the window**.
+- VD4. What stays in the menu, and where do the other settings go? Chosen direction: **In the window**.
+- VD5. How do the tray, notifications, updates and installer speak as the same product? Chosen direction: **In the layers**.
+- VD6. How does the website show the redesigned app and its demo? Chosen direction: **Workbench**.
 
 **Deferred to Planning**
 
