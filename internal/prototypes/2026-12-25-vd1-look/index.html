@@ -3,20 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VD1: the look, round 1</title>
+<title>VD1: the look</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="../2026-12-25-design-system-overhaul/desktop.css">
-<link rel="stylesheet" href="directions/sentence.css">
-<link rel="stylesheet" href="directions/viewfinder.css">
-<link rel="stylesheet" href="directions/layers.css">
-<link rel="stylesheet" href="directions/lamp.css">
+<link rel="stylesheet" href="directions/bench.css">
+<link rel="stylesheet" href="directions/round-1/sentence.css">
+<link rel="stylesheet" href="directions/round-1/viewfinder.css">
+<link rel="stylesheet" href="directions/round-1/layers.css">
+<link rel="stylesheet" href="directions/round-1/lamp.css">
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; height: 100dvh; min-width: 1180px; display: grid; grid-template-rows: auto auto 1fr; background: #fff; color: #222; font: 13px/1.3 system-ui, sans-serif; }
   nav, .set { display: flex; align-items: center; gap: 6px; padding: 8px 14px; }
   nav button { font: 600 14px system-ui, sans-serif; padding: 8px 14px; border: 0; border-radius: 6px; background: none; color: #222; cursor: pointer; }
-  nav button[aria-pressed=true] { background: #222; color: #fff; }
+  nav a { margin-left: auto; color: #222; } nav button[aria-pressed=true] { background: #222; color: #fff; }
   .set { gap: 8px 14px; padding-top: 0; flex-wrap: wrap; border-bottom: 1px solid #ccc; }
   .set label { display: flex; align-items: center; gap: 6px; } .set select { font: inherit; padding: 4px; max-width: 150px; } .set [type=range] { width: 100px; }
   body > :is(nav, .set) :focus-visible { outline: 2px solid #1a5fd0; outline-offset: 1px; }
@@ -35,6 +36,7 @@
   <label>Progress <input type="range" name="percent" min="1" max="99"></label>
   <label>Dialog <select name="step"></select></label>
   <label>Desktop <select name="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  <label>Dialogs <select name="sheet"><option value="follow">Follow the desktop</option><option value="dark">Always dark</option></select></label>
   <label>Window <select name="width"><option value="240">Smallest</option><option value="480">Medium</option><option value="800">Large</option></select></label>
   <label><input type="checkbox" name="light"> Chamber light</label>
   <label><input type="checkbox" name="keep"> Keep controls open</label>
@@ -42,12 +44,16 @@
 <main></main>
 <script type="module">
 import { Desktop, OPTIONS, defaults } from "../2026-12-25-design-system-overhaul/desktop.js";
-import sentence from "./directions/sentence.js";
-import viewfinder from "./directions/viewfinder.js";
-import layers from "./directions/layers.js";
-import lamp from "./directions/lamp.js";
+import sentence from "./directions/round-1/sentence.js";
+import viewfinder from "./directions/round-1/viewfinder.js";
+import layers from "./directions/round-1/layers.js";
+import lamp from "./directions/round-1/lamp.js";
 
-const looks = [sentence, viewfinder, layers, lamp];
+import { rails, strip, corners } from "./directions/bench.js";
+
+const ROUNDS = { 1: [sentence, viewfinder, layers, lamp], 2: [rails, strip, corners, { ...viewfinder, name: "Viewfinder, round 1" }] };
+const round = new URLSearchParams(location.search).get("round") || "2";
+const looks = ROUNDS[round];
 const label = (l) => l.name + (l.wildcard ? " (wildcard)" : "");
 const query = new URLSearchParams(location.search);
 const state = { ...defaults, ...JSON.parse(sessionStorage.vd1 || "{}") };
@@ -55,15 +61,16 @@ for (const [k, v] of query) if (k in state) state[k] = typeof state[k] === "bool
 const main = document.querySelector("main"), nav = document.querySelector("nav"), set = document.querySelector(".set");
 for (const key of ["picture", "status", "step"]) set.querySelector(`[name=${key}]`).innerHTML = Object.entries(OPTIONS[key]).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
 
-let desktops = [], view = query.get("look") || sessionStorage.vd1look || "all";
+if (query.get("look") && !looks.some((l) => l.id === query.get("look"))) query.delete("look");
+let desktops = [], view = query.get("look") || sessionStorage[`vd1look${round}`] || "all";
 const keep = (s) => { Object.assign(state, s, { dismissed: false }); sessionStorage.vd1 = JSON.stringify(state); panel(); };
 function panel() {
   for (const f of set.querySelectorAll("[name]")) if (f.type === "checkbox") f.checked = state[f.name]; else f.value = f.name === "width" ? [240, 480, 800].reduce((a, b) => Math.abs(b - state.width) < Math.abs(a - state.width) ? b : a) : state[f.name];
 }
 function open(id) {
-  view = sessionStorage.vd1look = id;
+  view = sessionStorage[`vd1look${round}`] = id;
   main.replaceChildren(); desktops = [];
-  nav.innerHTML = [["all", "All four"], ...looks.map((l) => [l.id, label(l)])].map(([k, n]) => `<button aria-pressed="${k === id}" data-look="${k}">${n}</button>`).join("");
+  nav.innerHTML = [["all", "Compare"], ...looks.map((l) => [l.id, label(l)])].map(([k, n]) => `<button aria-pressed="${k === id}" data-look="${k}">${n}</button>`).join("") + `<a href="?round=${round === "2" ? 1 : 2}">Show round ${round === "2" ? 1 : 2}</a>`;
   if (id === "all") {
     const grid = Object.assign(document.createElement("div"), { className: "all" });
     main.append(grid);

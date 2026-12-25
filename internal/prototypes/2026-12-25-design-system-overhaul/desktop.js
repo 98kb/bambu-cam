@@ -67,13 +67,13 @@ const short = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} 
 
 export const defaults = {
   picture: "bright", status: "printing", percent: 58, light: true, pin: true, width: 480,
-  theme: "light", step: "ready", keep: false, dismissed: false,
+  theme: "light", sheet: "follow", step: "ready", keep: false, dismissed: false,
 };
 
 export class Desktop {
   constructor(el, look, state, onchange = () => {}) {
     Object.assign(this, { el, look, onchange, state: { ...defaults, ...state } });
-    el.className = `desktop look-${look.id}`;
+    el.className = `desktop look-${look.id} ${look.family || ""}`;
     el.innerHTML = `
       <div class="paper" aria-hidden="true"><div class="paper-bar"><i></i><i></i><i></i></div><div class="paper-text">
         <h3>Spring garden notes</h3><p>Start the tomatoes indoors in the last week of February. The south window gets six hours of sun, so two trays fit.</p>
@@ -129,6 +129,7 @@ export class Desktop {
       timeleft: active || status === "paused" ? `${short(left)} left` : { failed: "Stopped", finished: "Ready", offline: "Retry in 8 s" }[status],
       big: active || status === "paused" ? String(left) : { finished: "100", failed: String(s.percent), offline: "–" }[status],
       unit: active || status === "paused" ? "min left" : { finished: "% done", failed: "% done", offline: "no contact" }[status],
+      glance: active ? `${short(left)} left` : { paused: `Paused at ${s.percent}%`, failed: `Failed at ${s.percent}%`, finished: "Finished", offline: "No connection" }[status],
       job: status === "offline" ? "" : PICTURES[s.picture].job, percent: status === "offline" ? "" : `${s.percent}%`, model: "P1S",
       nozzle: status === "offline" ? "–" : ["finished", "failed"].includes(status) ? "31°" : "220°", bed: status === "offline" ? "–" : ["finished", "failed"].includes(status) ? "28°" : "55°",
       live: status === "offline" ? "OFFLINE" : "LIVE", alert: "Possible spaghetti",
@@ -147,7 +148,7 @@ export class Desktop {
       const text = w[node.dataset.t] ?? "";
       if (node.textContent !== text) node.textContent = text;
     }
-    Object.assign(this.el.dataset, { theme: s.theme, light: s.light ? "on" : "off", status: w.status, step: s.step });
+    Object.assign(this.el.dataset, { theme: s.theme, sheet: s.sheet === "follow" ? s.theme : s.sheet, light: s.light ? "on" : "off", status: w.status, step: s.step });
     this.el.style.setProperty("--pct", s.percent);
     [0, 1, 2, 3].forEach((i) => this.el.style.setProperty(`--f${i}`, w.status === "offline" ? 0 : w.status === "finished" ? 1 : Math.max(0, Math.min(1, (s.percent - i * 25) / 25))));
     this.cam.style.setProperty("--w", `${s.width}px`);

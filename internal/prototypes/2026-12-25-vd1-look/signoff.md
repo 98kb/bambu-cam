@@ -11,6 +11,7 @@ Open. Shared prototype: `internal/prototypes/2026-12-25-design-system-overhaul/`
 ## Rounds
 
 - Round 1 (2026-12-25): Plain sentence, Viewfinder, Layers, and Lamp (the wildcard). Judged on the camera window and the "Connect your printer" dialog together.
+- Round 2 (2026-12-25): the owner likes the Viewfinder because it can carry more information in a compact, workbench style, but it must not feel cluttered or get in the way. Built three calmer versions of it (Two rails, One strip, Corners), and a switch between dialogs that follow the desktop and dialogs that are always dark.
 
 ## Proposed changes outside this directory
 
