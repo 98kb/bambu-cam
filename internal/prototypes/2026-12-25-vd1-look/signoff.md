@@ -37,7 +37,7 @@ The owner named the direction they liked, and gave no separate reason against th
 
 ## Qt match
 
-Rendered. Waiting for the owner's verdict. R16 asks for it before VD2 starts.
+Accepted by the owner on 2026-12-25 (R16).
 
 `qt/render.py` draws the look with Qt Widgets. In each picture the prototype is on
 the left and Qt is on the right:
