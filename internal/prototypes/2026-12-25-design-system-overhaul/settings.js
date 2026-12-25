@@ -16,7 +16,7 @@ export const STEADY = [["off", "Off"], ["pick", "Pick frames"], ["move", "Move f
 export const SIZES = [[320, "Small"], [480, "Medium"], [960, "Large"]];
 const name = (list, key) => list.find(([k]) => k === key)[1];
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt()};`);
-const VERSION = "1.11.0", NEW = "1.12.0", SIZE = 246;   // MB: the model and its runtime
+export const VERSION = "1.11.0", NEW = "1.12.0", SIZE = 246;   // MB: the model and its runtime
 
 /** Every setting of the app that is not of the printer, and what the watcher setup does now. */
 export const blank = { timelapse: "off", steady: "pick", clip: "", alerts: true, watching: false, source: "", address: "", model: "", key: "", every: { detector: 30, own: 120 }, hosts: [], installed: false,
@@ -34,7 +34,7 @@ export class Prefs {
   /** An open video keeps its mode; Off ends it. */
   print(active) { const p = this.p; if (!active || p.timelapse === "off") p.clip = ""; else p.clip ||= p.timelapse; }
   watch(on) { if (on && !this.ready()) return this.openWatcher(); this.set({ watching: on }); }
-  check() { this.set({ checked: "busy" }); clearTimeout(this.checking); this.checking = setTimeout(() => { if (this.world.update === "none") this.set({ checked: "latest" }); else this.set({ checked: "new" }); }, 900); }
+  check() { this.set({ checked: "busy" }); clearTimeout(this.checking); this.checking = setTimeout(() => { this.set({ checked: this.world.check === "fails" ? "failed" : this.world.update === "none" ? "latest" : "new" }); }, 900); }
 
   // --- the setup of the watcher ---
   openWatcher() {
@@ -110,7 +110,7 @@ export const parts = (app, n, shot) => {
     alerts: () => check("alerts", "Print alerts", "A notification when a print finishes, fails or pauses, or when the printer goes silent."),
     watch: () => check("watching", "Print watcher (experimental)", `Looks for a failed print in the camera picture. It can miss failures and give false alarms.<br><span class="is">${app.watcherText()}</span>`, act("setup", app.ready() ? "Change…" : "Set up…")),
     login: () => check("login", "Start at login", "Bambu Cam opens when you log in to this computer."),
-    updates: () => check("auto", "Check for updates automatically", { "": `This is version ${VERSION}.`, busy: "Checking…", latest: `You have the latest version (${VERSION}).`, new: `Bambu Cam ${NEW} is available. ${act("update", `Update to ${NEW}…`, "text")}` }[p.checked], act("check", "Check now")),
+    updates: () => check("auto", "Check for updates automatically", { "": `This is version ${w.version ?? VERSION}.`, busy: "Checking…", latest: `You have the latest version (${w.version ?? VERSION}).`, failed: "Could not check for updates. Try again later.", new: `Bambu Cam ${NEW} is available. ${act("update", `Update to ${NEW}…`, "text")}` }[p.checked], act("check", "Check now")),
     // the watcher setup
     about: "It looks at the camera picture during a print, and tells you about a possible failure. It can miss failures and give false alarms.",
     source: () => `<fieldset class="cards" ${off(busy)}><legend class="vh">What looks at the picture</legend>${[["detector", "Obico detector", "Finds spaghetti.", w.download === "none" ? "Does not run on this system." : "On this computer. Sends no pictures."], ["own", "My own model", "Finds spaghetti and detached parts.", "On a server that you choose."]].map(([k, l, a, b]) => `<label><input type="radio" name="source-${n}" data-draft="source" value="${k}" ${k === d.source ? "checked" : ""}><b>${l}</b><span>${a}</span><span>${b}</span></label>`).join("")}</fieldset>`,
@@ -193,7 +193,7 @@ export class Panel {
 export const rows = (app, desk, s) => {
   const p = app.p, w = app.world, item = (id, label, run, more) => ({ id, label, run, ...more }), act = (what) => () => desk.act(what);
   const pick = (id, label, list, value, run, on = true) => item(id, label, null, { value: name(list, value) ?? "", sub: list.map(([k, l]) => ({ id: `${id}-${k}`, label: l, radio: k === value, off: !on && k !== "off", run: () => run(k) })) });
-  const failure = ["suspected", "detached"].includes(s.status) && !s.dismissed, text = { available: `Update to ${NEW}…`, waiting: `Update to ${NEW} after this print…`, loading: `Downloading ${NEW}… 34%`, installing: `Installing ${NEW} when the video is saved…` }[w.update];
+  const failure = ["suspected", "detached"].includes(s.status) && !s.dismissed, text = { available: `Update to ${NEW}…`, waiting: `Update to ${NEW} after this print…`, loading: `Downloading ${NEW}… ${w.percent ?? 34}%`, installing: `Installing ${NEW} when the video is saved…` }[w.update];
   const near = SIZES.find(([px]) => Math.abs(px - s.width) < 20);
   return {
     app, sep: { sep: true },

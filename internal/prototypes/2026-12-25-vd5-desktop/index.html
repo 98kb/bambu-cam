@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VD5: around the desktop</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/desktop.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/look.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/camera.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/setup.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/settings.css">
+<link rel="stylesheet" href="directions/round-1.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto auto 1fr; background: #fff; color: #222; font: 13px/1.3 system-ui, sans-serif; }
+  nav.look, .set { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; }
+  nav.look button, .set button { font: 600 14px system-ui, sans-serif; padding: 8px 14px; border: 0; border-radius: 6px; background: none; color: #222; cursor: pointer; } .set button { font-size: 13px; padding: 5px 10px; box-shadow: inset 0 0 0 1px #767676; }
+  nav.look button[aria-pressed=true] { background: #222; color: #fff; } nav.look button:disabled { color: #767676; cursor: default; } nav .sep { width: 1px; height: 20px; margin: 0 8px; background: #bbb; }
+  .set { gap: 8px 14px; padding-top: 0; padding-right: 270px; border-bottom: 1px solid #ccc; }
+  .set label { display: flex; align-items: center; gap: 6px; } .set select { font: inherit; padding: 4px; }
+  body > :is(nav, .set) :focus-visible { outline: 2px solid #1a5fd0; outline-offset: 1px; }
+  main { min-height: 0; overflow: auto; position: relative; } main:has(.one) { overflow: hidden; } main > .one, main > .one > .desktop { height: 100%; }
+  .page-all { min-height: 100%; background: #b9c4c9; padding: 14px 26px 60px; } .page-all.dark { background: #20282c; color: #eef1f2; }
+  .page-all h2.idea { font: 600 16px/1.4 system-ui, sans-serif; margin: 14px 0 0; min-height: 7em; } .idea span { font-weight: 400; } .page-all h3.group { font: 600 15px system-ui, sans-serif; margin: 28px 0 0; }
+  .compare { display: grid; grid-template-columns: repeat(3, minmax(500px, 1fr)); gap: 0 30px; min-width: 1620px; align-items: start; } .compare .row { flex-direction: column; } .today { grid-column: 1 / -1; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px 34px; align-items: flex-start; } .cell { max-width: 100%; } .cell .cap { margin: 10px 0 8px; font: 13px system-ui, sans-serif; }
+  .cell .desktop { overflow: visible; background: none; container-type: normal; } .cell :is(.panel, .own-window, .cam) { position: relative; inset: auto; margin: 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<nav class="look" aria-label="Direction"></nav>
+<div class="set">
+  <label data-for="try">System <select data-w="system"><option value="windows">Windows</option><option value="linux">Linux</option></select></label>
+  <label data-for="try">Bar <select data-w="bar"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+  <label data-for="try">Make this happen <select name="event"></select></label>
+  <label data-for="try">Check now gives <select name="check"><option value="none">Latest version</option><option value="available">New version</option><option value="fails">No answer</option></select></label>
+  <label data-for="try"><input type="checkbox" data-w="started"> A print starts during the download</label>
+  <label data-for="try"><input type="checkbox" data-w="broken"> The next download fails</label>
+  <button type="button" data-for="try" data-restart>Start again</button>
+  <label data-for="all">Surface <select name="pick"></select></label>
+  <label>Desktop <select name="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+</div>
+<main></main>
+<script type="module">
+import { defaults as shared } from "../2026-12-25-design-system-overhaul/camera.js";
+import { AroundDesktop, world as fresh } from "./directions/around.js";
+import { events, GROUPS } from "./directions/words.js";
+import looks from "./directions/round-1.js";
+import { SURFACES } from "./directions/states.js";
+
+const main = document.querySelector("main"), nav = document.querySelector("nav"), set = document.querySelector(".set"), query = new URLSearchParams(location.search);
+const state = { theme: "light", pick: "App icon", ...JSON.parse(sessionStorage.vd5 || "{}") };
+for (const k of ["theme", "pick"]) if (query.has(k)) state[k] = query.get(k);
+set.querySelector("[name=pick]").innerHTML = SURFACES.map(([g]) => `<option>${g}</option>`).join("");
+let world = { ...fresh }, desktop = null, view = query.get("look") || sessionStorage.vd5look || "all", states = query.has("states") || sessionStorage.vd5states === "1";
+if (view !== "all" && !looks.some((l) => l.look === view)) view = "all";
+if (!SURFACES.some(([g]) => g === state.pick)) state.pick = "App icon";
+const label = (l) => l.name + (l.wildcard ? " (wildcard)" : "");
+const fill = (look) => { set.querySelector("[name=event]").innerHTML = '<option value="">Choose…</option><optgroup label="Print"><option value="start">A print starts</option><option value="clip">A print starts, with a timelapse</option></optgroup>' + Object.entries(GROUPS).map(([g, n]) => `<optgroup label="${n}">${Object.entries(events).filter(([id, e]) => e.group === g && !["loading", "waits", "broke"].includes(id)).map(([id, e]) => `<option value="${id}">${e.label}</option>`).join("")}</optgroup>`).join(""); };
+
+function group(page, title, kind, variant) {
+  const box = document.createElement("section"), row = Object.assign(document.createElement("div"), { className: "row" });
+  box.innerHTML = `<${kind} class="${kind === "h2" ? "idea" : "group"}">${title}</${kind}>`; box.dataset.ceVariant = variant; box.append(row); page.append(box);
+  return row;
+}
+function tools() { for (const f of set.querySelectorAll("[data-w]")) if (f.type === "checkbox") f.checked = world[f.dataset.w]; else f.value = world[f.dataset.w]; }
+function open() {
+  Object.assign(sessionStorage, { vd5look: view, vd5states: states ? "1" : "0", vd5: JSON.stringify(state) });
+  desktop?.end(); desktop = null; main.replaceChildren();
+  const all = view === "all";
+  nav.innerHTML = [["all", "Compare"], ...looks.map((l) => [l.look, label(l)])].map(([k, n]) => `<button aria-pressed="${k === view}" data-look="${k}">${n}</button>`).join("")
+    + `<span class="sep"></span><button data-states="0" aria-pressed="${!states && !all}" ${all ? "disabled" : ""}>Try it</button><button data-states="1" aria-pressed="${states && !all}" ${all ? "disabled" : ""}>All states</button>`;
+  set.querySelectorAll("[data-for]").forEach((n) => { n.hidden = n.dataset.for === "all" ? !all : all || states; });
+  for (const k of ["theme", "pick"]) set.querySelector(`[name=${k}]`).value = state[k];
+  const look = looks.find((l) => l.look === view);
+  if (look && !states) {
+    const box = Object.assign(document.createElement("div"), { className: "one" }), el = document.createElement("div");
+    box.dataset.ceVariant = view; box.append(el); main.append(box);
+    world = { ...fresh, system: world.system, bar: world.bar };
+    for (const k of ["system", "bar"]) if (query.has(k)) world[k] = query.get(k);
+    fill(look); set.querySelector("[name=check]").value = "none";
+    desktop = window.desktop = new AroundDesktop(el, look, { ...shared, theme: state.theme, picture: "entry" }, world, {}, tools);
+    desktop.cam.focus({ preventScroll: true }); tools();
+    return;
+  }
+  const page = Object.assign(document.createElement("div"), { className: `page-all ${state.theme}${look ? "" : " compare"}` });
+  main.append(page);
+  if (look) { for (const [g, draw] of SURFACES) draw(group(page, g, "h3", `${view}: ${g}`), look, state.theme, false); return; }
+  const draw = SURFACES.find(([g]) => g === state.pick)[1];
+  for (const l of looks) draw(group(page, `${label(l)}. <span>${l.idea}</span>`, "h2", l.look), l, state.theme, true);
+  if (/icon/i.test(state.pick)) { const row = group(page, "Today", "h3", "today"); row.style.flexDirection = "row"; row.parentElement.className = "today"; draw(row, { icon: "today" }, state.theme, true); }
+}
+nav.onclick = ({ target: t }) => { if (t.dataset.look) view = t.dataset.look; else if (t.dataset.states) states = t.dataset.states === "1"; else return; open(); };
+set.oninput = ({ target: f }) => {
+  if (f.name === "event") { const id = f.value; f.value = ""; if (id) desktop.happen(id); return; }
+  if (f.name === "check") { world.check = f.value === "fails" ? "fails" : "works"; if (["none", "available"].includes(world.update)) world.update = f.value === "available" ? "available" : "none"; desktop.app.p.checked = ""; return desktop.app.change(); }
+  if (f.dataset.w === "system") { world.system = f.value; return open(); }
+  if (f.dataset.w) { world[f.dataset.w] = f.type === "checkbox" ? f.checked : f.value; return desktop.app.change(); }
+  state[f.name] = f.value;
+  if (!desktop) return open();
+  sessionStorage.vd5 = JSON.stringify(state); desktop.set({ theme: f.value });
+};
+set.onclick = ({ target: t }) => { if ("restart" in t.dataset) open(); };
+addEventListener("resize", () => { if (desktop) { desktop.keepIn(); desktop.place(); } });
+open();
+</script>
+</body>
+</html>
