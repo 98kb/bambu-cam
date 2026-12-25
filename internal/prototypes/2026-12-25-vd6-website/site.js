@@ -122,6 +122,7 @@ export class SiteCamera extends CameraDesktop {
     if (this.cam.dataset.solid !== String(Boolean(this.tall))) this.cam.dataset.solid = Boolean(this.tall);
     this.cam.style.height = `${this.size().h}px`;
     // without "Keep on top", the text of the page covers the window, as other windows do in the app
+    document.body.dataset.lamp = this.state.light ? "on" : "off";   // the chamber light is the light of the room too, where a direction wants it
     document.body.classList.toggle("is-under", !this.state.pin); document.body.classList.toggle("is-small", !this.tall);
   }
 

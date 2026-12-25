@@ -30,12 +30,13 @@
 </head>
 <body>
 <script type="module">
-import looks from "./directions/round-1.js";
+import one from "./directions/round-1.js";
+import two from "./directions/round-2.js";
 import { share, readmeButtons } from "./images.js";
-const query = new URLSearchParams(location.search), images = query.get("view") === "images", label = (l) => l.name + (l.wildcard ? " (wildcard)" : "");
+const query = new URLSearchParams(location.search), looks = query.get("round") === "1" || ["view", "share", "button"].some((k) => query.has(k)) ? one : two, images = query.get("view") === "images", label = (l) => l.name + (l.wildcard ? " (wildcard)" : "");
 const bar = Object.assign(document.createElement("nav"), { className: "proto-bar" }), main = document.createElement("main");
 bar.setAttribute("aria-label", "Prototype");
-bar.innerHTML = `<a href="index.html" ${images ? "" : 'aria-current="page"'}>Compare</a>${looks.map((l) => `<a href="site.html?look=${l.key}">${label(l)}</a>`).join("")}<a href="index.html?view=images" ${images ? 'aria-current="page"' : ""}>Share image and README</a>`;
+bar.innerHTML = `<a href="index.html${looks === one ? "?round=1" : ""}" ${images ? "" : 'aria-current="page"'}>Compare</a>${looks.map((l) => `<a href="site.html?look=${l.key}">${label(l)}</a>`).join("")}${looks === one ? `<a href="index.html?view=images" ${images ? 'aria-current="page"' : ""}>Share image and README</a><a href="index.html">Round 2</a>` : '<a href="index.html?round=1">Round 1</a>'}`;
 document.body.append(bar, main);
 if (query.has("share")) { document.body.replaceChildren(); document.body.style.background = "none"; share(query.get("share"), document.body); }   // the picture alone, to save it as a file
 else if (query.has("button")) { document.body.replaceChildren(); document.body.style.background = "none"; document.body.innerHTML = readmeButtons(query.get("button")); }
