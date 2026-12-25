@@ -140,7 +140,7 @@ export class CameraDesktop extends Desktop {
     only("pointermove", (e) => { if (!from) return; this.pos = { x: e.clientX - from.x, y: e.clientY - from.y }; this.place(); });
     only("pointerup", () => { from = null; });
     only("pointercancel", () => { from = null; });
-    only("contextmenu", (e) => { e.preventDefault(); this.note("The menu opens here. Its look comes in VD4."); });
+    only("contextmenu", (e) => { e.preventDefault(); this.context(e); });
     only("keydown", (e) => {
       const step = e.shiftKey ? 1 : 20, move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
       if (e.ctrlKey || e.altKey || e.metaKey) return;
@@ -155,6 +155,7 @@ export class CameraDesktop extends Desktop {
     super.wire();
   }
 
+  context() { this.note("The menu opens here. Its look comes in VD4."); }  // settings.js opens the real one
   note(text) {
     const n = this.el.querySelector(".note") || this.el.appendChild(Object.assign(document.createElement("p"), { className: "note" }));
     n.textContent = text; n.hidden = false;

@@ -1,0 +1,61 @@
+/* The menus and the settings (VD4). Colours come from look.css and DESIGN.md. */
+.menus .again:not([data-do=show]) { display: none; } .menus .again { left: 50%; translate: -50%; bottom: 46%; }
+.shell { position: absolute; inset: 0 0 auto; height: 30px; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 14px; background: #1b2023; color: #eef1f2; font: 13px system-ui, sans-serif; }
+.shell .tray { width: 30px; height: 26px; display: grid; place-items: center; border-radius: 4px; position: relative; } .shell .tray:hover { background: #ffffff24; } .shell .tray:focus-visible { outline: 2px solid #fff !important; outline-offset: -2px !important; }
+.shell .tray svg { width: 18px; height: 18px; fill: #f0f0f0; } .shell .tray.clip::after { content: ""; position: absolute; right: 4px; bottom: 3px; width: 7px; height: 7px; border-radius: 50%; background: #eb4034; box-shadow: 0 0 0 1.5px #1b2023; }  /* the tray icon of today; VD5 owns it */
+
+/* --- menus --- */
+.menu { position: absolute; z-index: 20; min-width: 216px; padding: 4px; border-radius: 6px; background: var(--sheet); color: var(--ink); box-shadow: 0 0 0 1px var(--edge), 0 10px 24px -2px #0006; outline: 0 !important; font-size: 13px; line-height: 1; cursor: default; }
+.menu button { width: 100%; height: 28px; padding: 0 8px 0 4px !important; display: flex; align-items: center; border-radius: 3px; text-align: left; white-space: nowrap; cursor: default; }
+.menu .mark { width: 22px; flex: none; display: grid; place-items: center; } .menu .mark .i { width: 14px; height: 14px; stroke-width: 2; } .menu .dot { width: 6px; height: 6px; background: currentColor; }
+.menu .value { margin-left: auto; padding-left: 28px; color: var(--soft); } .menu .chip { margin-left: auto; height: 20px; padding: 0 7px; display: flex; align-items: center; border-radius: 2px; background: var(--alert); color: var(--on-alert); font-weight: 700; font-size: 12px; } .menu .label + .chip { margin-left: 28px; }
+.menu .next { width: 12px; height: 12px; margin: 0 -2px 0 6px; color: var(--soft); } .menu .label:last-of-type + .next { margin-left: auto; }
+.menu button:is(:hover, :focus, [aria-expanded=true]):not([aria-disabled=true]) { background: var(--hover); } .menu button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.menu [aria-disabled=true] { color: var(--soft); }
+.menu hr { height: 9px; margin: 0; border: 0; }
+/* the desktop draws the tray menu: this one is only a stand-in */
+.menu.native { min-width: 230px; border-radius: 8px; padding: 5px; background: #fbfbfb; color: #1d1d1d; box-shadow: 0 0 0 1px #0002, 0 8px 22px #0005; font: 14px/1 system-ui, sans-serif; } .menu.native button { height: 30px; } .menu.native hr { height: 1px; margin: 5px 0; background: #0002; }
+.menu.native button:is(:hover, :focus, [aria-expanded=true]):not([aria-disabled=true]) { background: #0000001a; } .menu.native .next { color: inherit; } .menu.native button:focus-visible { outline-color: #1a5fd0; } .menu.native .dot { border-radius: 50%; } .menu.native [aria-disabled=true] { color: #6b6b6b; }
+[data-theme=dark] .menu.native { background: #303234; color: #f0f0f0; box-shadow: 0 0 0 1px #fff3, 0 8px 22px #0008; } [data-theme=dark] .menu.native hr { background: #fff3; } [data-theme=dark] .menu.native button:is(:hover, :focus, [aria-expanded=true]):not([aria-disabled=true]) { background: #ffffff24; } [data-theme=dark] .menu.native button:focus-visible { outline-color: #8ab8ff; } [data-theme=dark] .menu.native [aria-disabled=true] { color: #a9a9a9; }
+
+/* --- parts of a settings window --- */
+.panel { position: absolute; z-index: 3; touch-action: none; border-radius: 6px; background: var(--sheet); color: var(--ink); font-size: 13px; line-height: 1.5; outline: 0 !important; color-scheme: light; box-shadow: 0 1px 3px #0005, 0 20px 48px -6px #0008; }
+[data-sheet=dark] .panel, .panel-inside { color-scheme: dark; } [data-sheet=dark] .panel { box-shadow: inset 0 0 0 1px #ffffff1f, 0 20px 48px -6px #0008; }
+.panel h2 { outline: 0 !important; } .panel .exp { font-size: 13px; font-weight: 400; color: var(--soft); } .panel .lead { color: var(--soft); margin-top: 3px; }
+.panel .small { font-size: 12px; line-height: 1.45; color: var(--soft); } .panel .nums { font-family: "B612 Mono", monospace; font-size: 12px; letter-spacing: -.03em; }
+.panel fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } .panel legend { padding: 0; }
+.panel .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.panel :is(.side, .edge) { height: 26px; padding: 0 10px; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--edge); font-size: 12px; white-space: nowrap; } .panel :is(.side, .edge):hover { background: var(--hover); } .panel .actions .edge { height: 34px; padding: 0 16px; font-size: 13px; } .panel .text { text-decoration: underline; text-underline-offset: 3px; color: var(--ink); } .panel .text:hover { text-decoration-thickness: 2px; }
+.panel .actions { align-items: center; } .panel .actions .go { background: var(--now); color: var(--on-now); font-weight: 700; padding: 0 20px; } .panel .actions .go:hover { background: var(--now-hover); } .panel .actions .go:disabled { background: var(--hover); color: var(--soft); }
+
+/* a check box: filled means on, as in the icons */
+.panel .check { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; } .panel .check label { display: flex; align-items: center; gap: 9px; margin: 0; min-height: 26px; cursor: pointer; } .panel .check .small { grid-column: 1 / -1; padding-left: 25px; }
+.panel [type=checkbox] { appearance: none; flex: none; width: 16px; height: 16px; margin: 0; border-radius: 2px; background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); display: grid; place-items: center; cursor: pointer; } .panel [type=checkbox]:checked { background: var(--ink); box-shadow: none; }
+.panel [type=checkbox]:checked::before { content: ""; width: 10px; height: 10px; background: var(--sheet); clip-path: polygon(12% 47%, 0 60%, 38% 95%, 100% 20%, 87% 8%, 37% 69%); }
+/* one of a few choices */
+.panel .seg { display: flex; border-radius: 3px; background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); width: fit-content; } .panel .seg label { margin: 0; position: relative; cursor: pointer; } .panel .seg span { display: block; height: 28px; padding: 0 12px; line-height: 28px; border-radius: 3px; white-space: nowrap; } .panel .seg label:hover span { background: var(--hover); }
+.panel :is(.seg, .cards) input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; } .panel .seg input:checked + span { background: var(--ink); color: var(--sheet); } .panel .seg input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+.panel fieldset:disabled .seg span { color: var(--soft); background: none; } .panel fieldset:disabled input { cursor: default; } .panel fieldset:disabled .seg input:checked + span { box-shadow: inset 0 0 0 1px var(--soft); }
+.panel .choice .small { margin-top: 5px; }
+/* two sources, side by side */
+.panel .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .panel .cards label { position: relative; margin: 0; padding: 9px 12px 10px; display: grid; border-radius: 3px; background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); font-size: 12px; line-height: 1.45; cursor: pointer; } .panel .cards b { font-size: 13px; margin-bottom: 2px; } .panel .cards span { color: var(--soft); } .panel .cards label:hover { background: linear-gradient(var(--hover), var(--hover)), var(--well); }
+.panel .cards label:has(:checked) { box-shadow: inset 0 0 0 2px var(--ink); } .panel .cards label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; } .panel .cards label::after { content: ""; position: absolute; right: 11px; top: 12px; width: 12px; height: 12px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--edge); } .panel .cards label:has(:checked)::after { background: var(--ink); box-shadow: inset 0 0 0 1px var(--ink), inset 0 0 0 3px var(--well); }
+.panel .cards:disabled label { cursor: default; color: var(--soft); }
+.panel .facts { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 26px; }
+.panel .line { display: grid; grid-template-columns: 92px 1fr; align-items: center; } .panel .line label { margin: 0; } .panel .well { display: flex; } .panel .well input { flex: 1; min-width: 0; border: 0; background: none; outline: 0 !important; } .panel .well input:disabled { color: var(--soft); }
+.panel .own { display: grid; gap: 8px; }
+.panel select { appearance: none; justify-self: start; width: 150px; height: 34px; padding: 0 10px; border: 0; border-radius: 3px; background: var(--well); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); font: inherit; } .panel select:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--focus); } .panel select:disabled { color: var(--soft); opacity: 1; }
+@supports (appearance: base-select) {
+  .panel select, .panel ::picker(select) { appearance: base-select; } .panel select { display: flex; align-items: center; } .panel select > button { flex: 1; text-align: left; pointer-events: none; } .panel ::picker-icon { width: 14px; height: 14px; content: ""; background: var(--soft); clip-path: polygon(14% 30%, 50% 66%, 86% 30%, 94% 38%, 50% 82%, 6% 38%); }
+  .panel ::picker(select) { border: 0; margin-top: 4px; padding: 3px; border-radius: 3px; background: var(--sheet); color: var(--ink); box-shadow: 0 0 0 1px var(--edge), 0 10px 24px #0005; } .panel option { min-height: 28px; padding: 0 8px; border-radius: 2px; } .panel option:is(:hover, :focus) { background: var(--hover); outline: 0; } .panel option:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); } .panel option::checkmark { content: "✓"; order: 1; margin-left: auto; }
+}
+/* what happens now */
+.panel .say { min-height: 42px; margin-top: 12px; } .panel .run { display: flex; align-items: center; gap: 9px; } .panel .lamp { box-shadow: 0 0 0 1px var(--outline); }
+.panel .load { height: 5px; margin-top: 8px; background: var(--hover); position: relative; } .panel .load b { position: absolute; inset: 0 auto 0 0; background: var(--ink); transition: width .1s linear; } .panel .load b::after { content: ""; position: absolute; inset-block: 0; right: 0; width: 10px; background: var(--now); box-shadow: -2px 0 var(--sheet); }
+.panel .err { font-size: 12px; line-height: 1.45; display: grid; gap: 5px; } .panel .red { padding: 5px 10px; border-radius: 3px; background: var(--alert); color: var(--on-alert); font-weight: 700; } .panel .err { overflow-wrap: anywhere; }
+/* the question before pictures leave the network */
+.panel .ask .split { margin-top: 12px; grid-template-columns: 1fr 200px; gap: 20px; } .panel .ask .small { margin-top: 10px; } .panel figure { margin: 0; } .panel figure img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-radius: 3px; -webkit-user-drag: none; } .panel figcaption { margin-top: 5px; font-size: 12px; color: var(--soft); }
+.panel .ask b { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .panel * { transition: none !important; } }
+.panel .check .is { color: var(--ink); }
+.menu button:is(:hover, :focus, [aria-expanded=true]) :is(.value, .next) { color: inherit; }  /* soft text on the highlight was 4.4:1 */
