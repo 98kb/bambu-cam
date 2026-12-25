@@ -127,6 +127,23 @@ def test_codes():
     stop(app)
 
 
+def test_show_code():
+    """The keyboard reaches the button in the field of the access code, and uses it."""
+    app, setup = start()
+    setup.on_found(P1S)
+    check(not tl.no_keyboard(setup), f"{tl.no_keyboard(setup)}")
+    setup.code.setFocus()
+    for mode, name in ((bambu_cam.QLineEdit.Normal, "Hide access code"), (bambu_cam.QLineEdit.Password, "Show access code")):
+        if focus(setup) == "code":
+            QTest.keyClick(setup.code, Qt.Key_Tab)
+        check(focus(setup) is setup.eye, "Tab skips the button")
+        QTest.keyClick(setup.eye, Qt.Key_Space)
+        check(setup.code.echoMode() == mode and setup.eye.accessibleName() == name, setup.eye.accessibleName())
+    QTest.keyClick(setup.eye, Qt.Key_Tab)
+    check(focus(setup) is setup.search_button, "the control after the button")
+    stop(app)
+
+
 def pick(setup, index):
     setup.printer.setCurrentIndex(index)
     setup.printer.activated.emit(index)
@@ -220,7 +237,7 @@ def main():
     bambu_cam.QSystemTrayIcon.isSystemTrayAvailable = staticmethod(lambda: True)
     try:
         printer = None
-        for test in (test_slicer_codes, test_first_start, test_codes, test_errors, test_certificate, test_broken_from_camera):
+        for test in (test_slicer_codes, test_first_start, test_codes, test_show_code, test_errors, test_certificate, test_broken_from_camera):
             printer = test(printer) if test is test_certificate else test() or printer
             print("OK:", test.__name__.removeprefix("test_").replace("_", " "), flush=True)
     finally:

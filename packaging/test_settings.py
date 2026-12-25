@@ -171,6 +171,18 @@ def test_tray_icons():
         bambu_cam.os.environ["XDG_CURRENT_DESKTOP"] = real
 
 
+def test_keyboard():
+    """The keyboard reaches each control of each page, and each one has a name."""
+    app = start()
+    for page, view in (("window", ""), ("timelapse", ""), ("alerts", ""), ("program", ""), ("alerts", "watcher")):
+        settings(app, page, view)
+        left_out = tl.no_keyboard(app.widget.page)
+        check(not left_out, f"{page} {view}: {left_out}")
+    settings(app, "alerts", "watcher").cards["own"].click()
+    check(not tl.no_keyboard(app.widget.page), f"the own model: {tl.no_keyboard(app.widget.page)}")
+    stop(app)
+
+
 def test_mouse():
     """A real press on each kind of control. `click()` skips the press, so it cannot find an error there."""
     app = start()
@@ -193,7 +205,7 @@ def test_mouse():
     stop(app)
 
 
-TESTS = [test_open_and_close, test_mouse, test_window_page, test_timelapse_page, test_needs, test_without_tray, test_tray_icons]
+TESTS = [test_open_and_close, test_keyboard, test_mouse, test_window_page, test_timelapse_page, test_needs, test_without_tray, test_tray_icons]
 
 
 def main():

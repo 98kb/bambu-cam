@@ -71,7 +71,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import (QColor, QContextMenuEvent, QDesktopServices, QFont, QFontDatabase,
                            QFontMetrics, QFontMetricsF, QIcon, QImage, QImageReader, QPainter,
                            QPainterPath, QPen, QPixmap, QPolygonF)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGraphicsBlurEffect,
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFrame, QGraphicsBlurEffect,
                                QGraphicsPixmapItem, QGraphicsScene, QGridLayout, QHBoxLayout, QLabel,
                                QLineEdit, QMenu, QProgressBar, QPushButton, QRadioButton, QSizePolicy,
                                QSystemTrayIcon, QVBoxLayout, QWidget)
@@ -4382,7 +4382,9 @@ class SetupPage(Page):
         self.code.returnPressed.connect(self.connect_printer)
         self.reveal = self.code.addAction(icon_picture("eye", color("soft-dark")), QLineEdit.TrailingPosition)
         self.reveal.triggered.connect(self.toggle_reveal)
-        self.reveal.setToolTip("Show access code")
+        self.eye = self.code.findChild(QAbstractButton)  # Qt gives it no name, and the Tab key skips it
+        self.eye.setFocusPolicy(Qt.TabFocus)
+        self.name_reveal("Show access code")
 
         self.find_words, self.hint = Words("", "small", "soft-dark", lines=1.35), Words("", "small", "soft-dark", lines=1.35)
         self.wrong, self.todo = red_words(), Words("", "small", lines=1.4)
@@ -4431,7 +4433,8 @@ class SetupPage(Page):
         lay.setSpacing(0)
         lay.addWidget(self.form, 1)
         lay.addLayout(actions)
-        QWidget.setTabOrder(self.code, self.search_button)
+        QWidget.setTabOrder(self.code, self.eye)
+        QWidget.setTabOrder(self.eye, self.search_button)
 
         self.timeout = QTimer(self, singleShot=True, interval=20000, timeout=self.on_timeout)
         self.arrived = QTimer(self, singleShot=True, interval=CONNECTED)
@@ -4527,7 +4530,11 @@ class SetupPage(Page):
         hidden = self.code.echoMode() == QLineEdit.Password
         self.code.setEchoMode(QLineEdit.Normal if hidden else QLineEdit.Password)
         self.reveal.setIcon(icon_picture("eye", color("ink-dark" if hidden else "soft-dark")))
-        self.reveal.setToolTip("Hide access code" if hidden else "Show access code")
+        self.name_reveal("Hide access code" if hidden else "Show access code")
+
+    def name_reveal(self, name):
+        self.reveal.setToolTip(name)
+        self.eye.setAccessibleName(name)
 
     # --- test and save ---
 

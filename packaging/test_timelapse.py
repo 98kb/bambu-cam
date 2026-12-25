@@ -24,6 +24,9 @@ os.environ.update(HOME=str(TMP), APPDATA=str(TMP), XDG_CONFIG_HOME=str(TMP / "co
                   DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent")  # a computer without a session bus
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bambu_cam  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QAccessible  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton, QComboBox, QLineEdit  # noqa: E402
 
 HOUR = 3600
 VIDEOS, FRAMES = TMP / "videos", TMP / "frames"
@@ -391,6 +394,15 @@ def sign(app):
 
 def videos():
     return sorted(VIDEOS.glob("*.mp4"))
+
+
+def no_keyboard(page):
+    """The visible controls of the page that the Tab key does not reach, or that have no name for a screen reader."""
+    controls = [c for kind in (QAbstractButton, QLineEdit, QComboBox) for c in page.findChildren(kind)
+                if c.isVisibleTo(page) and c.isEnabled() and not isinstance(c.parent(), QComboBox)]
+    check(controls, "a page without controls")
+    return [c for c in controls if not c.focusPolicy() & Qt.TabFocus
+            or not QAccessible.queryAccessibleInterface(c).text(QAccessible.Name)]
 
 
 def settings(app, page, view=""):
