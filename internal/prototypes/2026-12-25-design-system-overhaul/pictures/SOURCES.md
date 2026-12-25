@@ -4,6 +4,7 @@ All pictures come from the [Bambu Timelapse Dataset](https://huggingface.co/data
 Revision `d53baa782e6924d17cd1f689ab7272a479cbe3fc`. The licence was read in the dataset card on 2026-12-25.
 
 Changes: one frame taken from each video and saved again as JPEG. `entry-level.webm` keeps each sixth frame, without sound, at 2 frames per second.
+On 2026-12-26, the name of the manufacturer was blurred on the print head and on the plate in `entry-level.jpg`, `entry-level.webm` and `failed-print.jpg`. The website uses these three.
 The website must show this credit if it uses one of these pictures.
 
 | File | Shows | Contributor | Video | Frame |

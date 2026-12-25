@@ -60,9 +60,12 @@ export const install = {
 };
 export const STEPS = [["windows", "Windows"], ["linux", "Debian and Ubuntu"], ["connect", "Connect your printer"], ["printers", "Supported printers"]];
 export const rows = () => `<section class="install" id="install" data-demo="install"><h2>Install it</h2>${STEPS.map(([k, t]) => `<div class="step" id="install-${k}"><h3>${t}</h3><div>${install[k]}</div></div>`).join("")}</section>`;
-export const footer = () => `<footer><p>Bambu Cam is not affiliated with or endorsed by Bambu Lab.</p>
+const legal = () => `<p>Bambu Cam is not affiliated with or endorsed by Bambu Lab.</p>
   <p class="links"><a href="${LINKS.repo}">Source code</a> <a href="${LINKS.licence}">MIT license</a> <a href="${LINKS.releases}">All releases</a></p>
-  <p class="quiet">Camera pictures: <a href="${LINKS.pictures}">Bambu Timelapse Dataset</a> by Ali Abbas and contributors, <a href="${LINKS.cc}">CC BY 4.0</a>, cut and saved again.</p></footer>`;
+  <p class="quiet">Camera pictures: <a href="${LINKS.pictures}">Bambu Timelapse Dataset</a> by Ali Abbas and contributors, <a href="${LINKS.cc}">CC BY 4.0</a>, cut, saved again, and with names blurred.</p>`;
+export const footer = () => `<footer>${legal()}</footer>`;
+/** The footer as a print: an orange block that stands on the plate. */
+export const printed = () => `<footer class="print"><div class="block"><h2>Put your next print in view.</h2>${downloads()}</div><div class="plate">${legal()}</div></footer>`;
 /** The timelapse, as a video player shows it. */
 export const film = () => `<figure class="film"><video src="${FILM}" poster="${PICTURES}entry-level.jpg" muted loop playsinline controls aria-label="Timelapse of a small boat, from the first layer to the last"></video><figcaption>A whole print as one video</figcaption></figure>`;
 /** A notification, as Windows draws it. It is a picture here, so it takes no focus. */

@@ -22,7 +22,7 @@ function start() {
   document.body.className = `site look-bambu way-${look.key} ${look.classes || ""}`; document.body.dataset.sheet = look.sheet; document.body.dataset.ceVariant = look.key;
   if (window === top && !query.has("bare")) {   // the bar of the round, not of the website
     const bar = Object.assign(document.createElement("nav"), { className: "proto-bar" }); bar.setAttribute("aria-label", "Prototype");
-    bar.innerHTML = `<a href="index.html${looks === one ? "?round=1" : ""}">Compare</a>${looks.map((l) => `<a href="site.html?look=${l.key}" ${l === look ? 'aria-current="page"' : ""}>${l.name}${l.wildcard ? " (wildcard)" : ""}</a>`).join("")}${looks === one ? '<a href="index.html?view=images">Share image and README</a><a href="site.html">Round 2</a>' : '<a href="index.html?round=1">Round 1</a>'}`;
+    bar.innerHTML = `<a href="index.html${looks === one ? "?round=1" : ""}">Compare</a>${looks.map((l) => `<a href="site.html?look=${l.key}" ${l === look ? 'aria-current="page"' : ""}>${l.name}${l.wildcard ? " (wildcard)" : ""}</a>`).join("")}${looks === one ? '<a href="index.html?round=1&view=images">Share image and README</a><a href="site.html">Round 2</a>' : '<a href="index.html?view=images">Share image and README</a><a href="index.html?round=1">Round 1</a>'}`;
     document.body.append(bar);
   }
   const page = Object.assign(document.createElement("div"), { className: "page-root", id: "top" });
