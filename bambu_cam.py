@@ -1226,7 +1226,7 @@ class Watch:
         if kind == DARK:
             if not self._dark:
                 self._dark = True
-                self._say(NOT_WATCHED, "The picture is too dark. Turn on the chamber light.", jpg)
+                self.send(NOT_WATCHED, "The picture is too dark. Turn on the chamber light.", jpg)
             return
         self._stopped, self._dark, self._no_answer = False, False, 0
         if kind == GOOD:
@@ -1243,7 +1243,7 @@ class Watch:
         self.failure = kind
         if self._awake - self._alerted >= ALERT_GAP:
             self._alerted = self._awake
-            self._say(f"{FAILURES[kind]} at {self._percent}%", self._name or "Print", jpg)
+            self.send(f"{FAILURES[kind]} at {self._percent}%", self._name or "Print", jpg)
 
     def no_answer(self, jpg, reason, now):
         """The check of a JPEG from `due` gave no result."""
@@ -1260,10 +1260,7 @@ class Watch:
         """Checks do not work. The user hears it once, until a check works again."""
         if not self._stopped:
             self._stopped = True
-            self._say(NOT_WATCHED, reason)
-
-    def _say(self, title, text, jpg=None):
-        self.send(title, text, jpg)
+            self.send(NOT_WATCHED, reason, None)
 
 
 class NoAnswer(Exception):
@@ -2057,7 +2054,6 @@ ICONS = {  # (SVG path, whether it fills when the function is on), on a 24-unit 
     "eye": (("M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z", False),
             ("M9.2 12a2.8 2.8 0 1 1 5.6 0a2.8 2.8 0 1 1-5.6 0", False)),
     "down": (("M6 9.5l6 6 6-6", False),),
-    "tick": (("M5 12.5l4.5 4.5L19 7.5", False),),
 }
 HEAD_EDGE = "M6 2h10a2 2 0 0 1 2 2v9h-3v2l-3 5h-2l-3-5v-2H4V4a2 2 0 0 1 2-2Z"
 HEAD = "M6 2h10a2 2 0 0 1 2 2v8H4V4a2 2 0 0 1 2-2ZM7 13.5h8V15l-3 5h-2l-3-5Z"
@@ -2081,6 +2077,7 @@ def load_fonts():
         QFontDatabase.addApplicationFont(str(path))
 
 
+@functools.lru_cache(maxsize=None)
 def font(kind="body", bold=None):
     px, heavy = TYPE[kind]
     f = QFont("B612 Mono" if kind == "figures" else "B612")
@@ -2166,6 +2163,13 @@ def rounded(rect, r):
     path = QPainterPath()
     path.addRoundedRect(QRectF(rect), r, r)
     return path
+
+
+def draw_outline(p, rect, r, ink, wide=1):
+    """A line inside the edge of a rounded box."""
+    half = wide / 2
+    p.setPen(QPen(color(ink), wide))
+    p.drawPath(rounded(QRectF(rect).adjusted(half, half, -half, -half), r - half))
 
 
 def blurred(img, radius):
@@ -2257,7 +2261,18 @@ def uses(widget, keys):
         window.focus_changed()
 
 
-class Button(QPushButton):
+class Clickable:
+    """A control that takes a click on all of its area. A click hides the keyboard ring."""
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def mousePressEvent(self, e):
+        uses(self, False)
+        super().mousePressEvent(e)
+
+
+class Button(Clickable, QPushButton):
     KINDS = {  # height, side padding, text size, bold, text, background, background on hover
         "main": (BUTTON_HEIGHT, 20, "body", True, "on-now", "now", "now-hover"),
         "fix": (30, 14, "small", True, "on-now", "now", "now-hover"),
@@ -2286,10 +2301,6 @@ class Button(QPushButton):
 
     minimumSizeHint = sizeHint
 
-    def mousePressEvent(self, e):
-        uses(self, False)
-        super().mousePressEvent(e)
-
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):  # they move the window
             e.ignore()
@@ -2310,8 +2321,7 @@ class Button(QPushButton):
         if fill:
             p.fillPath(rounded(r, ROUNDED["inner" if self.kind == "white" else "control"]), fill)
         if self.kind in ("side", "answer"):
-            p.setPen(QPen(color("edge-dark"), 1))
-            p.drawPath(rounded(r.adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["control"] - 0.5))
+            draw_outline(p, r, ROUNDED["control"], "edge-dark")
         p.setFont(self.font())
         p.setPen(color(ink))
         p.drawText(r.adjusted(pad, 0, 0, 0) if self.kind == "row" else r,
@@ -2345,7 +2355,7 @@ class Tool(Button):
         draw_icon(p, self.icon_name, 6, 4, 16, color("on-picture" if hover else "on-picture-soft"), self.isChecked())
 
 
-class CheckBox(QCheckBox):
+class CheckBox(Clickable, QCheckBox):
     def __init__(self, text, changed):
         super().__init__(text)
         self.setFont(font())
@@ -2358,13 +2368,6 @@ class CheckBox(QCheckBox):
 
     minimumSizeHint = sizeHint
 
-    def hitButton(self, pos):
-        return self.rect().contains(pos)
-
-    def mousePressEvent(self, e):
-        uses(self, False)
-        super().mousePressEvent(e)
-
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -2375,14 +2378,13 @@ class CheckBox(QCheckBox):
             p.drawPolyline([box.topLeft() + QPointF(*at) for at in ((4, 8.3), (6.8, 11), (12, 5.3))])
         else:
             p.fillPath(rounded(box, ROUNDED["inner"]), color("well-dark"))
-            p.setPen(QPen(color("edge-dark"), 1))
-            p.drawPath(rounded(box.adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["inner"] - 0.5))
+            draw_outline(p, box, ROUNDED["inner"], "edge-dark")
         p.setPen(color("ink-dark" if self.isEnabled() else "soft-dark"))
         p.setFont(self.font())
         p.drawText(QRectF(self.rect()).adjusted(24, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.text())
 
 
-class Option(QRadioButton):
+class Option(Clickable, QRadioButton):
     """One of the choices in a row."""
 
     def __init__(self, text):
@@ -2396,13 +2398,6 @@ class Option(QRadioButton):
 
     minimumSizeHint = sizeHint
 
-    def hitButton(self, pos):
-        return self.rect().contains(pos)
-
-    def mousePressEvent(self, e):
-        uses(self, False)
-        super().mousePressEvent(e)
-
     def keyPressEvent(self, e):
         uses(self, True)
         super().keyPressEvent(e)
@@ -2414,8 +2409,7 @@ class Option(QRadioButton):
         if self.isChecked() and on:
             p.fillPath(rounded(r, ROUNDED["control"]), color("ink-dark"))
         elif self.isChecked():
-            p.setPen(QPen(color("soft-dark"), 1))
-            p.drawPath(rounded(r.adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["control"] - 0.5))
+            draw_outline(p, r, ROUNDED["control"], "soft-dark")
         elif on and self.underMouse():
             p.fillPath(rounded(r, ROUNDED["control"]), HOVER)
         p.setPen(color("soft-dark" if not on else "sheet-dark" if self.isChecked() else "ink-dark"))
@@ -2451,19 +2445,16 @@ class Choice(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.fillPath(rounded(self.rect(), ROUNDED["control"]), color("well-dark"))
-        p.setPen(QPen(color("edge-dark"), 1))
-        p.drawPath(rounded(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["control"] - 0.5))
+        draw_outline(p, self.rect(), ROUNDED["control"], "edge-dark")
 
 
-class Card(QRadioButton):
+class Card(Option):
     """One of two sources, with some lines about it."""
     LINES = 4
 
     def __init__(self, title, lines):
         super().__init__(title)
         self.lines, self.short = lines, False
-        self.setAttribute(Qt.WA_Hover)
-        self.setCursor(Qt.PointingHandCursor)
         self.setAccessibleDescription(" ".join(lines))
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
@@ -2476,11 +2467,6 @@ class Card(QRadioButton):
 
     minimumSizeHint = sizeHint
 
-    def hitButton(self, pos):
-        return self.rect().contains(pos)
-
-    mousePressEvent, keyPressEvent = Option.mousePressEvent, Option.keyPressEvent
-
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -2488,12 +2474,10 @@ class Card(QRadioButton):
         p.fillPath(rounded(r, ROUNDED["control"]), color("well-dark"))
         if self.isEnabled() and self.underMouse():
             p.fillPath(rounded(r, ROUNDED["control"]), HOVER)
-        wide = 2 if self.isChecked() else 1
-        p.setPen(QPen(color("ink-dark" if self.isChecked() else "edge-dark"), wide))
-        p.drawPath(rounded(r.adjusted(wide / 2, wide / 2, -wide / 2, -wide / 2), ROUNDED["control"] - wide / 2))
+        line = "ink-dark" if self.isChecked() else "edge-dark"
+        draw_outline(p, r, ROUNDED["control"], line, 2 if self.isChecked() else 1)
         mark = QRectF(r.right() - 20, 9, 12, 12)
-        p.setPen(QPen(color("ink-dark" if self.isChecked() else "edge-dark"), 1))
-        p.drawPath(rounded(mark.adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["inner"] - 0.5))
+        draw_outline(p, mark, ROUNDED["inner"], line)
         if self.isChecked():
             p.fillRect(mark.adjusted(3, 3, -3, -3), color("ink-dark"))
         p.setFont(font(bold=True))
@@ -3439,9 +3423,8 @@ def greyed(img):
 
 def draw_edge(p, rect):
     """The line that separates a dark picture from a dark desktop."""
-    p.setPen(QPen(color("edge-line"), 1))
     p.setBrush(Qt.NoBrush)
-    p.drawPath(rounded(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["window"] - 0.5))
+    draw_outline(p, rect, ROUNDED["window"], "edge-line")
 
 
 # ---------- tray + app ----------
@@ -4676,7 +4659,7 @@ def every_words(seconds):
     return "every " + next((label for label, s in INTERVAL_CHOICES if s == seconds), f"{seconds} seconds").removeprefix("1 ")
 
 
-class Thumb(QPushButton):
+class Thumb(Clickable, QPushButton):
     """The camera picture at the top of the settings. It goes back to the camera window."""
 
     def __init__(self, widget, run):
@@ -4687,8 +4670,6 @@ class Thumb(QPushButton):
         self.setAccessibleName("Back to the camera picture")
         self.setToolTip("Back to the camera picture")
         self.clicked.connect(lambda: run())
-
-    mousePressEvent = Button.mousePressEvent
 
     def paintEvent(self, _):
         p = QPainter(self)

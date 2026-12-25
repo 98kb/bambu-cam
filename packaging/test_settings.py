@@ -157,7 +157,29 @@ def test_tray_icons():
         bambu_cam.os.environ["XDG_CURRENT_DESKTOP"] = real
 
 
-TESTS = [test_open_and_close, test_window_page, test_timelapse_page, test_needs, test_without_tray, test_tray_icons]
+def test_mouse():
+    """A real press on each kind of control. `click()` skips the press, so it cannot find an error there."""
+    app = start()
+    w = app.widget
+    app.open_settings("alerts")
+    click = lambda control: QTest.mouseClick(control, Qt.LeftButton, pos=control.rect().center())
+    on = app.alerting
+    click(w.page.pane.alerts)
+    check(app.alerting != on, "a check box")
+    click(w.page.pane.setup)
+    cards = w.page.pane.cards
+    for key in ("own", "detector"):
+        click(cards[key])
+        check(cards[key].isChecked(), f"the card {key}")
+    click(w.page.rows["timelapse"])
+    click(w.page.pane.mode.options["same"])
+    check(app.timelapse.mode == "same", "a choice in a row")
+    click(w.page.thumb)
+    check(w.page is None, "the small picture")
+    stop(app)
+
+
+TESTS = [test_open_and_close, test_mouse, test_window_page, test_timelapse_page, test_needs, test_without_tray, test_tray_icons]
 
 
 def main():
