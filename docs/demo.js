@@ -39,10 +39,15 @@ function render() {
   Object.assign(cam.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${height(box.width)}px` });
 }
 
-/** The place of the window beside the text of a part. On a phone it is always at the top. */
+/** The place of the window on a phone: at the top, on all of its width or small in the corner. */
+function docked(small) {
+  const W = hold.clientWidth, width = small ? Math.min(SMALL, W * 0.7) : W;
+  return { x: W - width, y: hold.clientHeight - height(width), width };
+}
+/** The place of the window beside the text of a part. */
 function spot() {
+  if (narrow()) return docked(part === "size");
   const W = hold.clientWidth, H = hold.clientHeight;
-  if (narrow()) { const width = part === "size" ? Math.min(SMALL, W * 0.7) : W; return { x: W - width, y: H - height(width), width }; }
   if (part === "size" || part === "install") return { x: W - 344, y: H - 204, width: 320 };
   if (part === "hero") {
     const plan = $(".hero .paper").getBoundingClientRect(), width = Math.min(440, plan.width);
@@ -69,10 +74,8 @@ function resize(to, glide) {
   render();
 }
 function toggleSize() {
-  const W = hold.clientWidth;
   if (narrow()) {
-    const width = isLarge() ? Math.min(SMALL, W * 0.7) : W;
-    box = { x: W - width, y: hold.clientHeight - height(width), width };
+    box = docked(isLarge());
     cam.classList.add("glide");
     return render();
   }
