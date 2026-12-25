@@ -383,35 +383,41 @@ def stop(app):
 
 
 def sign(app):
-    """The text of the tray, and whether its dot is red."""
-    dot = app.tray.icon().pixmap(64, 64).toImage().pixelColor(50, 50)
-    return app.tray.toolTip(), dot.red() > 200 and dot.green() < 100
+    """The text of the tray, and whether the first layer of its icon is orange."""
+    x, y = bambu_cam.TRAY_GRID[24][0] + 5, bambu_cam.TRAY_GRID[24][4] + 2
+    layer = app.tray.icon().pixmap(24, 24).toImage().pixelColor(x, y)
+    return app.tray.toolTip(), layer.name() == bambu_cam.COLORS["now"]
 
 
 def videos():
     return sorted(VIDEOS.glob("*.mp4"))
 
 
-def menu(app):
-    m = bambu_cam.QMenu()
-    app.fill_menu(m)
-    sub = next(a.menu() for a in m.actions() if a.text() == "Timelapse")
-    items = {a.text(): (a.isEnabled(), a.isChecked()) for a in sub.actions()}
-    return m, sub, items
+def settings(app, page, view=""):
+    """The open page of the settings."""
+    app.open_settings(page, view)
+    return app.widget.page.pane
+
+
+def options(choice):
+    """{label: (enabled, chosen)} of a row of choices."""
+    return {o.text(): (o.isEnabled(), o.isChecked()) for o in choice.options.values()}
 
 
 def choose(app, label):
-    m, sub, _ = menu(app)
-    next(a for a in sub.actions() if a.text() == label).trigger()
+    """Choose a timelapse in the settings, and hide the window again."""
+    next(o for o in settings(app, "timelapse").mode.options.values() if o.text() == label).click()
+    app.hide()
 
 
 def test_app():
-    CAPTURING = ("Bambu Cam · Capturing timelapse", True)
+    CAPTURING = ("Bambu Cam · Timelapse is running", True)
     shutil.rmtree(VIDEOS, ignore_errors=True)
     printer = Printer()
     app = start()
-    check(menu(app)[2] == {"Off": (True, True), "Same length": (True, False),
-                           "Longer for longer prints": (True, False)}, "the menu at the first start")
+    check(options(settings(app, "timelapse").mode) == {"Off": (True, True), "Same length": (True, False),
+          "Longer for longer prints": (True, False)}, "the choices at the first start")
+    app.close_settings()
     wait("picture", lambda: app.state == "live")
     printer.report["gcode_state"] = "RUNNING"
     pause(0.5)
@@ -422,7 +428,7 @@ def test_app():
     app.hide()
     check(app.widget.stream is None and app.widget.status is None, "off: a hidden widget stays connected")
     pause(0.2)
-    check(app.state == "paused", "a late picture changed the state of a hidden widget")
+    check(app.state == "unused", "a late picture changed the state of a hidden widget")
     wait("end of the camera connection", lambda: printer.cameras == 0)
 
     printer.report["gcode_state"] = "IDLE"
@@ -456,8 +462,8 @@ def test_app():
     seen = colours(videos()[0])
     check(all(close_to(c, RED) for c in seen), "the pause is in the video")
     check(len(seen) >= 40, f"{len(seen)} frames from 3 s")
-    check(sign(app)[0] == "Bambu Cam · Paused" and app.widget.stream is None,
-          f"the camera after the print: {sign(app)}, {app.widget.stream}, {app.widget.text}")
+    check(sign(app)[0] == "Bambu Cam · Hidden, camera not in use" and app.widget.stream is None,
+          f"the camera after the print: {sign(app)}, {app.widget.stream}")
 
     app.show()
     printer.report.update(gcode_state="RUNNING", mc_percent=10)
@@ -466,7 +472,8 @@ def test_app():
     stop(app)
     check(len(videos()) == 2, "quit did not save the video")
     app = start()
-    check(menu(app)[2]["Same length"] == (True, True), "the choice is lost after a restart")
+    check(options(settings(app, "timelapse").mode)["Same length"] == (True, True), "the choice is lost after a restart")
+    app.close_settings()
     wait("capture after the restart", lambda: app.timelapse.printing)
     pause(2)
     app.quit()
@@ -525,11 +532,11 @@ def test_no_ffmpeg():
     bambu_cam.QSettings("bambu-cam", "widget").setValue("timelapse", "same")
     bambu_cam.ffmpeg_path, real = lambda: None, bambu_cam.ffmpeg_path
     app = start()
-    items = menu(app)[2]
+    page = settings(app, "timelapse")
     bambu_cam.ffmpeg_path = real
-    check(items == {"Install ffmpeg to use a timelapse": (False, False), "Off": (True, True),
-                    "Same length": (False, False), "Longer for longer prints": (False, False)},
-          f"the menu without ffmpeg: {items}")
+    check(page.mode_words.said == "Install ffmpeg to use a timelapse.", page.mode_words.said)
+    check(options(page.mode) == {"Off": (False, True), "Same length": (False, False),
+          "Longer for longer prints": (False, False)}, f"the choices without ffmpeg: {options(page.mode)}")
     stop(app)
 
 

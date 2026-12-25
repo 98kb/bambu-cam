@@ -94,7 +94,7 @@ def replay(shown, detect):
     """The frame numbers of the failure alerts. Each picture is one check."""
     alerts, now, frame = [], 0, 0
     failures = tuple(bambu_cam.FAILURES.values())
-    watch = bambu_cam.Watch(lambda _, text, __: text.startswith(failures) and alerts.append(frame), INTERVAL)
+    watch = bambu_cam.Watch(lambda title, *_: title.startswith(failures) and alerts.append(frame), INTERVAL)
     watch.report({"gcode_state": "RUNNING"}, now)
     for frame, jpg in shown:
         for _ in range(INTERVAL):  # a step of the clock is short, or it counts as sleep

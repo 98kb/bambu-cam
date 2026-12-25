@@ -1,4 +1,4 @@
-"""Test the steady bed timelapse: the bed tracker, the choice of frames, the saved video and the menu.
+"""Test the steady bed timelapse: the bed tracker, the choice of frames, the saved video and the settings.
 
 A drawn camera stands in for an A1: a fixed printer, a textured bed that moves, and a head.
 The saved video needs ffmpeg. It uses its own folders.
@@ -378,7 +378,7 @@ def test_not_steady():
 def app_for(model):
     app = bambu_cam.App(QAPP, {"ip": "127.0.0.1", "access_code": "12345678", "model": "p1"})
     app.messages = []
-    app.notify = lambda title, text, jpg=None, alert=False: app.messages.append((title, text))
+    app.notify = lambda title, text, jpg=None, alert=False, kind=None: app.messages.append((title, text))
     app.report = {"_session": 1, "_model": model, "subtask_name": "Benchy", "gcode_state": "IDLE"}
     app.on_report(app.report)
     return app
@@ -390,27 +390,26 @@ def close(app):
     QAPP.aboutToQuit.disconnect(app.shutdown)
 
 
-def steady_menu(app):
-    """{label: (enabled, checked)} of the Steady bed menu, or None when it is not there."""
-    m = bambu_cam.QMenu()
-    app.fill_menu(m)
-    sub = next(a.menu() for a in m.actions() if a.text() == "Timelapse")
-    steady = next((a.menu() for a in sub.actions() if a.text() == "Steady bed"), None)
-    return steady and {a.text(): (steady.isEnabled() and a.isEnabled(), a.isChecked()) for a in steady.actions()}
+def steady_choice(app):
+    """{label: (enabled, chosen)} of Steady bed in the settings, or None when it is not there."""
+    app.open_settings("timelapse")
+    page = app.widget.page.pane
+    return None if page.steady_group.isHidden() else {
+        o.text(): (o.isEnabled(), o.isChecked()) for o in page.steady.options.values()}
 
 
-def test_menu():
+def test_settings():
     app = app_for("P1S")
-    check(steady_menu(app) is None, "a P1S has the Steady bed menu")
+    check(steady_choice(app) is None, "a P1S has Steady bed")
     close(app)
     app = app_for("A1")
-    check(steady_menu(app) == {"Off": (True, False), "Pick frames": (True, True), "Move frames": (True, False)},
-          f"the Steady bed menu of an A1: {steady_menu(app)}")
+    check(steady_choice(app) == {"Off": (True, False), "Pick frames": (True, True), "Move frames": (True, False)},
+          f"Steady bed of an A1: {steady_choice(app)}")
     close(app)
     bambu_cam.ffmpeg_path, real = lambda: None, bambu_cam.ffmpeg_path
     try:
         app = app_for("A1 mini")
-        check(not any(enabled for enabled, _ in steady_menu(app).values()), "Steady bed works without ffmpeg")
+        check(not any(enabled for enabled, _ in steady_choice(app).values()), "Steady bed works without ffmpeg")
         close(app)
     finally:
         bambu_cam.ffmpeg_path = real
@@ -446,7 +445,7 @@ def test_notification():
 
 TESTS = [test_tracker, test_anchor, test_pick, test_window_halves, test_hidden_bed, test_working_area, test_thinning_and_load,
          test_other_model, test_move, test_pick_video, test_not_steady,
-         test_menu, test_next_print, test_notification]
+         test_settings, test_next_print, test_notification]
 QAPP = bambu_cam.QApplication([])
 
 

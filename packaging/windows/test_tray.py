@@ -19,9 +19,10 @@ VALUE = "SystemUsesLightTheme"
 
 
 def glyph_is_dark(app):
-    """Lightness of the middle layer, which the status dot never covers."""
-    image = app.tray.icon().pixmap(64, 64).toImage()
-    return image.pixelColor(image.width() * 20 // 64, image.height() * 30 // 64).lightness() < 128
+    """Lightness of the middle layer, which has the colour of the glyph in the hidden state."""
+    x, _, high, gap, y, *_ = bambu_cam.TRAY_GRID[32]
+    image = app.tray.icon().pixmap(32, 32).toImage()
+    return image.pixelColor(image.width() * (x + 6) // 32, image.height() * (y + high + gap + 2) // 32).lightness() < 128
 
 
 def main():

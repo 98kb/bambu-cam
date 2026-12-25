@@ -3,25 +3,25 @@
 # requires-python = ">=3.11"
 # dependencies = ["PySide6-Essentials==6.12.1"]
 # ///
-"""Floating, draggable, always-on-top camera widget for Bambu Lab printers.
+"""Live camera window for Bambu Lab printers. It floats on top of other windows.
 
 Config: ~/.config/bambu-cam/config.toml, on Windows %APPDATA%\\bambu-cam\\config.toml
-(written by the setup window)
+(written by the first start)
     ip = "192.168.1.50"
     access_code = "12345678"
     model = "auto"   # auto | x1 (RTSP :322) | p1 (JPEG :6000, also A1)
     cert_sha256 = "…" # printer TLS certificate, pinned at the first connection
 
-Controls: drag = move, wheel = resize, double-click = toggle size,
-hover = glass toolbar (lamp, keep on top, size, close) and printer status (MQTT :8883),
-right-click or tray icon = full menu, Esc = hide to tray.
-Timelapse: with a mode set in the menu, each print gives a video in the Videos folder.
+Controls: drag or the arrow keys = move, wheel or + and - = resize, double-click = large or back,
+pointer or Tab = buttons and print facts (MQTT :8883), right-click = settings, Esc = hide to tray.
+The first start, the settings and the updates are pages in the same window. DESIGN.md has the look.
+Timelapse: with a mode set in the settings, each print gives a video in the Videos folder.
 On the A1 and A1 mini, Steady bed picks (or moves) frames so that the bed stays still.
 Print watcher: a downloaded detector, or a model that the user connects, checks the camera
 picture during a print (watcher.toml, next to config.toml).
-Only one instance runs; launching again shows the widget, or restarts it after an update.
+Only one instance runs; launching again shows the window, or restarts it after an update.
 Updates: a release build asks GitHub for the latest release at the start and once a day
-(the menu turns this off); on Windows the menu installs it, on Linux apt does.
+(the settings turn this off); on Windows the app installs it, on Linux apt does.
 On Wayland it runs through XWayland; set QT_QPA_PLATFORM=wayland to opt out.
 """
 
@@ -32,8 +32,10 @@ import contextlib
 import ctypes
 import ctypes.util
 import errno
+import functools
 import getpass
 import hashlib
+import html
 import http.client
 import io
 import ipaddress
@@ -62,17 +64,17 @@ import zipfile
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import (QBuffer, QByteArray, QEasingCurve, QIODevice, QMargins, QPointF, QRect,
-                            QRectF, QSettings, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
+from PySide6.QtCore import (QBuffer, QByteArray, QEvent, QIODevice, QMargins, QPoint, QPointF, QRect, QRectF,
+                            QSettings, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
                             QVariantAnimation, Signal)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontMetricsF, QIcon,
-                           QImage, QImageReader, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
-                           QRadialGradient)
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QGraphicsBlurEffect,
-                               QGraphicsPixmapItem, QGraphicsScene, QHBoxLayout, QLabel,
-                               QLineEdit, QMenu, QMessageBox, QPushButton, QSystemTrayIcon,
-                               QVBoxLayout, QWidget)
+from PySide6.QtGui import (QColor, QContextMenuEvent, QDesktopServices, QFont, QFontDatabase,
+                           QFontMetrics, QFontMetricsF, QIcon, QImage, QImageReader, QPainter,
+                           QPainterPath, QPen, QPixmap, QPolygonF)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QGraphicsBlurEffect,
+                               QGraphicsPixmapItem, QGraphicsScene, QGridLayout, QHBoxLayout, QLabel,
+                               QLineEdit, QMenu, QProgressBar, QPushButton, QRadioButton, QSizePolicy,
+                               QSystemTrayIcon, QVBoxLayout, QWidget)
 
 WINDOWS = sys.platform == "win32"
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
@@ -84,14 +86,12 @@ AUTOSTART = USER_CONFIG / "autostart/bambu-cam.desktop"
 WINDOWS_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 WINDOWS_THEME_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 SIZES = (("Small", 320), ("Medium", 480), ("Large", 960))
-LEVELS = ("Off", "Subtle", "Medium", "Strong")
-TIMELAPSE_MENU = (("Off", "off"), ("Same length", "same"), ("Longer for longer prints", "longer"))
-# per level: radial falloff start, corner alpha, band alpha, band height
-SHADOWS = (None, (0.50, 70, 34, 0.14), (0.42, 110, 55, 0.18), (0.35, 150, 80, 0.22))
-GRAIN = (0.0, 0.04, 0.07, 0.10)  # overlay opacity per level
+TIMELAPSE_CHOICES = (("Off", "off"), ("Same length", "same"), ("Longer for longer prints", "longer"))
 ASPECT = 16 / 9
 MIN_W, MAX_W = 240, 1920
-HIDDEN_GAP = 1  # seconds between two pictures while the widget is hidden
+HIDDEN_GAP = 1  # seconds between two pictures while the window is hidden
+# Data files: next to this script, or in the PyInstaller bundle
+APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
 
 
 # ---------- stream sources: each yields JPEG bytes ----------
@@ -105,7 +105,15 @@ def port_open(ip, port, timeout=2.0):
 
 
 class CertificateChanged(ConnectionError):
-    pass
+    """The printer shows another certificate than the saved one. `seen` is its SHA-256."""
+
+    def __init__(self, seen):
+        super().__init__("the printer's certificate has changed")
+        self.seen = seen
+
+
+class CameraFailed(ConnectionError):
+    """The printer answers, but its camera gives no video."""
 
 
 PIN_LOCK = threading.Lock()
@@ -123,7 +131,7 @@ def pin_trust(cfg, persist=True):
                 if persist:
                     save_config(cfg)
             elif fp != pinned:
-                raise CertificateChanged("printer certificate changed, open Printer settings")
+                raise CertificateChanged(fp)
     return trust
 
 
@@ -239,6 +247,8 @@ def x1_frames(connect, code, stop, on_close):
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 creationflags=NO_WINDOW)
             client, _ = server.accept()  # ffmpeg reads the whole playlist before it connects
+        except OSError as e:
+            raise CameraFailed(f"ffmpeg did not start: {e}") from e
         finally:
             server.close()
             remove_playlist()
@@ -248,7 +258,7 @@ def x1_frames(connect, code, stop, on_close):
         while not stop():
             chunk = proc.stdout.read1(65536)
             if not chunk:
-                raise ConnectionError("ffmpeg exited")
+                raise CameraFailed("ffmpeg exited")
             buf += chunk
             while True:
                 start = buf.find(b"\xff\xd8")
@@ -267,7 +277,8 @@ def x1_frames(connect, code, stop, on_close):
 
 class Stream(QThread):
     frame = Signal(QImage, object)  # the picture, and its JPEG bytes
-    status = Signal(str)
+    trying = Signal()
+    failed = Signal(str, int, str)  # why (a key of REASONS), seconds to the next try, a new certificate or ""
 
     def __init__(self, cfg):
         super().__init__()
@@ -295,11 +306,10 @@ class Stream(QThread):
         backoff, last = 1, -math.inf
         while not self._stop:
             try:
+                self.trying.emit()
                 if model == "auto":
-                    self.status.emit("Detecting printer…")
                     model = "x1" if port_open(ip, 322) else "p1"
                 source = x1_frames if model == "x1" else p1_frames
-                self.status.emit("Connecting…")
                 connect = lambda port: printer_tls(ip, port, trust, self._set_closer)
                 for jpg in source(connect, code, lambda: self._stop, self._set_closer):
                     if time.monotonic() - last < self.min_gap:
@@ -312,7 +322,9 @@ class Stream(QThread):
             except Exception as e:  # reconnect on any stream failure
                 if self._stop:
                     break
-                self.status.emit(f"Offline: {e}  · retry in {backoff}s")
+                why = ("cert" if isinstance(e, CertificateChanged) else "code" if isinstance(e, PermissionError)
+                       else "camera" if isinstance(e, CameraFailed) else "answer")
+                self.failed.emit(why, backoff, getattr(e, "seen", ""))
                 for _ in range(backoff * 10):
                     if self._stop:
                         return
@@ -441,6 +453,7 @@ class Status(QThread):
     """Keeps the merged printer report; the printer sends partial updates after the first."""
     report = Signal(dict)
     contact = Signal()  # a packet that is not a report, such as a keepalive reply
+    lost = Signal()
 
     def __init__(self, cfg):
         super().__init__()
@@ -482,9 +495,10 @@ class Status(QThread):
                     state.update(part)
                     self.report.emit(dict(state))
                     backoff = 1
-            except Exception:  # reconnect on any failure; the widget keeps the last report
+            except Exception:  # reconnect on any failure
                 if self._stop:
                     break
+                self.lost.emit()
                 for _ in range(backoff * 10):
                     if self._stop:
                         return
@@ -495,7 +509,7 @@ class Status(QThread):
 ACTIVE = {"PREPARE", "RUNNING", "PAUSE"}
 ENDED = ("FINISH", "FAILED")
 STATES = {"IDLE": "Idle", "PREPARE": "Preparing", "RUNNING": "Printing", "PAUSE": "Paused",
-          "FINISH": "Finished", "FAILED": "Error"}
+          "FINISH": "Finished", "FAILED": "Failed"}
 
 
 def light_on(report):
@@ -516,9 +530,26 @@ def temps(report):
     return out
 
 
-def remaining_text(minutes):
+def time_left(minutes):
     h, m = divmod(max(0, int(minutes or 0)), 60)
-    return f"{h}h {m}m left" if h else f"{m}m left" if m else ""
+    return " ".join([*([f"{h} h"] if h else []), *([f"{m} min"] if m else []), "left"]) if h or m else ""
+
+
+Facts = collections.namedtuple("Facts", "code state glance about percent left bar")
+
+
+def print_facts(report):
+    """What the camera window says about the print: the one name of its state, the short text at
+    rest, the job or else the printer, the percent, the time, and how far the bar is (None: no bar)."""
+    code = report.get("gcode_state")
+    state = STATES.get(code, "Live")
+    percent = {"PREPARE": 0, "FINISH": 100}.get(code, max(0, min(100, int(report.get("mc_percent") or 0))))
+    left = time_left(report.get("mc_remaining_time")) if code in ("RUNNING", "PAUSE") else ""
+    glance = left if code == "RUNNING" and left else f"{state} at {percent}%" if code in ("PAUSE", "FAILED") else state
+    printing = code in STATES and code != "IDLE"
+    return Facts(code, state, glance, (printing and report.get("subtask_name")) or report.get("_model", ""),
+                 f"{percent}%" if printing and code != "FINISH" else "", "done" if code == "FAILED" else left,
+                 percent if printing else None)
 
 
 # ---------- timelapse ----------
@@ -563,8 +594,8 @@ class PrintIdentity:
 
 
 # Steady bed: on the A1 and A1 mini the bed moves front to back, so the object shakes in a video.
-STEADY_MENU = (("Off", "off"), ("Pick frames", "pick"), ("Move frames", "move"))
-STEADY_MODES = tuple(key for _, key in STEADY_MENU)
+STEADY_CHOICES = (("Off", "off"), ("Pick frames", "pick"), ("Move frames", "move"))
+STEADY_MODES = tuple(key for _, key in STEADY_CHOICES)
 STEADY_MODELS = ("A1", "A1 mini")  # the other models move the bed only down
 TRACK_WIDTH = 64  # pixels across the small gray picture that the bed tracker reads
 AVERAGE = 0.05  # weight of a new picture in the running averages of the picture and its change
@@ -1029,7 +1060,7 @@ class Alerts:
         self._silent += step
         if self._silent >= SILENCE_LIMIT:
             self._lost = True
-            self._alert(self._name, f"Lost contact at {self._percent}%")
+            self._alert(f"No connection since {self._percent}%", self._name)
 
     def report(self, report, now):
         self.contact(now)
@@ -1045,25 +1076,26 @@ class Alerts:
             if same and state in ENDED:
                 self._ended(state, percent)
             else:
-                self._alert(name, f"Back in contact: {STATES[state]} at {percent}%")
+                self._alert("Connected again", f"{name or 'Print'}, {STATES[state].lower()}, {percent}%")
         elif same and state != self.state:
             if state in ENDED and self.active:
                 self._ended(state, percent)
             elif state == "PAUSE" and self.active:
-                self._alert(name, f"Paused at {percent}%")
+                self._alert(f"Paused at {percent}%", name)
         self.state, self._name, self._percent = state, report.get("subtask_name") or "", percent
 
     def _ended(self, state, percent):
-        self._alert(self._name, f"{'Finished' if state == 'FINISH' else 'Failed'} at {percent}%")
+        self._alert(STATES[state] if state == "FINISH" else f"{STATES[state]} at {percent}%", self._name)
 
-    def _alert(self, name, text):
-        self.send(name or "Print", text, self.jpg)
+    def _alert(self, event, name):
+        self.send(event, name or "Print", self.jpg)
 
 
 # ---------- print watcher ----------
 
 GOOD, DARK = "good", "dark"  # check results that are not a failure
 FAILURES = {"spaghetti": "Possible spaghetti", "detached": "Possible detached part"}
+NOT_WATCHED = "The print is not watched"
 QUICK_CHECK = 10  # seconds from a suspect result to the check that confirms it
 ALERT_GAP = 5 * 60  # shortest time in seconds between two failure alerts in one print
 GOOD_CHECKS = 3  # good checks in a row that end a failure
@@ -1172,7 +1204,7 @@ class Watch:
             return
         if not self._in_contact:
             if not self.contact_alerts:
-                self._stop("There is no contact with the printer.")
+                self._stop("There is no connection to the printer.")
         elif self._heard - self._seen >= SILENCE_LIMIT:  # heard later than seen: only the camera stopped
             self._stop("There is no camera picture.")
 
@@ -1194,7 +1226,7 @@ class Watch:
         if kind == DARK:
             if not self._dark:
                 self._dark = True
-                self._say("Too dark to check the print. Turn on the printer light.", jpg)
+                self._say(NOT_WATCHED, "The picture is too dark. Turn on the chamber light.", jpg)
             return
         self._stopped, self._dark, self._no_answer = False, False, 0
         if kind == GOOD:
@@ -1211,7 +1243,7 @@ class Watch:
         self.failure = kind
         if self._awake - self._alerted >= ALERT_GAP:
             self._alerted = self._awake
-            self._say(f"{FAILURES[kind]} at {self._percent}%", jpg)
+            self._say(f"{FAILURES[kind]} at {self._percent}%", self._name or "Print", jpg)
 
     def no_answer(self, jpg, reason, now):
         """The check of a JPEG from `due` gave no result."""
@@ -1228,10 +1260,10 @@ class Watch:
         """Checks do not work. The user hears it once, until a check works again."""
         if not self._stopped:
             self._stopped = True
-            self._say(f"The print is not watched. {reason}")
+            self._say(NOT_WATCHED, reason)
 
-    def _say(self, text, jpg=None):
-        self.send(self._name or "Print", text, jpg)
+    def _say(self, title, text, jpg=None):
+        self.send(title, text, jpg)
 
 
 class NoAnswer(Exception):
@@ -1242,7 +1274,7 @@ class Unconfirmed(NoAnswer):
     """The model is on an internet host that the user did not confirm."""
 
     def __init__(self, host):
-        super().__init__(f"{host} is on the internet, and you did not allow it. Open Print watcher settings.")
+        super().__init__(f"{host} is on the internet, and you did not allow it. Open the print watcher in the settings.")
         self.host = host
 
 
@@ -1538,7 +1570,7 @@ def retire(thread):
 # ---------- print watcher settings ----------
 
 INTERVALS = {"detector": 30, "own": 2 * 60}  # default seconds between two checks, for each source
-INTERVAL_MENU = (("10 seconds", 10), ("20 seconds", 20), ("30 seconds", 30), ("1 minute", 60),
+INTERVAL_CHOICES = (("10 seconds", 10), ("20 seconds", 20), ("30 seconds", 30), ("1 minute", 60),
                  ("2 minutes", 120), ("3 minutes", 180), ("5 minutes", 300))
 
 
@@ -1553,7 +1585,7 @@ def load_watcher():
         out["source"] = ""
     for source, default in INTERVALS.items():
         value = saved.get(f"{source}_interval")
-        out[f"{source}_interval"] = value if value in dict(INTERVAL_MENU).values() else default
+        out[f"{source}_interval"] = value if value in dict(INTERVAL_CHOICES).values() else default
     hosts = saved.get("hosts")
     out["hosts"] = [h for h in hosts if isinstance(h, str)] if isinstance(hosts, list) else []
     return out
@@ -1875,6 +1907,7 @@ class Updates:
         self.target = None  # the release that downloads or installs
         self.state = "none"  # none | available | downloading | waiting | installing
         self.percent = 0
+        self.failed = False  # the last download did not work
 
     def checked(self, release):
         """A check found this release. True when the user gets a notification for it."""
@@ -1888,8 +1921,9 @@ class Updates:
         self.notified = release.version
         return True
 
-    def menu_text(self):
-        """The text of the update menu item and whether it can be selected, or None."""
+    def words(self):
+        """What the tray menu and the settings say about the update, and whether the user can select
+        it, or None."""
         if self.state == "available":
             return f"Update to {self.release.version}…", True
         if self.state == "waiting":
@@ -1984,16 +2018,654 @@ def run_installer(path):
                      creationflags=NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP, close_fds=True)
 
 
-# ---------- widget ----------
+# ---------- look: DESIGN.md has the values and the rules; test_design.py compares the values ----------
 
-RADIUS = 16
-MARGIN = QMargins(22, 14, 22, 34)  # room for the drop shadow; deeper below (light from above)
-SHADOW_LAYERS = ((0, 1, 110), (3, 5, 110), (12, 16, 170))  # (y offset, blur, alpha): contact, key, ambient
-BTN, PAD = 28, 4
-ICON_PEN = QColor(255, 255, 255, 235)
-BAMBU_GREEN = QColor(0x00, 0xAE, 0x42)   # Bambu Studio: lamp on
-HEATING = QColor(0xFF, 0x6F, 0x00)       # Bambu Studio: heater active
+COLORS = {
+    "now": "#ff7a1f", "now-hover": "#ff9147", "on-now": "#1f0e03", "alert": "#b3170e", "on-alert": "#ffffff",
+    "glass": "#0c0f10b3", "track": "#0c0f10cc", "outline": "#0c0f10", "edge-line": "#ffffff2e",
+    "on-picture": "#ffffff", "on-picture-soft": "#ffffffd9", "screen": "#0a0c0d", "screen-soft": "#a7b1b5",
+    "sheet-dark": "#14181a", "ink-dark": "#eef1f2", "soft-dark": "#a7b1b5", "well-dark": "#0a0c0d", "edge-dark": "#6f7a7f",
+}
+TYPE = {"title": (18, True), "body": (13, False), "small": (12, False), "figures": (12, False)}  # px, bold
+TRACKING = -0.03  # letter spacing of the figures, in em
+ROUNDED = {"inner": 2, "control": 3, "window": 6}
+INSET, TAG_PAD = 8, 9
+TAG_HEIGHT, ALERT_HEIGHT, BUTTON_HEIGHT = 24, 30, 34
+SHADOW_LAYERS = ((1, 3, 0, 0x55), (12, 28, -4, 0x77))  # y offset, blur, spread, alpha
+MARGIN = QMargins(24, 14, 24, 36)  # room for the shadow
+FADE, GROW = 120, 140  # ms: the tags, the progress bar
+NARROW, SMALL = 300, 400  # widths of the camera window with fewer facts, and with smaller text
+LARGE = 700  # from this width, the size button makes the window smaller
 NOT_A_FAILURE = "Not a failure"
+PRINTER_SETTINGS = "Printer settings…"
+REASONS = {  # why there is no picture: what went wrong, and what to do next
+    "answer": ("The printer does not answer.", "Check that it is on, and on the same network."),
+    "code": ("The printer rejected the access code.", "Enter the code that its screen shows now."),
+    "cert": ("The printer’s certificate has changed.", "It can be a different printer. No access code was sent."),
+    "camera": ("The camera did not open.", "Check the access code, and turn on LAN Mode Liveview on the printer."),
+}
+ICONS = {  # (SVG path, whether it fills when the function is on), on a 24-unit grid
+    "light": (("M12 3a6 6 0 0 0-3.7 10.7c.7.6 1 1.3 1 2.1h5.4c0-.8.3-1.5 1-2.1A6 6 0 0 0 12 3Z", True),
+              ("M9.6 19h4.8M10.6 21.5h2.8", False)),
+    "pin": (("M9 3.5h6l-.8 6.2 3.3 3v1.8h-11v-1.8l3.3-3Z", True), ("M12 14.5v6", False)),
+    "grow": (("M14 4.5h5.5V10M19.5 4.5l-6 6M10 19.5H4.5V14M4.5 19.5l6-6", False),),
+    "shrink": (("M13.5 5v5.5H19M13.5 10.5l6-6M10.5 19v-5.5H5M10.5 13.5l-6 6", False),),
+    "close": (("M6.5 6.5l11 11M17.5 6.5l-11 11", False),),
+    "nozzle": (("M8 3h8v6l3 2.5-7 5.5-7-5.5L8 9Z", True), ("M12 19.5v2", False)),
+    "bed": (("M3 17.5h18v3H3Z", True),
+            ("M7 13.5c-2-2 2-4 0-6.5M12 13.5c-2-2 2-4 0-6.5M17 13.5c-2-2 2-4 0-6.5", False)),
+    "eye": (("M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z", False),
+            ("M9.2 12a2.8 2.8 0 1 1 5.6 0a2.8 2.8 0 1 1-5.6 0", False)),
+    "down": (("M6 9.5l6 6 6-6", False),),
+    "tick": (("M5 12.5l4.5 4.5L19 7.5", False),),
+}
+HEAD_EDGE = "M6 2h10a2 2 0 0 1 2 2v9h-3v2l-3 5h-2l-3-5v-2H4V4a2 2 0 0 1 2-2Z"
+HEAD = "M6 2h10a2 2 0 0 1 2 2v8H4V4a2 2 0 0 1 2-2ZM7 13.5h8V15l-3 5h-2l-3-5Z"
+
+
+def color(name):
+    """A colour of DESIGN.md. There, the alpha is at the end, as in CSS."""
+    value = COLORS[name]
+    c = QColor(value[:7])
+    if len(value) > 7:
+        c.setAlpha(int(value[7:], 16))
+    return c
+
+
+HOVER = QColor(255, 255, 255, 26)  # the faint background on hover
+
+
+def load_fonts():
+    """B612 and B612 Mono. Without the files, the app uses the font of the system."""
+    for path in sorted((APP_DIR / "fonts").glob("*.ttf")):
+        QFontDatabase.addApplicationFont(str(path))
+
+
+def font(kind="body", bold=None):
+    px, heavy = TYPE[kind]
+    f = QFont("B612 Mono" if kind == "figures" else "B612")
+    f.setStyleHint(QFont.Monospace if kind == "figures" else QFont.SansSerif)
+    f.setPixelSize(px)
+    f.setBold(heavy if bold is None else bold)
+    f.setHintingPreference(QFont.PreferNoHinting)
+    if kind == "figures":
+        f.setLetterSpacing(QFont.AbsoluteSpacing, TRACKING * px)
+    return f
+
+
+@functools.lru_cache(maxsize=None)
+def outline(d):
+    """An SVG path as a QPainterPath. It knows the commands that the icons use."""
+    path = QPainterPath()
+    x = y = sx = sy = cx = cy = 0.0
+    last = ""
+    size = {"M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "S": 4, "A": 7, "Z": 1}
+    for cmd, body in re.findall(r"([A-Za-z])([^A-Za-z]*)", d):
+        up, rel = cmd.upper(), cmd.islower()
+        n = [float(v) for v in re.findall(r"-?(?:\d+\.?\d*|\.\d+)", body)]
+        for i in range(0, max(len(n), 1), size[up]):
+            v = n[i:i + size[up]]
+            ox, oy = (x, y) if rel else (0, 0)
+            if up == "Z":
+                path.closeSubpath()
+                x, y = sx, sy
+            elif up == "M" and i == 0:
+                x, y = sx, sy = ox + v[0], oy + v[1]
+                path.moveTo(x, y)
+            elif up in "ML":
+                x, y = ox + v[0], oy + v[1]
+                path.lineTo(x, y)
+            elif up == "H":
+                x = ox + v[0]
+                path.lineTo(x, y)
+            elif up == "V":
+                y = oy + v[0]
+                path.lineTo(x, y)
+            elif up in "CS":
+                start = (ox + v[0], oy + v[1]) if up == "C" else (2 * x - cx, 2 * y - cy) if last in ("C", "S") else (x, y)
+                cx, cy = ox + v[-4], oy + v[-3]
+                x, y = ox + v[-2], oy + v[-1]
+                path.cubicTo(*start, cx, cy, x, y)
+            elif up == "A":  # a circle, not turned
+                r, large, sweep, ex, ey = v[0], v[3], v[4], ox + v[5], oy + v[6]
+                dx, dy = ex - x, ey - y
+                chord = math.hypot(dx, dy)
+                r = max(r, chord / 2)
+                h = math.sqrt(max(0, r * r - chord * chord / 4)) * (1 if large != sweep else -1)
+                mx, my = (x + ex) / 2 - h * dy / chord, (y + ey) / 2 + h * dx / chord
+                a0 = math.degrees(math.atan2(my - y, x - mx))
+                a1 = math.degrees(math.atan2(my - ey, ex - mx))
+                path.arcTo(QRectF(mx - r, my - r, 2 * r, 2 * r), a0, -((a0 - a1) % 360) if sweep else (a1 - a0) % 360)
+                x, y = ex, ey
+            last = up
+    return path
+
+
+def draw_icon(p, name, x, y, size, ink, on=False):
+    p.save()
+    p.translate(x, y)
+    p.scale(size / 24, size / 24)
+    p.setPen(QPen(ink, 1.5, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin))
+    for d, fills in ICONS[name]:
+        p.setBrush(ink if on and fills else Qt.NoBrush)
+        p.drawPath(outline(d))
+    p.restore()
+
+
+def icon_picture(name, ink, size=16):
+    pm = QPixmap(size * 4, size * 4)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    draw_icon(p, name, 0, 0, size * 4, ink)
+    p.end()
+    return QIcon(pm)
+
+
+def rounded(rect, r):
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(rect), r, r)
+    return path
+
+
+def blurred(img, radius):
+    """Gaussian-like blur through Qt's QGraphicsBlurEffect (runs in C++)."""
+    src = QImage(img)
+    src.setDevicePixelRatio(1)  # blur in device pixels
+    scene = QGraphicsScene()
+    item = QGraphicsPixmapItem(QPixmap.fromImage(src))
+    effect = QGraphicsBlurEffect(blurRadius=radius, blurHints=QGraphicsBlurEffect.QualityHint)
+    item.setGraphicsEffect(effect)
+    scene.addItem(item)
+    out = QImage(img.size(), QImage.Format_ARGB32_Premultiplied)
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    scene.render(p, QRectF(out.rect()), QRectF(0, 0, img.width(), img.height()))
+    p.end()
+    out.setDevicePixelRatio(img.devicePixelRatio())
+    return out
+
+
+def cover(img, size, ratio=1.0):
+    """The image scaled to fill `size`, with the parts outside it cut off."""
+    w, h = round(size.width() * ratio), round(size.height() * ratio)
+    big = img.scaled(w, h, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+    out = big.copy((big.width() - w) // 2, (big.height() - h) // 2, w, h)
+    out.setDevicePixelRatio(ratio)
+    return out
+
+
+def draw_lamp(p, x, y, live):
+    """The live light: orange when the picture is live, else a white outline."""
+    if live:
+        p.fillRect(QRectF(x - 1, y - 1, 9, 9), color("outline"))
+        p.fillRect(QRectF(x, y, 7, 7), color("now"))
+    else:
+        p.setPen(QPen(color("on-picture"), 1.5, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(QRectF(x + 0.75, y + 0.75, 5.5, 5.5))
+
+
+def draw_tag(p, x, y, items, blur=None, right=False, room=math.inf, back=None):
+    """A tag on the picture. `items` are ("lamp", live), ("icon", name, on) and ("text", words, font,
+    colour name, gap before it). When there is no room, the last text ends with three dots."""
+    widths = []
+    for i, (kind, *rest) in enumerate(items):
+        gap = 0 if i == 0 else rest[3] if kind == "text" else 7
+        widths.append(gap + {"lamp": 7, "icon": 13}.get(kind, 0) + (
+            math.ceil(QFontMetricsF(rest[1]).horizontalAdvance(rest[0])) if kind == "text" else 0))
+    over = 2 * TAG_PAD + sum(widths) - room
+    if over > 0:
+        kind, words, f, ink, gap = items[-1]
+        widths[-1] -= over
+        items = [*items[:-1], (kind, QFontMetricsF(f).elidedText(words, Qt.ElideRight, widths[-1] - gap), f, ink, gap)]
+    w = 2 * TAG_PAD + sum(widths)
+    x -= w if right else 0
+    path = rounded(QRectF(x, y, w, TAG_HEIGHT), ROUNDED["control"])
+    if blur is not None and back is None:
+        p.save()
+        p.setClipPath(path, Qt.IntersectClip)
+        p.drawImage(QPointF(0, 0), blur)
+        p.restore()
+    p.fillPath(path, back or color("glass"))
+    x += TAG_PAD
+    for i, ((kind, *rest), width) in enumerate(zip(items, widths)):
+        if kind == "lamp":
+            draw_lamp(p, x + width - 7, y + 8.5, rest[0])
+        elif kind == "icon":
+            draw_icon(p, rest[0], x + width - 13, y + 5.5, 13, color("on-picture"), rest[1])
+        else:
+            words, f, ink, gap = rest
+            gap = gap if i else 0
+            p.setFont(f)
+            p.setPen(color(ink))
+            p.drawText(QRectF(x + gap, y, width - gap + 2, TAG_HEIGHT), Qt.AlignVCenter | Qt.AlignLeft, words)
+        x += width
+
+
+def less_motion():
+    hints = QApplication.styleHints()  # PySide deletes the accessibility hints together with this object
+    return hints.accessibility().motionPreference() == Qt.MotionPreference.ReducedMotion
+
+
+# ---------- controls: real Qt controls in the look of DESIGN.md ----------
+
+def uses(widget, keys):
+    window = widget.window()
+    if getattr(window, "keys", keys) != keys:
+        window.keys = keys
+        window.focus_changed()
+
+
+class Button(QPushButton):
+    KINDS = {  # height, side padding, text size, bold, text, background, background on hover
+        "main": (BUTTON_HEIGHT, 20, "body", True, "on-now", "now", "now-hover"),
+        "fix": (30, 14, "small", True, "on-now", "now", "now-hover"),
+        "plain": (BUTTON_HEIGHT, 12, "body", False, "ink-dark", None, None),
+        "answer": (BUTTON_HEIGHT, 14, "body", False, "ink-dark", None, None),  # with an outline
+        "side": (26, 9, "small", False, "ink-dark", None, None),  # with an outline
+        "row": (28, 9, "small", False, "ink-dark", None, None),
+        "white": (24, 10, "small", True, "alert", "on-alert", "on-picture-soft"),
+        "tool": (TAG_HEIGHT, 6, "small", False, "on-picture-soft", None, None),
+    }
+
+    def __init__(self, text, kind, run=None, parent=None):
+        super().__init__(text, parent)
+        self.kind = kind
+        self.setAttribute(Qt.WA_Hover)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFont(font(self.KINDS[kind][2], self.KINDS[kind][3]))
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAutoDefault(True)  # Enter works, as in a form
+        if run:
+            self.clicked.connect(lambda: run())
+
+    def sizeHint(self):
+        height, pad = self.KINDS[self.kind][:2]
+        return QSize(math.ceil(self.fontMetrics().horizontalAdvance(self.text())) + 2 * pad, height)
+
+    minimumSizeHint = sizeHint
+
+    def mousePressEvent(self, e):
+        uses(self, False)
+        super().mousePressEvent(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):  # they move the window
+            e.ignore()
+        else:
+            super().keyPressEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        _, pad, _, _, ink, back, over = self.KINDS[self.kind]
+        hover = self.isEnabled() and (self.underMouse() or self.isDown())
+        r = QRectF(self.rect())
+        fill = color(over if hover else back) if back else HOVER if hover else None
+        if not self.isEnabled():
+            fill, ink = HOVER if back else None, "soft-dark"
+        if self.kind == "row" and self.isChecked():
+            fill, ink = color("ink-dark"), "sheet-dark"
+        if fill:
+            p.fillPath(rounded(r, ROUNDED["inner" if self.kind == "white" else "control"]), fill)
+        if self.kind in ("side", "answer"):
+            p.setPen(QPen(color("edge-dark"), 1))
+            p.drawPath(rounded(r.adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["control"] - 0.5))
+        p.setFont(self.font())
+        p.setPen(color(ink))
+        p.drawText(r.adjusted(pad, 0, 0, 0) if self.kind == "row" else r,
+                   Qt.AlignVCenter | (Qt.AlignLeft if self.kind == "row" else Qt.AlignHCenter), self.text())
+
+
+class Tool(Button):
+    """A button with an icon in the tag at the top right of the picture."""
+
+    def __init__(self, icon, name, run, parent, keys=""):
+        super().__init__("", "tool", run, parent)
+        self.icon_name = icon
+        self.say(name, keys)
+
+    def say(self, name, keys=""):
+        self.setAccessibleName(name)
+        self.setToolTip(f"{name} ({keys})" if keys else name)
+
+    def sizeHint(self):
+        return QSize(28, TAG_HEIGHT)
+
+    minimumSizeHint = sizeHint
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(self.window().ui)
+        hover = self.underMouse() or self.isDown()
+        if hover:
+            p.fillRect(self.rect(), QColor(255, 255, 255, 51))
+        draw_icon(p, self.icon_name, 6, 4, 16, color("on-picture" if hover else "on-picture-soft"), self.isChecked())
+
+
+class CheckBox(QCheckBox):
+    def __init__(self, text, changed):
+        super().__init__(text)
+        self.setFont(font())
+        self.setAttribute(Qt.WA_Hover)
+        self.setCursor(Qt.PointingHandCursor)
+        self.clicked.connect(changed)  # only the user, not a refresh
+
+    def sizeHint(self):
+        return QSize(16 + 8 + math.ceil(self.fontMetrics().horizontalAdvance(self.text())) + 2, 26)
+
+    minimumSizeHint = sizeHint
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def mousePressEvent(self, e):
+        uses(self, False)
+        super().mousePressEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        box = QRectF(0, (self.height() - 16) / 2, 16, 16)
+        if self.isChecked():
+            p.fillPath(rounded(box, ROUNDED["inner"]), color("ink-dark"))
+            p.setPen(QPen(color("sheet-dark"), 2, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin))
+            p.drawPolyline([box.topLeft() + QPointF(*at) for at in ((4, 8.3), (6.8, 11), (12, 5.3))])
+        else:
+            p.fillPath(rounded(box, ROUNDED["inner"]), color("well-dark"))
+            p.setPen(QPen(color("edge-dark"), 1))
+            p.drawPath(rounded(box.adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["inner"] - 0.5))
+        p.setPen(color("ink-dark" if self.isEnabled() else "soft-dark"))
+        p.setFont(self.font())
+        p.drawText(QRectF(self.rect()).adjusted(24, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+
+
+class Option(QRadioButton):
+    """One of the choices in a row."""
+
+    def __init__(self, text):
+        super().__init__(text)
+        self.setFont(font("small"))
+        self.setAttribute(Qt.WA_Hover)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def sizeHint(self):
+        return QSize(math.ceil(self.fontMetrics().horizontalAdvance(self.text())) + 18, 28)
+
+    minimumSizeHint = sizeHint
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def mousePressEvent(self, e):
+        uses(self, False)
+        super().mousePressEvent(e)
+
+    def keyPressEvent(self, e):
+        uses(self, True)
+        super().keyPressEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r, on = QRectF(self.rect()), self.isEnabled()
+        if self.isChecked() and on:
+            p.fillPath(rounded(r, ROUNDED["control"]), color("ink-dark"))
+        elif self.isChecked():
+            p.setPen(QPen(color("soft-dark"), 1))
+            p.drawPath(rounded(r.adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["control"] - 0.5))
+        elif on and self.underMouse():
+            p.fillPath(rounded(r, ROUNDED["control"]), HOVER)
+        p.setPen(color("soft-dark" if not on else "sheet-dark" if self.isChecked() else "ink-dark"))
+        p.setFont(self.font())
+        p.drawText(r, Qt.AlignCenter, self.text())
+
+
+class Choice(QWidget):
+    """Two to four short choices in one row."""
+
+    def __init__(self, name, choices, chosen):
+        super().__init__()
+        self.setAccessibleName(name)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        self.options = {}
+        for label, key in choices:
+            self.options[key] = option = Option(label)
+            option.clicked.connect(lambda _=False, key=key: chosen(key))
+            row.addWidget(option)
+
+    def select(self, key):
+        """Show this choice. None shows no choice."""
+        for k, option in self.options.items():
+            if option.isChecked() != (k == key):
+                option.setAutoExclusive(False)
+                option.setChecked(k == key)
+                option.setAutoExclusive(True)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillPath(rounded(self.rect(), ROUNDED["control"]), color("well-dark"))
+        p.setPen(QPen(color("edge-dark"), 1))
+        p.drawPath(rounded(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["control"] - 0.5))
+
+
+class Card(QRadioButton):
+    """One of two sources, with some lines about it."""
+    LINES = 4
+
+    def __init__(self, title, lines):
+        super().__init__(title)
+        self.lines, self.short = lines, False
+        self.setAttribute(Qt.WA_Hover)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAccessibleDescription(" ".join(lines))
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def set_short(self, short):
+        self.short = short
+        self.updateGeometry()
+
+    def sizeHint(self):
+        return QSize(150, 13 + 19 + (0 if self.short else 17 * self.LINES))
+
+    minimumSizeHint = sizeHint
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    mousePressEvent, keyPressEvent = Option.mousePressEvent, Option.keyPressEvent
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect())
+        p.fillPath(rounded(r, ROUNDED["control"]), color("well-dark"))
+        if self.isEnabled() and self.underMouse():
+            p.fillPath(rounded(r, ROUNDED["control"]), HOVER)
+        wide = 2 if self.isChecked() else 1
+        p.setPen(QPen(color("ink-dark" if self.isChecked() else "edge-dark"), wide))
+        p.drawPath(rounded(r.adjusted(wide / 2, wide / 2, -wide / 2, -wide / 2), ROUNDED["control"] - wide / 2))
+        mark = QRectF(r.right() - 20, 9, 12, 12)
+        p.setPen(QPen(color("ink-dark" if self.isChecked() else "edge-dark"), 1))
+        p.drawPath(rounded(mark.adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["inner"] - 0.5))
+        if self.isChecked():
+            p.fillRect(mark.adjusted(3, 3, -3, -3), color("ink-dark"))
+        p.setFont(font(bold=True))
+        p.setPen(color("ink-dark" if self.isEnabled() else "soft-dark"))
+        p.drawText(QRectF(9, 6, r.width() - 32, 19), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+        p.setFont(font("small"))
+        p.setPen(color("soft-dark"))
+        for i, line in enumerate(() if self.short else self.lines):
+            p.drawText(QRectF(9, 25 + 17 * i, r.width() - 16, 17), Qt.AlignVCenter | Qt.AlignLeft, line)
+
+
+class Words(QLabel):
+    """Text with the line height of DESIGN.md. It can hold text of a server, so it never reads markup."""
+
+    def __init__(self, text="", kind="body", ink="ink-dark", bold=None, style="", lines=1.45):
+        super().__init__(wordWrap=True, textFormat=Qt.RichText)
+        self.said = None
+        self.setIndent(0)
+        self.setFont(font(kind, bold))
+        self.percent = round(100 * TYPE[kind][0] * lines / QFontMetricsF(self.font()).height())
+        self.setStyleSheet(f"color: {COLORS[ink]}; {style}")
+        self.say(text)
+
+    def say(self, text, strong=""):
+        """Show the text. Without one, the label takes no room. `strong` is a part of it in bold."""
+        if text == self.said:
+            return
+        self.said = text
+        body = html.escape(text).replace("\n", "<br>")
+        if strong:
+            body = body.replace(html.escape(strong), f"<b>{html.escape(strong)}</b>")
+        self.setText(f'<p style="line-height:{self.percent}%">{body}</p>' if text else "")
+        self.setAccessibleName(text)
+        self.setVisible(bool(text))
+
+
+def red_words():
+    """An error, in words on red."""
+    return Words("", "small", "on-alert", True,
+                 f"background: {COLORS['alert']}; border-radius: {ROUNDED['control']}px; padding: 5px 10px;")
+
+
+class Heading(QLabel):
+    def __init__(self, text):
+        super().__init__(text)
+        self.setFont(font("title"))
+        self.setStyleSheet(f"color: {COLORS['ink-dark']};")
+        self.setWordWrap(True)
+
+
+class Dropdown(QComboBox):
+    """A combo box with the arrow of the look. The wheel does not change it by accident."""
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        draw_icon(p, "down", self.width() - 25, (self.height() - 16) / 2, 16, color("soft-dark"))
+
+    def wheelEvent(self, e):
+        e.ignore()
+
+
+class Load(QProgressBar):
+    """The progress of a download, like the bar on the picture."""
+
+    def __init__(self):
+        super().__init__(textVisible=False)
+        self.setFixedHeight(5)
+        self.setAccessibleName("Download")
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.fillRect(self.rect(), HOVER)
+        w = max(12.0, self.width() * self.value() / 100)
+        p.fillRect(QRectF(0, 0, w, 5), color("ink-dark"))
+        p.fillRect(QRectF(w - 12, 0, 2, 5), color("sheet-dark"))
+        p.fillRect(QRectF(w - 10, 0, 10, 5), color("now"))
+
+
+class Ring(QWidget):
+    """The outline around the control with the keyboard focus. Fields show the focus themselves."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.ink, self.inside = None, False
+        self.hide()
+
+    def follow(self):
+        window, now = self.parentWidget(), QApplication.focusWidget()
+        if (not window.keys or now is None or now is window or not window.isAncestorOf(now) or not now.isVisible()
+                or isinstance(now, (QLineEdit, QComboBox, Page))):
+            self.hide()
+            return
+        self.inside = window.page is None
+        on_white = isinstance(now, Button) and now.kind in ("white", "fix")
+        self.ink = color("outline" if self.inside and on_white else "on-picture" if self.inside else "now")
+        rect = QRect(now.mapTo(window, now.rect().topLeft()), now.size())
+        self.setGeometry(rect if self.inside else rect.adjusted(-4, -4, 4, 4))
+        self.raise_()
+        self.show()
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(self.ink, 2))
+        r = ROUNDED["control"]
+        p.drawPath(rounded(QRectF(self.rect()).adjusted(1, 1, -1, -1), r if self.inside else r + 3))
+
+
+def field_name(text, field, width):
+    """The name at the left of a field."""
+    name = QLabel(text)
+    name.setFont(font())
+    name.setFixedWidth(width)
+    name.setStyleSheet(f"color: {COLORS['ink-dark']};")
+    name.setBuddy(field)
+    field.setAccessibleName(text)
+    field.setFont(font())
+    return name
+
+
+def field_style(height):
+    """The style of the fields on a page. With the focus, the line is 2 px and orange."""
+    c = COLORS
+    return f"""
+QLineEdit, QComboBox {{ background: {c['well-dark']}; color: {c['ink-dark']}; border: 1px solid {c['edge-dark']};
+    border-radius: {ROUNDED['control']}px; padding: 0 7px; min-height: {height - 2}px; max-height: {height - 2}px;
+    placeholder-text-color: {c['soft-dark']}; selection-background-color: {c['now']}; selection-color: {c['on-now']}; }}
+QLineEdit:focus, QComboBox:focus {{ border: 2px solid {c['now']}; padding: 0 6px;
+    min-height: {height - 4}px; max-height: {height - 4}px; }}
+QLineEdit:read-only, QLineEdit:disabled, QComboBox:disabled {{ color: {c['soft-dark']}; }}
+QComboBox::drop-down {{ border: none; width: 30px; }}
+QComboBox::down-arrow {{ image: none; }}
+QComboBox QLineEdit, QComboBox QLineEdit:focus {{ background: transparent; border: none; padding: 0; min-height: 0; }}
+QComboBox QAbstractItemView {{ background: {c['sheet-dark']}; color: {c['ink-dark']}; border: 1px solid {c['edge-dark']};
+    outline: none; selection-background-color: rgba(255, 255, 255, 26); selection-color: {c['ink-dark']}; }}
+QComboBox QAbstractItemView::item {{ min-height: 28px; padding: 0 7px; }}
+"""
+
+
+class Page(QWidget):
+    """A page in the place of the camera picture: the setup or the settings."""
+    title = "Settings"
+
+    def __init__(self, width, height, field):
+        super().__init__()
+        self.setFixedSize(width, height)
+        self.setFont(font())
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setStyleSheet(field_style(field))
+
+    def first(self):
+        """What gets the focus when the page opens."""
+        return self
+
+    def leave(self):
+        """Esc, or a button that goes back."""
+
+    def stop(self):
+        """The page goes away: end what runs for it."""
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape:
+            self.leave()
+        else:
+            e.accept()  # the keys of the camera window do nothing here
+
+
+# ---------- camera window ----------
 
 
 class _XRect(ctypes.Structure):
@@ -2033,33 +2705,11 @@ def set_input_region(win_id, x, y, w, h):
     xlib.XFlush(display)
 
 
-def blurred(img, radius):
-    """Gaussian-like blur through Qt's QGraphicsBlurEffect (runs in C++)."""
-    src = QImage(img)
-    src.setDevicePixelRatio(1)  # blur in device pixels
-    scene = QGraphicsScene()
-    item = QGraphicsPixmapItem(QPixmap.fromImage(src))
-    effect = QGraphicsBlurEffect(blurRadius=radius, blurHints=QGraphicsBlurEffect.QualityHint)
-    item.setGraphicsEffect(effect)
-    scene.addItem(item)
-    out = QImage(img.size(), QImage.Format_ARGB32_Premultiplied)
-    out.fill(Qt.transparent)
-    p = QPainter(out)
-    scene.render(p, QRectF(out.rect()), QRectF(0, 0, img.width(), img.height()))
-    p.end()
-    out.setDevicePixelRatio(img.devicePixelRatio())
-    return out
-
-
-def rounded(rect, r):
-    path = QPainterPath()
-    path.addRoundedRect(QRectF(rect), r, r)
-    return path
-
-
 class CamWidget(QWidget):
-    state_changed = Signal(str)  # live | offline | paused
-    menu_requested = Signal(QMenu)
+    """The one window of the app. It shows the camera picture, or a page in its place."""
+    state_changed = Signal(str)  # connecting | live | lost | unused
+    settings_requested = Signal()
+    printer_requested = Signal()
     hide_requested = Signal()
     framed = Signal(object)  # JPEG bytes
     reported = Signal(dict)
@@ -2070,62 +2720,83 @@ class CamWidget(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setMouseTracking(True)
-        self.setWindowTitle("Bambu Cam")
-        self.setMinimumSize(MIN_W + MARGIN.left() + MARGIN.right(),
-                            int(MIN_W / ASPECT) + MARGIN.top() + MARGIN.bottom())
-        self.shadow = None
-        self.image = self.cover = self.blur = None
-        self.aspect = ASPECT
-        self.text = "Starting…"
-        self.failure = ""  # the message of the print watcher
-        self.hovered = None
-        self.pressed = None
-        self.ui = 0.0  # toolbar opacity
-        self.fade = QVariantAnimation(self, duration=180, easingCurve=QEasingCurve.OutCubic)
-        self.fade.valueChanged.connect(self._set_ui)
-
-        self.settings = QSettings("bambu-cam", "widget")
-        self.shadows = self.settings.value("shadows", 1, type=int)
-        self.grain = self.settings.value("grain", 1, type=int)
-        if not self.restoreGeometry(self.settings.value("geometry", b"")):
-            self.set_width(480)
-            scr = QApplication.primaryScreen().availableGeometry()
-            self.move(scr.right() - self.frameGeometry().width() - 4,
-                      scr.bottom() - self.frameGeometry().height() - 4)
-
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setFont(font())
         self.cfg = cfg
         self.stream = None
         self.status = None
         self.printer = {}  # merged printer report
         self.retired = set()  # stopped streams still finishing a blocking read
-
-        self.shown = False
+        self.shown = self._flagging = False
         self.keep_camera = self.keep_status = False
 
-    # --- stream lifecycle ---
+        self.link = "connecting"  # connecting | live | lost: the camera connection
+        self.why = "answer"  # a key of REASONS, for a connection without a picture
+        self.seen_certificate = ""  # the new one, when the printer's certificate changed
+        self.data = False  # the print data are of now
+        self.next_try = 0.0  # when the next try starts, while the connection is lost
+        self.trying = True
+        self.failure = ""  # the message of the print watcher
+
+        self.shadow = None
+        self.image = self.cover = self.blur = None
+        self.aspect = ASPECT
+        self.page = None
+        self._spot = None  # the place and size of the camera picture while a page is open
+        self._page_at = None  # where that page opened
+        self._home = None  # Make larger: the place before it, and after it
+        self.over = False  # the pointer is over the picture
+        self.keys = False  # the user works with the keyboard, so the focus shows
+        self.opened = 0.0  # 0: at rest, 1: all facts and controls
+        self.motion = QVariantAnimation(self)
+        self.motion.valueChanged.connect(self._set_opened)
+
+        self.light = Tool("light", "Chamber light", self.toggle_light, self)
+        self.pin = Tool("pin", "Keep on top", lambda: self.set_on_top(not self._on_top()), self)
+        self.size_button = Tool("grow", "Make larger", self.toggle_size, self)
+        self.close_button = Tool("close", "Hide to tray", self.hide_requested.emit, self)
+        self.dismiss_button = Button(NOT_A_FAILURE, "white", self.dismissed.emit, self)
+        self.fix_button = Button(PRINTER_SETTINGS, "fix", self.printer_requested.emit, self)
+        for b in (self.light, self.pin):
+            b.setCheckable(True)
+        self.ring = Ring(self)
+        QApplication.instance().focusChanged.connect(self.focus_changed)
+        self.second = QTimer(self, interval=1000, timeout=self.update)  # the time to the next try
+
+        self.settings = QSettings("bambu-cam", "widget")
+        for key in ("shadows", "grain"):  # choices of version 1.11 and earlier
+            self.settings.remove(key)
+        self._open_at(self.settings.value("geometry"))
+        self.setWindowTitle("Bambu Cam")
+        self.sync()
+
+    # --- connections ---
 
     def keep(self, camera, status):
-        """Which connections stay open while the widget is hidden."""
+        """Which connections stay open while the window is hidden."""
         self.keep_camera, self.keep_status = camera, status
         self._connect_needed()
 
     def _connect_needed(self):
-        camera, status = self.shown or self.keep_camera, self.shown or self.keep_status
+        shown = self.shown and bool(self.cfg)  # before the first printer, there is nothing to connect to
+        camera, status = shown or self.keep_camera and bool(self.cfg), shown or self.keep_status and bool(self.cfg)
         if camera and self.stream is None:
             self.stream = Stream(self.cfg)
             self.stream.frame.connect(self.on_frame)
-            self.stream.status.connect(self.on_status)
+            self.stream.trying.connect(self.on_trying)
+            self.stream.failed.connect(self.on_failed)
             self.stream.start()
         elif not camera and self.stream is not None:
             self._stop_camera()
-            self.text = "Paused"
-            self.state_changed.emit("paused")
+            self.link = "connecting"
+            self.state_changed.emit("unused")
         if self.stream is not None:
             self.stream.min_gap = 0 if self.shown else HIDDEN_GAP
         if status and self.status is None:
             self.status = Status(self.cfg)
             self.status.report.connect(self.on_report)
             self.status.contact.connect(self.on_contact)
+            self.status.lost.connect(self.on_data_lost)
             self.status.start()
         elif not status:
             self._stop_status()
@@ -2134,14 +2805,17 @@ class CamWidget(QWidget):
         old, self.stream = self.stream, None
         if old is not None:
             old.frame.disconnect(self.on_frame)
-            old.status.disconnect(self.on_status)
+            old.trying.disconnect(self.on_trying)
+            old.failed.disconnect(self.on_failed)
             self._retire(old)
 
     def _stop_status(self):
         old, self.status = self.status, None
+        self.data = False
         if old is not None:
             old.report.disconnect(self.on_report)
             old.contact.disconnect(self.on_contact)
+            old.lost.disconnect(self.on_data_lost)
             self._retire(old)
 
     def _current(self, thread):
@@ -2156,11 +2830,20 @@ class CamWidget(QWidget):
     def reconnect(self):
         self._stop_camera()
         self._stop_status()
+        self.link, self.trying = "connecting", True
         self._connect_needed()
+        self.sync()
+
+    def set_printer(self, cfg, image=None):
+        """Connect to this printer. The picture of another one goes; `image` is the first of the new one."""
+        if image is not None or not self.cfg or not same_printer(self.cfg, cfg):
+            self.image, self.printer = image, {}
+        self.cfg = cfg
+        self.reconnect()
 
     def showEvent(self, e):
         self.shown = True
-        self._rebuild()  # a hidden widget only keeps the last picture
+        self._rebuild()  # a hidden window only keeps the last picture
         self._connect_needed()
         super().showEvent(e)
         # the native window is (re)created and mapped after showEvent; apply then
@@ -2172,56 +2855,27 @@ class CamWidget(QWidget):
         if QApplication.platformName() != "xcb" or not self.isVisible() or handle is None:
             return
         dpr = self.devicePixelRatioF()
+        r = self.crect()
         set_input_region(int(handle.winId()), round(MARGIN.left() * dpr), round(MARGIN.top() * dpr),
-                         round(self.cw() * dpr), round(self.ch() * dpr))
+                         round(r.width() * dpr), round(r.height() * dpr))
 
     def hideEvent(self, e):
-        self.shown = False
-        self._connect_needed()
         super().hideEvent(e)
-
-    # --- geometry: the window is the content plus a transparent shadow margin ---
-
-    def crect(self):
-        return QRect(0, 0, self.cw(), self.ch())
-
-    def cw(self):
-        return self.width() - MARGIN.left() - MARGIN.right()
-
-    def ch(self):
-        return self.height() - MARGIN.top() - MARGIN.bottom()
-
-    def csize(self):
-        return QSize(self.cw(), self.ch())
-
-    def _build_shadow(self):
-        """Two-layer drop shadow (tight key + wide ambient), blurred once per size."""
-        dpr = self.devicePixelRatioF()
-        img = QImage(self.size() * dpr, QImage.Format_ARGB32_Premultiplied)
-        img.setDevicePixelRatio(dpr)
-        img.fill(Qt.transparent)
-        origin = QPointF(MARGIN.left(), MARGIN.top())
-        for dy, blur, alpha in SHADOW_LAYERS:
-            layer = QImage(img.size(), QImage.Format_ARGB32_Premultiplied)
-            layer.setDevicePixelRatio(dpr)
-            layer.fill(Qt.transparent)
-            lp = QPainter(layer)
-            lp.setRenderHint(QPainter.Antialiasing)
-            lp.fillPath(rounded(QRectF(self.crect()).translated(origin + QPointF(0, dy)), RADIUS),
-                        QColor(0, 0, 0, alpha))
-            lp.end()
-            img_p = QPainter(img)
-            img_p.drawImage(0, 0, blurred(layer, blur * dpr))
-            img_p.end()
-        self.shadow = img
-
+        if self._flagging:
+            return
+        self.shown = self.over = False
+        self.keys = False
+        self._open_or_close()
+        self._connect_needed()
 
     def on_frame(self, img, jpg):
         if not self._current(self.stream):
             return
-        if self.text:
+        self.image = img
+        if self.link != "live":
+            self.link = "live"
+            self.sync()
             self.state_changed.emit("live")
-        self.image, self.text = img, ""
         self.framed.emit(jpg)
         if not self.shown:
             return
@@ -2231,14 +2885,36 @@ class CamWidget(QWidget):
             self.set_width(self.cw())
         self._rebuild()
         self.update()
+        if self.page:
+            self.page.update()
+
+    def on_trying(self):
+        if self._current(self.stream):
+            self.trying = True
+            self.update()
+
+    def on_failed(self, why, seconds, certificate):
+        if not self._current(self.stream):
+            return
+        self.why, self.seen_certificate = why, certificate
+        self.trying, self.next_try = False, time.monotonic() + seconds
+        before, self.link = self.link, "lost"
+        self.sync()
+        if before != "lost":
+            self._rebuild()
+            self.state_changed.emit("lost")
 
     def on_report(self, report):
         if not self._current(self.status):
             return
-        self.printer = report
+        self.printer, self.data = report, "gcode_state" in report
         self.reported.emit(report)
-        if self.ui > 0.01:
-            self.update()
+        self.sync()
+
+    def on_data_lost(self):
+        if self._current(self.status):
+            self.data = False
+            self.sync()
 
     def on_contact(self):
         if self._current(self.status):
@@ -2251,36 +2927,271 @@ class CamWidget(QWidget):
             # show the new state now; the printer confirms in its next report
             self.printer = dict(self.printer, lights_report=[{"node": "chamber_light",
                                                               "mode": "on" if on else "off"}])
-            self.update()
+        self.sync()
 
-    def on_status(self, text):
-        if not self._current(self.stream):
+    # --- place and size: the window is the picture or a page, plus a transparent margin for the shadow ---
+
+    def spot(self):
+        """The place and size of the camera picture on the screen, also while a page is open."""
+        if self.page is None:
+            return self.geometry().marginsRemoved(MARGIN)
+        moved = self.geometry().marginsRemoved(MARGIN).topLeft() - self._page_at
+        return self._keep_in(self._spot.translated(moved)) if not moved.isNull() else QRect(self._spot)
+
+    def crect(self):
+        """What the window shows, inside its margin."""
+        return QRect(0, 0, self.width() - MARGIN.left() - MARGIN.right(), self.height() - MARGIN.top() - MARGIN.bottom())
+
+    def cw(self):
+        return self.spot().width()
+
+    def ch(self):
+        return self.spot().height()
+
+    def _area(self, rect):
+        screen = QApplication.screenAt(rect.center()) or self.screen() or QApplication.primaryScreen()
+        return screen.availableGeometry()
+
+    def _keep_in(self, rect):
+        area = self._area(rect)
+        return QRect(max(area.left(), min(rect.x(), area.right() + 1 - rect.width())),
+                     max(area.top(), min(rect.y(), area.bottom() + 1 - rect.height())), rect.width(), rect.height())
+
+    def _anchored(self, old, size):
+        """A rectangle of this size whose corner nearest to the edge of the screen is that of `old`."""
+        middle = self._area(old).center()
+        x = old.right() + 1 - size.width() if old.center().x() > middle.x() else old.x()
+        y = old.bottom() + 1 - size.height() if old.center().y() > middle.y() else old.y()
+        return self._keep_in(QRect(QPoint(x, y), size))
+
+    def _put(self, rect):
+        """Move the camera picture. Behind a page, only its place changes."""
+        if self.page is None:
+            self.setGeometry(rect.marginsAdded(MARGIN))
+        else:
+            self._spot = rect
+            self._page_at = self.geometry().marginsRemoved(MARGIN).topLeft()
+
+    def _open_at(self, saved):
+        """The saved place. A window that is on no screen now opens at the bottom right of the main one."""
+        if isinstance(saved, QByteArray):  # version 1.11 and earlier, with another margin
+            saved = self.geometry().marginsRemoved(QMargins(22, 14, 22, 34)) if self.restoreGeometry(saved) else None
+        rect = saved if isinstance(saved, QRect) and saved.width() >= MIN_W and saved.height() > 0 else QRect(0, 0, 480, 270)
+        seen = [s.availableGeometry().intersected(rect) for s in QApplication.screens()]
+        if rect is not saved or not any(s.width() >= 40 and s.height() >= 40 for s in seen):
+            area = QApplication.primaryScreen().availableGeometry()
+            width = min(rect.width(), area.width())
+            size = QSize(width, round(width * rect.height() / rect.width()))
+            rect = QRect(QPoint(area.right() + 1 - size.width() - 24, area.bottom() + 1 - size.height() - 24), size)
+        self.aspect = rect.width() / rect.height()
+        self._put(rect)
+
+    def set_width(self, w):
+        old = self.spot()
+        w = round(max(MIN_W, min(MAX_W, self._area(old).width(), w)))
+        self._put(self._anchored(old, QSize(w, round(w / self.aspect))))
+        self.sync()
+
+    @property
+    def large(self):
+        return self.cw() >= LARGE
+
+    def toggle_size(self):
+        """Large, and back to the place and size of before when nobody moved the window."""
+        if not self.large:
+            before = self.spot()
+            self.set_width(SIZES[-1][1])
+            self._home = before, self.spot()
             return
-        self.text = text
-        self.state_changed.emit("offline")
+        before, after = self._home or (None, None)
+        self._home = None
+        if before and after == self.spot():
+            self._put(before)
+            self.sync()
+        else:
+            self.set_width(480)
+
+    def move_by(self, dx, dy):
+        self._put(self._keep_in(self.spot().translated(dx, dy)))
+
+    def save_state(self):
+        self.settings.setValue("geometry", self.spot())
+        self.settings.setValue("on_top", self._on_top())
+
+    def _on_top(self):
+        return bool(self.windowFlags() & Qt.WindowStaysOnTopHint)
+
+    def set_on_top(self, on):
+        self._flagging = self.isVisible()  # Qt hides the window for this; the connections stay
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, on)
+        if self._flagging:
+            self.show()
+        self._flagging = False
+        self.sync()
+
+    # --- pages ---
+
+    def open_page(self, page):
+        """Show a page in the place of the picture. It opens from the same corner of the screen."""
+        spot, old = self.spot(), self.page
+        self.page, self._spot = page, spot
+        page.setParent(self)
+        page.move(MARGIN.left(), MARGIN.top())
+        rect = self._anchored(spot, page.size())
+        self._page_at = rect.topLeft()
+        self.setGeometry(rect.marginsAdded(MARGIN))
+        self.setWindowTitle(page.title)
+        if old:
+            self._drop(old)
+        self.over = False
+        self.sync()
+        page.show()
+        page.first().setFocus()
+
+    def close_page(self):
+        if self.page is None:
+            return
+        spot, old = self.spot(), self.page
+        self.page = None
+        self._put(spot)
+        self.setWindowTitle("Bambu Cam")
+        self._drop(old)
+        self._rebuild()
+        self.sync()
+        self.setFocus()
+
+    def _drop(self, page):
+        page.stop()
+        page.hide()
+        page.deleteLater()
+
+    # --- what the window says ---
+
+    def facts(self):
+        """The facts of the print, or None without print data."""
+        return print_facts(self.printer) if self.data else None
+
+    def state_words(self):
+        """(the state, the short text at rest) of the camera picture and the print."""
+        facts = self.facts()
+        if self.link == "lost":
+            return "No connection", "No connection"
+        if self.link == "connecting":
+            return "Connecting…", "Connecting…"
+        return (facts.state, facts.glance) if facts else ("Live", "Live")
+
+    def retry_words(self):
+        wait = math.ceil(self.next_try - time.monotonic())
+        return "Trying again now" if self.trying or wait < 1 else f"Next try in {wait} s"
+
+    def set_failure(self, text):
+        self.failure = text
+        self.sync()
+
+    def set_close_words(self, name):
+        self.close_button.say(name, "Esc")
+
+    def sync(self):
+        """Bring the controls and the accessible name in line with the state."""
+        facts, camera = self.facts(), self.page is None
+        light = light_on(self.printer) if self.data else None
+        self.light.setVisible(camera and light is not None)
+        self.light.setChecked(bool(light))
+        self.pin.setChecked(self._on_top())
+        self.size_button.icon_name = "shrink" if self.large else "grow"
+        self.size_button.say("Make smaller" if self.large else "Make larger", "+ and −")
+        for b in (self.pin, self.size_button, self.close_button):
+            b.setVisible(camera)
+        self.dismiss_button.setVisible(camera and bool(self.failure))
+        self.fix_button.setVisible(camera and self.link == "lost" and self.image is None)
+        state = self.state_words()[0]
+        left = facts.left if facts and self.link == "live" and facts.code != "FAILED" else ""
+        self.setAccessibleName(", ".join(filter(None, ("Bambu Cam", state, left))))
+        waiting = self.link == "lost" and self.isVisible()
+        if waiting != self.second.isActive():
+            self.second.start() if waiting else self.second.stop()
+        self._arrange()
         self.update()
 
-    def _set_ui(self, v):
-        self.ui = v
+    def _tools(self):
+        return [b for b in (self.light, self.pin, self.size_button, self.close_button) if not b.isHidden()]
+
+    def _arrange(self):
+        """Put the controls in their places."""
+        if self.page:
+            return
+        origin = QPoint(MARGIN.left(), MARGIN.top())
+        tools = self._tools()
+        for i, b in enumerate(tools):
+            b.setGeometry(QRect(origin + QPoint(self.cw() - INSET - 28 * (len(tools) - i), INSET), b.sizeHint()))
+        self.dismiss_button.setGeometry(self._failure_rects()[1].translated(origin))
+        self.fix_button.setGeometry(self._nothing()[1].translated(origin))
+        self.ring.follow()
+
+    # --- painting ---
+
+    @property
+    def ui(self):
+        """The opacity of the tags that show only when the window is open."""
+        return min(1.0, self.opened * GROW / FADE)
+
+    def _set_opened(self, v):
+        self.opened = v
         self.update()
 
-    def _animate_ui(self, target):
-        self.fade.stop()
-        self.fade.setStartValue(self.ui)
-        self.fade.setEndValue(target)
-        self.fade.start()
+    def focus_changed(self, *_):
+        self.ring.follow()
+        self._open_or_close()
+        self.update()
+
+    def _open_or_close(self):
+        now = QApplication.focusWidget()
+        focus = self.keys and now is not None and (now is self or self.isAncestorOf(now))
+        goal = 1.0 if self.page is None and (self.over or focus) else 0.0
+        if goal == (self.motion.endValue() if self.motion.state() == QVariantAnimation.Running else self.opened):
+            return
+        self.motion.stop()
+        if less_motion() or not self.isVisible():
+            self._set_opened(goal)
+            return
+        self.motion.setStartValue(self.opened)
+        self.motion.setEndValue(goal)
+        self.motion.setDuration(GROW)
+        self.motion.start()
+
+    def _build_shadow(self):
+        """The shadow of the window, blurred once per size."""
+        dpr = self.devicePixelRatioF()
+        img = QImage(self.size() * dpr, QImage.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(dpr)
+        img.fill(Qt.transparent)
+        box = QRectF(self.crect()).translated(MARGIN.left(), MARGIN.top())
+        for dy, blur, spread, alpha in SHADOW_LAYERS:
+            layer = QImage(img.size(), QImage.Format_ARGB32_Premultiplied)
+            layer.setDevicePixelRatio(dpr)
+            layer.fill(Qt.transparent)
+            lp = QPainter(layer)
+            lp.setRenderHint(QPainter.Antialiasing)
+            lp.fillPath(rounded(box.adjusted(-spread, dy - spread, spread, dy + spread), ROUNDED["window"]),
+                        QColor(0, 0, 0, alpha))
+            lp.end()
+            img_p = QPainter(img)
+            img_p.drawImage(0, 0, blurred(layer, blur * dpr))
+            img_p.end()
+        self.shadow = img
 
     def _rebuild(self):
-        """Cache the frame scaled to fill the window, plus a blurred copy for glass."""
-        if self.image is None:
+        """Cache the picture scaled to fill the window, plus a blurred copy for the glass. A lost
+        connection leaves the last picture, in dark grey."""
+        if self.image is None or self.page:
+            self.cover = self.blur = None
             return
         dpr = self.devicePixelRatioF()
-        size = self.csize() * dpr
-        img = self.image.scaled(size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-        x, y = (img.width() - size.width()) // 2, (img.height() - size.height()) // 2
-        self.cover = img.copy(x, y, size.width(), size.height())
-        self.cover.setDevicePixelRatio(dpr)
-        small = self.cover.scaled(max(1, size.width() // 8), max(1, size.height() // 8),
+        self.cover = cover(self.image, self.crect().size(), dpr)
+        if self.link == "lost":
+            self.cover = greyed(self.cover)
+        size = self.cover.size()
+        small = self.cover.scaled(max(1, size.width() // 12), max(1, size.height() // 12),
                                   Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         self.blur = small.scaled(size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         self.blur.setDevicePixelRatio(dpr)
@@ -2289,227 +3200,8 @@ class CamWidget(QWidget):
         self._rebuild()
         self._build_shadow()
         self._update_input_region()
+        self._arrange()
         super().resizeEvent(e)
-
-    # --- layout ---
-
-    def _buttons(self):
-        """Toolbar buttons, right to left: close, size, pin, and lamp once the printer reports it."""
-        top = 10
-        x = self.cw() - 10 - PAD - BTN
-        out = {}
-        names = ("close", "size", "pin") + (("lamp",) if light_on(self.printer) is not None else ())
-        for name in names:
-            out[name] = QRectF(x, top + PAD, BTN, BTN)
-            x -= BTN
-        return out
-
-    def _toolbar_rect(self):
-        b = list(self._buttons().values())
-        return QRectF(b[-1].left() - PAD, b[-1].top() - PAD,
-                      len(b) * BTN + 2 * PAD, BTN + 2 * PAD)
-
-    def _on_top(self):
-        return bool(self.windowFlags() & Qt.WindowStaysOnTopHint)
-
-    # --- painting ---
-
-    def _glass(self, p, rect, r, opacity=1.0):
-        path = rounded(rect, r)
-        p.save()
-        p.setOpacity(opacity)
-        p.setClipPath(path)
-        if self.blur is not None:
-            p.drawImage(QPointF(0, 0), self.blur)
-            # liquid glass: the rim bends the frame like a lens edge
-            e = min(7.0, rect.height() / 4)
-            p.setClipPath(path.subtracted(rounded(rect.adjusted(e, e, -e, -e), max(0.0, r - e))),
-                          Qt.IntersectClip)
-            c = rect.center()
-            p.save()
-            p.translate(c)
-            p.scale(1.18, 1.18)
-            p.translate(-c)
-            p.drawImage(QPointF(0, 0), self.blur)
-            p.restore()
-            p.setClipPath(path)
-        p.fillPath(path, QColor(12, 12, 16, 70))   # keeps white text legible
-        sheen = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        sheen.setColorAt(0, QColor(255, 255, 255, 46))
-        sheen.setColorAt(0.5, QColor(255, 255, 255, 10))
-        sheen.setColorAt(1, QColor(255, 255, 255, 18))
-        p.fillPath(path, sheen)
-        p.setClipping(False)
-        # specular rim: light from the top left, a soft reflection at the bottom right
-        rim = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        rim.setColorAt(0, QColor(255, 255, 255, 170))
-        rim.setColorAt(0.4, QColor(255, 255, 255, 35))
-        rim.setColorAt(0.7, QColor(255, 255, 255, 25))
-        rim.setColorAt(1, QColor(255, 255, 255, 110))
-        p.setPen(QPen(rim, 1))
-        p.setBrush(Qt.NoBrush)
-        p.drawPath(rounded(rect.adjusted(0.5, 0.5, -0.5, -0.5), r))
-        p.restore()
-
-    @staticmethod
-    def _temp_icon(p, kind, r, color):
-        """Nozzle over heat waves, or heat waves over a bed plate (Bambu Studio motifs)."""
-        s = r.width() / 16
-
-        def pt(x, y):
-            return QPointF(r.left() + x * s, r.top() + y * s)
-
-        def wave(x, y0, y1, n):
-            path = QPainterPath(pt(x, y0))
-            for i in range(n):
-                ya, yb = y0 + (y1 - y0) * i / n, y0 + (y1 - y0) * (i + 1) / n
-                path.quadTo(pt(x + (2 if i % 2 == 0 else -2), (ya + yb) / 2), pt(x, yb))
-            return path
-
-        p.save()
-        p.setOpacity(p.opacity())
-        for dark in (True, False):  # soft shadow first, like the text labels
-            p.setPen(QPen(QColor(0, 0, 0, 90) if dark else color, 1.2, Qt.SolidLine,
-                          Qt.RoundCap, Qt.RoundJoin))
-            p.setBrush(Qt.NoBrush)
-            if dark:
-                p.translate(0, 1)
-            if kind == "nozzle":
-                p.drawPolygon([pt(5.5, 1), pt(10.5, 1), pt(10.5, 5), pt(14, 6.5), pt(8, 10.5),
-                               pt(2, 6.5), pt(5.5, 5)])
-                p.drawPath(wave(4, 11.5, 15.5, 2))
-                p.drawPath(wave(12, 11.5, 15.5, 2))
-            else:
-                for x in (3.5, 8, 12.5):
-                    p.drawPath(wave(x, 1.5, 10, 3))
-                p.drawRoundedRect(QRectF(pt(1.5, 12.5), pt(14.5, 14.5)), s, s)
-            if dark:
-                p.translate(0, -1)
-        p.restore()
-
-    @staticmethod
-    def _label(p, rect, font, color, text):
-        """Text without glass: a soft dark shadow keeps it legible on a bright frame."""
-        p.setFont(font)
-        p.setPen(QColor(0, 0, 0, 110))
-        p.drawText(rect.translated(0, 1), Qt.AlignVCenter | Qt.AlignLeft, text)
-        p.setPen(color)
-        p.drawText(rect, Qt.AlignVCenter | Qt.AlignLeft, text)
-
-    def _icon(self, p, name, r):
-        c = r.center()
-        p.save()
-        p.setPen(QPen(ICON_PEN, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        p.setBrush(Qt.NoBrush)
-        if name == "close":
-            d = 4.5
-            p.drawLine(QPointF(c.x() - d, c.y() - d), QPointF(c.x() + d, c.y() + d))
-            p.drawLine(QPointF(c.x() + d, c.y() - d), QPointF(c.x() - d, c.y() + d))
-        elif name == "size":
-            d, k = 5.0, 3.2
-            grow = self.cw() < 700
-            for sx, sy in ((1, -1), (-1, 1)):
-                tip = QPointF(c.x() + sx * d, c.y() + sy * d)
-                if not grow:
-                    tip = QPointF(c.x() + sx * 1.2, c.y() + sy * 1.2)
-                kx, ky = (-sx * k, -sy * k) if grow else (sx * k, sy * k)
-                p.drawPolyline([QPointF(tip.x() + kx, tip.y()), tip, QPointF(tip.x(), tip.y() + ky)])
-        elif name == "lamp":
-            # bulb with a two-line base; Bambu green when on, as in Bambu Studio
-            if light_on(self.printer):
-                p.setPen(QPen(BAMBU_GREEN, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-                p.setBrush(BAMBU_GREEN)
-            p.drawEllipse(QPointF(c.x(), c.y() - 1.6), 4.4, 4.4)
-            p.drawLine(QPointF(c.x() - 2.2, c.y() + 4.6), QPointF(c.x() + 2.2, c.y() + 4.6))
-            p.drawLine(QPointF(c.x() - 1.2, c.y() + 6.6), QPointF(c.x() + 1.2, c.y() + 6.6))
-        elif name == "pin":
-            # bar with an upward arrow: "keep on top"
-            p.drawLine(QPointF(c.x() - 5, c.y() - 5), QPointF(c.x() + 5, c.y() - 5))
-            p.drawLine(QPointF(c.x(), c.y() - 1.5), QPointF(c.x(), c.y() + 5.5))
-            p.drawPolyline([QPointF(c.x() - 3.2, c.y() + 1.6), QPointF(c.x(), c.y() - 1.6),
-                            QPointF(c.x() + 3.2, c.y() + 1.6)])
-        p.restore()
-
-    @staticmethod
-    def _eased(gradient, start, peak, steps=16):
-        """Fill gradient stops with a smoothstep ramp from 0 (at `start`) to `peak` alpha."""
-        gradient.setColorAt(0.0, QColor(0, 0, 0, 0))
-        for i in range(steps + 1):
-            t = i / steps
-            f = t * t * (3 - 2 * t)
-            gradient.setColorAt(start + (1 - start) * t, QColor(0, 0, 0, round(peak * f)))
-
-    def _grain_tile(self):
-        """128 px tile of random grey, one texel per device pixel."""
-        if getattr(self, "_grain", None) is None:
-            n = 128
-            img = QImage(os.urandom(n * n), n, n, n, QImage.Format_Grayscale8).copy()
-            self._grain = QPixmap.fromImage(img)
-        self._grain.setDevicePixelRatio(self.devicePixelRatioF())
-        return self._grain
-
-    def _paint_look(self, p):
-        """Cinema look: smooth edge shadows and pixel grain, each at its own level."""
-        w, h = self.cw(), self.ch()
-        shadow = SHADOWS[self.shadows]
-        if shadow:
-            start, corner, edge, height = shadow
-            radial = QRadialGradient(QPointF(w / 2, h / 2), math.hypot(w, h) / 2)
-            self._eased(radial, start, corner)
-            p.fillRect(self.crect(), radial)
-            band = h * height
-            for y0, y1 in ((0, band), (h, h - band)):
-                g = QLinearGradient(0, y1, 0, y0)  # clear at the inner edge, dark at the rim
-                self._eased(g, 0.0, edge)
-                p.fillRect(QRectF(0, min(y0, y1), w, band), g)
-        if GRAIN[self.grain]:  # also breaks gradient banding
-            p.save()
-            p.setRenderHint(QPainter.SmoothPixmapTransform, False)
-            p.setCompositionMode(QPainter.CompositionMode_Overlay)
-            p.setOpacity(GRAIN[self.grain])
-            p.drawTiledPixmap(self.crect(), self._grain_tile())
-            p.restore()
-
-    def set_failure(self, text):
-        self.failure = text
-        if not text and self.hovered == "dismiss":
-            self.hovered = None
-            self.setCursor(Qt.ArrowCursor)
-        self.update()
-
-    def _failure_font(self, weight):
-        font = QFont(self.font())
-        font.setPixelSize(11)
-        font.setWeight(weight)
-        return font
-
-    def _failure_rects(self):
-        """The failure message above the status chip, and its button."""
-        label = QFontMetricsF(self._failure_font(QFont.DemiBold)).horizontalAdvance(self.failure)
-        button = QFontMetricsF(self._failure_font(QFont.Medium)).horizontalAdvance(NOT_A_FAILURE) + 20
-        w = min(self.cw() - 20, 14 + label + 10 + button + 4)
-        box = QRectF(10, self.ch() - 10 - 24 - 8 - 32, w, 32)
-        return box, QRectF(box.right() - 4 - button, box.top() + 4, button, 24)
-
-    def _paint_failure(self, p):
-        box, button = self._failure_rects()
-        self._glass(p, box, 16)
-        p.fillPath(rounded(box, 16), QColor(150, 20, 16, 150))
-        bold = self._failure_font(QFont.DemiBold)
-        room = QRectF(box.left() + 14, box.top(), button.left() - 8 - box.left() - 14, box.height())
-        p.setFont(bold)
-        p.setPen(ICON_PEN)
-        p.drawText(room, Qt.AlignVCenter | Qt.AlignLeft,
-                   QFontMetricsF(bold).elidedText(self.failure, Qt.ElideRight, room.width()))
-        alpha = 110 if self.pressed == "dismiss" else 80 if self.hovered == "dismiss" else 50
-        p.fillPath(rounded(button, 12), QColor(255, 255, 255, alpha))
-        p.setFont(self._failure_font(QFont.Medium))
-        p.drawText(button, Qt.AlignCenter, NOT_A_FAILURE)
-
-    def set_look(self, key, level):
-        setattr(self, key, level)
-        self.settings.setValue(key, level)
-        self.update()
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -2517,229 +3209,213 @@ class CamWidget(QWidget):
         if self.shadow is not None:
             p.drawImage(0, 0, self.shadow)
         p.translate(MARGIN.left(), MARGIN.top())
-        frame = rounded(self.crect(), RADIUS)
-
-        p.setClipPath(frame)
-        if self.cover is not None:
-            p.drawImage(QPointF(0, 0), self.cover)
-            self._paint_look(p)
+        frame = rounded(self.crect(), ROUNDED["window"])
+        if self.page:
+            p.fillPath(frame, color("sheet-dark"))
         else:
-            g = QLinearGradient(0, 0, 0, self.ch())
-            g.setColorAt(0, QColor(38, 40, 46))
-            g.setColorAt(1, QColor(18, 19, 22))
-            p.fillRect(self.crect(), g)
-        p.setClipping(False)
+            p.fillPath(frame, color("screen"))
+            p.setClipPath(frame)
+            if self.cover is not None:
+                p.drawImage(QPointF(0, 0), self.cover)
+            self._paint_facts(p)
+            p.setClipping(False)
+        draw_edge(p, self.crect())
+        if self.page is None and self.keys and self.hasFocus():
+            r = QRectF(self.crect())
+            p.setBrush(Qt.NoBrush)
+            for ink, at in (("outline", 3), ("on-picture", 1)):
+                p.setPen(QPen(color(ink), 2))
+                p.drawPath(rounded(r.adjusted(at, at, -at, -at), ROUNDED["window"] - at))
 
-        # status chip, bottom-left
-        live = not self.text
-        font = QFont(self.font())
-        font.setPixelSize(11)
-        font.setWeight(QFont.DemiBold)
-        font.setLetterSpacing(QFont.AbsoluteSpacing, 0.6 if live else 0)
-        p.setFont(font)
-        label = "LIVE" if live else self.text
-        fm = QFontMetricsF(font)
-        max_w = self.cw() - 20 - 30
-        label = fm.elidedText(label, Qt.ElideRight, max_w)
-        chip = QRectF(10, self.ch() - 10 - 24, 24 + fm.horizontalAdvance(label) + 10, 24)
-        self._glass(p, chip, 12, 0.55 + 0.45 * self.ui if live else 1.0)
-        dot = QColor(52, 211, 120) if live else QColor(245, 180, 60)
-        p.setPen(Qt.NoPen)
-        p.setBrush(dot)
-        p.drawEllipse(QPointF(chip.left() + 13, chip.center().y()), 3.5, 3.5)
-        p.setPen(ICON_PEN)
-        p.drawText(chip.adjusted(23, 0, -8, 0), Qt.AlignVCenter | Qt.AlignLeft, label)
+    def _paint_facts(self, p):
+        w, h, facts, ui = self.cw(), self.ch(), self.facts(), self.ui
+        small, bold = font("small"), font("small", True)
+        figures, percent = font("figures"), font("figures", True)
+        state, glance = self.state_words()
+        live, narrow = self.link == "live", w <= NARROW
+        empty = self.image is None
+        if empty:
+            self._paint_nothing(p)
+        else:
+            failed = live and facts and facts.code == "FAILED"
+            back, soft = (color("alert"), "on-alert") if failed else (None, "on-picture-soft")
+            p.setOpacity(1 - ui)
+            if ui < 1:
+                draw_tag(p, INSET, INSET, [("lamp", live), ("text", glance, figures, "on-picture", 8)], self.blur, back=back)
+            p.setOpacity(ui)
+            about = facts.about if live and facts and not narrow else ""
+            if ui:
+                draw_tag(p, INSET, INSET,
+                         [("lamp", live), ("text", state, bold, "on-picture", 8),
+                          *([("text", about, small, soft, 8)] if about else [])],
+                         self.blur, room=w - 28 * len(self._tools()) - 22, back=back)
+        p.setOpacity(ui)
+        if ui:  # the glass under the buttons
+            wide = 28 * len(self._tools())
+            path = rounded(QRectF(w - INSET - wide, INSET, wide, TAG_HEIGHT), ROUNDED["control"])
+            if self.blur is not None:
+                p.save()
+                p.setClipPath(path, Qt.IntersectClip)
+                p.drawImage(QPointF(0, 0), self.blur)
+                p.restore()
+            p.fillPath(path, color("glass"))
 
-        if self.ui > 0.01 and self.printer:
-            self._paint_printer(p, chip.right() + 6)
+        bar = facts.bar if facts else None
+        low = h - TAG_HEIGHT - (INSET if bar is None else 19)
+        if ui and not (empty and narrow):
+            left = [(facts.percent, percent), (facts.left if live else "", figures)] if facts else []
+            left += [(self.retry_words(), figures)] if self.link == "lost" and not empty else []
+            left = [("text", words, f, "on-picture", 11) for words, f in left if words]
+            if left:
+                draw_tag(p, INSET, low, left, self.blur)
+            heat = [item for kind, words, hot in (temps(self.printer) if facts and not narrow else [])
+                    for item in (("icon", kind, hot), ("text", words, figures, "on-picture", 4))]
+            if heat:
+                draw_tag(p, w - INSET, low, heat, self.blur, right=True)
+        p.setOpacity(1)
         if self.failure:
             self._paint_failure(p)
+        if bar is not None:
+            self._paint_bar(p, w, h, bar, facts.code)
 
-        # toolbar, top-right, fades in on hover
-        if self.ui > 0.01:
-            self._glass(p, self._toolbar_rect(), (BTN + 2 * PAD) / 2, self.ui)
-            p.setOpacity(self.ui)
-            for name, r in self._buttons().items():
-                active = name == "pin" and self._on_top()
-                if name == self.hovered or active:
-                    alpha = 70 if name == self.pressed else 45 if name == self.hovered else 30
-                    p.setPen(Qt.NoPen)
-                    p.setBrush(QColor(255, 255, 255, alpha))
-                    p.drawEllipse(r.adjusted(2, 2, -2, -2))
-                self._icon(p, name, r)
-            p.setOpacity(1)
-
-        # hairline edge
-        p.setPen(QPen(QColor(255, 255, 255, 38), 1))
-        p.setBrush(Qt.NoBrush)
-        p.drawPath(rounded(QRectF(self.crect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS))
-
-    def _paint_printer(self, p, job_left):
-        """Hover info: printer and state as plain text at top left; the job beside the status chip."""
-        info = self.printer
-        code = info.get("gcode_state", "")
-        state = STATES.get(code, "")
-        tone = {"PAUSE": QColor(245, 180, 60), "FAILED": QColor(255, 105, 97)}.get(
-            code, QColor(255, 255, 255, 165))
-        bold, plain = QFont(self.font()), QFont(self.font())
-        for f in (bold, plain):
-            f.setPixelSize(11)
-        bold.setWeight(QFont.DemiBold)
-        fb, fp = QFontMetricsF(bold), QFontMetricsF(plain)
-
-        # printer label, centred on the toolbar row
-        h = BTN + 2 * PAD
-        name = info.get("_model", "")
-        gap = 6 if state else 0
-        avail = self._toolbar_rect().left() - 12 - 16
-        name_w = min(fb.horizontalAdvance(name), avail)
-        state_w = min(fp.horizontalAdvance(state), max(0.0, avail - name_w - gap))
-        if name_w > 0:
-            p.setOpacity(self.ui)
-            self._label(p, QRectF(16, 10, name_w, h), bold, ICON_PEN,
-                        fb.elidedText(name, Qt.ElideRight, name_w))
-            if state_w > 0:
-                self._label(p, QRectF(16 + name_w + gap, 10, state_w, h), plain, tone,
-                            fp.elidedText(state, Qt.ElideRight, state_w))
-            items = temps(info)
-            ICON, SP, GAP = 16, 3, 10
-            total = sum(ICON + SP + fp.horizontalAdvance(t) for _, t, _ in items) + GAP * len(items)
-            x = 16 + name_w + gap + state_w
-            if items and x - 16 + total <= avail:  # whole or not at all
-                for kind, text, heating in items:
-                    x += GAP
-                    self._temp_icon(p, kind, QRectF(x, 10 + (h - ICON) / 2, ICON, ICON),
-                                    HEATING if heating else QColor(255, 255, 255, 150))
-                    x += ICON + SP
-                    tw = fp.horizontalAdvance(text)
-                    self._label(p, QRectF(x, 10, tw, h), plain, QColor(255, 255, 255, 200), text)
-                    x += tw
-            p.setOpacity(1)
-
-        if code not in ACTIVE:
+    def _paint_bar(self, p, w, h, percent, code):
+        high, at = 5 + 6 * self.opened, max(12.0, w * percent / 100)
+        tip = color("screen-soft" if code in ("PAUSE", "FAILED") else "now")
+        p.fillRect(QRectF(0, h - high, w, high), color("track"))
+        p.fillRect(QRectF(0, h - high, at, high), color("on-picture"))
+        p.fillRect(QRectF(at - 12, h - high, 2, high), color("outline"))
+        p.fillRect(QRectF(at - 10, h - high, 10, high), tip)
+        if self.ui == 1 or code == "FAILED" or self.link != "live":
             return
-        # job pill: name, percent and time left; its fill is the progress bar
-        small, small_bold = QFont(plain), QFont(bold)
-        small.setPixelSize(11)
-        small_bold.setPixelSize(11)
-        fs, fsb = QFontMetricsF(small), QFontMetricsF(small_bold)
-        pct = max(0, min(100, int(info.get("mc_percent") or 0)))
-        left = remaining_text(info.get("mc_remaining_time"))
-        figures = f"{pct}%" + (f"  ·  {left}" if left else "")
-        job = QRectF(job_left, self.ch() - 10 - 24, self.cw() - 10 - job_left, 24)
-        fig_w = fsb.horizontalAdvance(figures)
-        if job.width() < 12 + fig_w + 12:
-            return
-        self._glass(p, job, 12, 0.7 * self.ui)
-        p.save()
-        p.setOpacity(self.ui)
-        path = rounded(job, 12)
-        p.setClipPath(path)
-        p.fillRect(QRectF(job.left(), job.top(), job.width() * pct / 100, job.height()),
-                   QColor(255, 255, 255, 30) if code != "PAUSE" else QColor(245, 180, 60, 40))
-        p.setClipping(False)
-        inner = job.adjusted(12, 0, -12, 0)
-        p.setFont(small_bold)
-        p.setPen(ICON_PEN)
-        p.drawText(inner, Qt.AlignVCenter | Qt.AlignRight, figures)
-        name_w = inner.width() - fig_w - 12
-        title = info.get("subtask_name", "")
-        if name_w > 24 and title:
-            p.setFont(small)
-            p.setPen(QColor(255, 255, 255, 200))
-            p.drawText(QRectF(inner.left(), inner.top(), name_w, inner.height()),
-                       Qt.AlignVCenter | Qt.AlignLeft, fs.elidedText(title, Qt.ElideRight, name_w))
+        p.save()  # the print head stands on the tip
+        p.setOpacity(1 - self.ui)
+        p.translate(max(-1.0, min(w * percent / 100 - 16, w - 21)), h - 25 + 6 * self.opened)
+        dark = color("outline")
+        p.setPen(QPen(dark, 3, Qt.SolidLine, Qt.FlatCap, Qt.RoundJoin))
+        p.setBrush(dark)
+        p.drawPath(outline(HEAD_EDGE))
+        p.setPen(Qt.NoPen)
+        p.setBrush(tip)
+        p.drawPath(outline(HEAD))
+        p.setBrush(dark)
+        p.drawEllipse(QPointF(11, 7), 3.5, 3.5)
+        p.setBrush(tip)
+        p.drawEllipse(QPointF(11, 7), 1.2, 1.2)
         p.restore()
+
+    def _failure_rects(self):
+        """The failure message, and its button. A narrow window has them in two lines."""
+        label = math.ceil(QFontMetricsF(font("small", True)).horizontalAdvance(self.failure))
+        button = self.dismiss_button.sizeHint()
+        top = self.ch() - 49
+        if self.cw() > NARROW:
+            box = QRect(INSET, top - ALERT_HEIGHT, 11 + label + 14 + button.width() + 3, ALERT_HEIGHT)
+            return box, QRect(QPoint(box.right() + 1 - 3 - button.width(), box.top() + 3), button)
+        box = QRect(INSET, top - 53, max(label + 16, button.width()) + 6, 53)
+        return box, QRect(box.left() + 3, box.bottom() + 1 - 27, box.width() - 6, 24)
+
+    def _paint_failure(self, p):
+        box = self._failure_rects()[0]
+        p.fillPath(rounded(box, ROUNDED["control"]), color("alert"))
+        p.setFont(font("small", True))
+        p.setPen(color("on-alert"))
+        room = QRect(box.left() + 11, box.top(), box.width() - 11, 26 if self.cw() <= NARROW else ALERT_HEIGHT)
+        p.drawText(room, Qt.AlignVCenter | Qt.AlignLeft, self.failure)
+
+    def _nothing(self):
+        """Without a picture: the texts as (rectangle, font, colour, words), and the place of the
+        button to the printer settings."""
+        w, h = self.cw(), self.ch()
+        kind, gap = ("small", 4) if w <= SMALL else ("body", 6)
+        lost = self.link == "lost"
+        wrong, todo = REASONS[self.why] if lost else ("", "")
+        if w <= NARROW:  # the button takes the place of the advice
+            todo, gap = "", 2
+        rows = [(self.state_words()[0], font(kind, True), "on-picture")]
+        if lost:
+            rows.append((f"{wrong} {todo}".strip(), font(kind), "screen-soft"))
+            if self.why not in ("code", "cert"):
+                rows.append((self.retry_words(), font("figures"), "screen-soft"))
+        pad = 16 if w > SMALL else 10
+        texts, y = [], 0
+        for words, f, ink in rows:
+            box = QFontMetrics(f).boundingRect(QRect(0, 0, w - 2 * pad, h), Qt.AlignHCenter | Qt.TextWordWrap, words)
+            texts.append((y, box.height(), f, ink, words))
+            y += box.height() + gap
+        button = self.fix_button.sizeHint()
+        y += gap if lost else -gap
+        total = y + (button.height() if lost else 0)
+        top = max(h - total, 0) // 2 + (14 if w <= NARROW else 0)  # clear of the buttons at the top
+        return ([(QRect(pad, top + at, w - 2 * pad, high + 1), f, ink, words) for at, high, f, ink, words in texts],
+                QRect(QPoint((w - button.width()) // 2, top + y), button))
+
+    def _paint_nothing(self, p):
+        for rect, f, ink, words in self._nothing()[0]:
+            p.setFont(f)
+            p.setPen(color(ink))
+            p.drawText(rect, Qt.AlignHCenter | Qt.TextWordWrap, words)
 
     # --- input ---
 
-    def _hit(self, pos):
-        pos = QPointF(pos) - QPointF(MARGIN.left(), MARGIN.top())
-        if self.failure and self._failure_rects()[1].contains(pos):  # visible without the toolbar
-            return "dismiss"
-        if self.ui < 0.5:
-            return None
-        for name, r in self._buttons().items():
-            if r.contains(pos):
-                return name
-        return None
+    def _hover(self, over):
+        if over != self.over:
+            self.over = over
+            self._open_or_close()
 
     def enterEvent(self, e):
-        self._animate_ui(1.0)
+        self._hover(self.crect().translated(MARGIN.left(), MARGIN.top()).contains(e.position().toPoint()))
 
     def leaveEvent(self, e):
-        self.hovered = None
-        self._animate_ui(0.0)
+        self._hover(False)
 
     def mouseMoveEvent(self, e):
-        h = self._hit(e.position())
-        if h != self.hovered:
-            self.hovered = h
-            self.setCursor(Qt.PointingHandCursor if h else Qt.ArrowCursor)
-            self.update()
+        self.enterEvent(e)
 
     def mousePressEvent(self, e):
-        if e.button() != Qt.LeftButton:
-            return
-        self.pressed = self._hit(e.position())
-        if self.pressed:
-            self.update()
-        else:
+        uses(self, False)
+        if e.button() == Qt.LeftButton:
             self.windowHandle().startSystemMove()
 
-    def mouseReleaseEvent(self, e):
-        name, self.pressed = self.pressed, None
-        if name and name == self._hit(e.position()):
-            if name == "close":
-                self.hide_requested.emit()
-            elif name == "size":
-                self.toggle_size()
-            elif name == "lamp":
-                self.toggle_light()
-            elif name == "pin":
-                self.set_on_top(not self._on_top())
-            elif name == "dismiss":
-                self.dismissed.emit()
-        self.update()
-
     def mouseDoubleClickEvent(self, e):
-        if not self._hit(e.position()):
+        if e.button() == Qt.LeftButton and self.page is None:
             self.toggle_size()
 
-    def toggle_size(self):
-        self.set_width(960 if self.cw() < 700 else 480)
-
-    def set_width(self, w):
-        w = max(MIN_W, min(MAX_W, int(w)))
-        self.resize(QSize(w + MARGIN.left() + MARGIN.right(),
-                          int(w / self.aspect) + MARGIN.top() + MARGIN.bottom()))
-
     def wheelEvent(self, e):
-        self.set_width(self.cw() * (1.1 if e.angleDelta().y() > 0 else 1 / 1.1))
+        if self.page is None and e.angleDelta().y():
+            self.set_width(self.cw() * (1.1 if e.angleDelta().y() > 0 else 1 / 1.1))
+
+    def event(self, e):
+        # also comes here from a control with the focus, before that control gets the key
+        if e.type() == QEvent.ShortcutOverride and e.key() in (Qt.Key_Tab, Qt.Key_Backtab):
+            uses(self, True)
+        return super().event(e)
 
     def keyPressEvent(self, e):
+        if self.page:
+            return
+        step = 1 if e.modifiers() & Qt.ShiftModifier else 20
+        moves = {Qt.Key_Left: (-step, 0), Qt.Key_Right: (step, 0), Qt.Key_Up: (0, -step), Qt.Key_Down: (0, step)}
         if e.key() == Qt.Key_Escape:
             self.hide_requested.emit()
+        elif e.key() == Qt.Key_F10 and e.modifiers() & Qt.ShiftModifier:
+            uses(self, True)
+            self.settings_requested.emit()
+        elif e.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
+            super().keyPressEvent(e)
+        elif e.key() in moves:
+            uses(self, True)
+            self.move_by(*moves[e.key()])
+        elif e.key() in (Qt.Key_Plus, Qt.Key_Equal):
+            self.set_width(self.cw() * 1.1)
+        elif e.key() == Qt.Key_Minus:
+            self.set_width(self.cw() / 1.1)
+        else:
+            super().keyPressEvent(e)
 
     def contextMenuEvent(self, e):
-        m = QMenu(self)
-        self.menu_requested.emit(m)
-        m.exec(e.globalPos())
-
-    def set_on_top(self, on):
-        visible = self.isVisible()
-        self.setWindowFlag(Qt.WindowStaysOnTopHint, on)
-        if visible:
-            self.show()
-
-    def reset_position(self):
-        self.set_width(480)
-        scr = self.screen().availableGeometry()
-        self.move(scr.right() - self.width() - 4, scr.bottom() - self.height() - 4)
-
-    def save_state(self):
-        self.settings.setValue("geometry", self.saveGeometry())
-        self.settings.setValue("on_top", self._on_top())
+        if self.page is None:
+            uses(self, e.reason() == QContextMenuEvent.Keyboard)
+            self.settings_requested.emit()
 
     def shutdown(self):
         self.save_state()
@@ -2750,12 +3426,33 @@ class CamWidget(QWidget):
             t.wait(11000)  # at most one pending connect timeout
 
 
+def greyed(img):
+    """The last picture after a lost connection: grey, and darker."""
+    out = img.convertToFormat(QImage.Format_Grayscale8).convertToFormat(QImage.Format_RGB32)
+    out.setDevicePixelRatio(1)
+    p = QPainter(out)
+    p.fillRect(out.rect(), QColor(0, 0, 0, 115))
+    p.end()
+    out.setDevicePixelRatio(img.devicePixelRatio())
+    return out
+
+
+def draw_edge(p, rect):
+    """The line that separates a dark picture from a dark desktop."""
+    p.setPen(QPen(color("edge-line"), 1))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(rounded(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), ROUNDED["window"] - 0.5))
+
+
 # ---------- tray + app ----------
 
-def taskbar_is_light():
-    """True on a light Windows taskbar. Its colour mode is apart from the one for apps, which Qt reports."""
+def bar_is_light():
+    """Whether the bar with the tray icon is light. Windows has a colour mode for it, apart from the one
+    for apps. On Linux, KDE gives its panel the colours of the desktop; the bar of GNOME is always dark,
+    and the others do not tell."""
     if not WINDOWS:
-        return False
+        return ("KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")
+                and QApplication.styleHints().colorScheme() == Qt.ColorScheme.Light)
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WINDOWS_THEME_KEY) as key:
@@ -2764,27 +3461,56 @@ def taskbar_is_light():
         return False
 
 
-def tray_icon(state, light_taskbar):
-    """The logo's layered camera with a status dot. Edges sit on a 16 px grid for crisp panels."""
-    pale, dark = QColor(240, 240, 240), QColor(30, 30, 30)
-    glyph, ring = (dark, pale) if light_taskbar else (pale, dark)
-    pm = QPixmap(64, 64)
+# for each size in px: x, width and height of a layer, the gap, the first y, x and width of the lens
+TRAY_GRID = {16: (1, 9, 3, 1, 2, 11, 4), 20: (1, 11, 4, 1, 3, 13, 6), 22: (1, 13, 4, 1, 4, 15, 6),
+             24: (2, 13, 4, 2, 4, 16, 6), 32: (2, 18, 6, 2, 5, 22, 8)}
+TRAY_WORDS = {"live": "Live", "timelapse": "Timelapse is running", "lost": "No connection",
+              "hidden": "Hidden, camera not in use"}
+
+
+def tray_picture(state, size, light_bar):
+    """The camera of the app icon with three layers, on whole pixels. The layers show the state."""
+    x, w, h, gap, y, lens_x, lens_w = TRAY_GRID[size]
+    ink = QColor("#1e1e1e" if light_bar else "#f0f0f0")
+    line = 1.5 if size >= 24 else 1.0
+    layers = [QRectF(x, y + i * (h + gap), w, h) for i in range(3)]
+    high = 3 * h + 2 * gap
+    middle, a = y + high / 2, round(high * 0.2)
+
+    def lens(d=0.0):
+        return QPolygonF([QPointF(lens_x + d, middle - a + d * 0.6), QPointF(lens_x + lens_w - d, y + d * 1.8),
+                          QPointF(lens_x + lens_w - d, y + high - d * 1.8), QPointF(lens_x + d, middle + a - d * 0.6)])
+
+    pm = QPixmap(size, size)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(ink, line, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin))
+    if state == "lost":
+        for r in layers:
+            p.drawRect(r.adjusted(line / 2, line / 2, -line / 2, -line / 2))
+    if state in ("lost", "hidden"):
+        p.drawPolygon(lens(line / 2))
     p.setPen(Qt.NoPen)
-    p.setBrush(glyph)
-    for y in (8, 24, 40):
-        p.drawRoundedRect(QRectF(4, y, 36, 12), 6, 6)
-    p.drawPolygon([QPointF(44, 22), QPointF(60, 12), QPointF(60, 48), QPointF(44, 38)])
-    dot = {"live": QColor(52, 211, 120), "offline": QColor(245, 180, 60),
-           "capturing": QColor(235, 64, 52)}.get(state)
-    if dot:
-        p.setPen(QPen(ring, 3))
-        p.setBrush(dot)
-        p.drawEllipse(QPointF(50, 50), 10, 10)
+    p.setBrush(ink)
+    if state != "lost":
+        for r in layers[1:] if state == "timelapse" else layers:
+            p.drawRect(r)
+    if state in ("live", "timelapse"):
+        p.drawPolygon(lens())
+    if state == "timelapse":
+        if light_bar:  # orange alone is too weak there
+            p.fillRect(layers[0].adjusted(-1, -1, 1, 1), color("outline"))
+        p.fillRect(layers[0], color("now"))
     p.end()
-    return QIcon(pm)
+    return pm
+
+
+def tray_icon(state, light_bar):
+    icon = QIcon()
+    for size in TRAY_GRID:
+        icon.addPixmap(tray_picture(state, size, light_bar))
+    return icon
 
 
 def launch_command():
@@ -2827,7 +3553,7 @@ def set_autostart(on):
     AUTOSTART.parent.mkdir(parents=True, exist_ok=True)
     AUTOSTART.write_text(
         "[Desktop Entry]\nType=Application\nName=Bambu Cam\n"
-        "Comment=Floating camera view for Bambu Lab printer\n"
+        "Comment=Live camera window for Bambu Lab printers\n"
         f"Exec={launch_command()}\nIcon=bambu-cam\n"
         "X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=5\n")
 
@@ -2841,7 +3567,7 @@ def same_printer(a, b):
 class App:
     def __init__(self, qapp, cfg):
         self.qapp = qapp
-        self.state = "offline"
+        self.state = "unused"
         self.capturing = False  # from the start of a video until it is saved
         self.quitting = self.restart = False
         self.linger = 0.0  # Windows removes a notification with its tray icon
@@ -2861,40 +3587,41 @@ class App:
         self.alerting = settings.value("alerts", True, type=bool)
         self.watching = settings.value("watcher", False, type=bool) and make_source(self.watcher) is not None
         self.reset_interval()
-        version = app_version()  # None for a run from source: no checks, no menu items
+        version = app_version()  # None for a run from source: no checks
         self.updates = Updates(version, settings.value("update/notified", "", type=str)) if version else None
         self.auto_check = settings.value("update/auto", True, type=bool)
         self.installs = WINDOWS  # on Linux, apt installs the update
         self.checker = self.downloader = None
         self.manual_check = False
+        self.checked = ""  # the answer to Check now: "" | busy | latest | new | failed
         self.last_check = -math.inf  # wall-clock time of the last check
         self.installer = None  # the verified installer that runs when the app has ended
         self.now_chosen = False  # the user chose Update now during a print
         self.failed_page = RELEASES_PAGE
-        self.update_actions = []
-        self.apt_window = None
-        self.ask = ask
         self.print_state, self.print_silent, self._print_tick = None, 0.0, time.monotonic()
-        self.widget.set_on_top(self.widget.settings.value("on_top", True, type=bool))
-        self.widget.menu_requested.connect(self.fill_menu)
+        self.back_to_tray = False  # the settings opened while the window was hidden
+        self.widget.set_on_top(settings.value("on_top", True, type=bool))
+        self.widget.settings_requested.connect(self.open_settings)
+        self.widget.printer_requested.connect(self.edit_printer)
         self.widget.hide_requested.connect(self.hide)
         self.widget.state_changed.connect(self.on_state)
 
-        self.tray = None
+        self.tray, self.menu_items = None, None
         if QSystemTrayIcon.isSystemTrayAvailable():
-            self.light_taskbar = taskbar_is_light()
-            self.tray = QSystemTrayIcon(tray_icon(self.state, self.light_taskbar))
+            self.light_bar = bar_is_light()
+            self.tray = QSystemTrayIcon(tray_icon("hidden", self.light_bar))
             self.tray_menu = QMenu()
             self.tray_menu.aboutToShow.connect(self._rebuild_menu)
             self.tray.setContextMenu(self.tray_menu)
             self.tray.activated.connect(self.on_tray_click)
             self.tray.messageClicked.connect(self.on_message_click)
-            self._rebuild_menu()
-            self.tray.show()
             if WINDOWS:  # Qt does not report a change of the taskbar colour
-                self.taskbar_timer = QTimer(interval=2000, timeout=self.follow_taskbar)
-                self.taskbar_timer.start()
-        self.on_state(self.state)
+                self.bar_timer = QTimer(interval=2000, timeout=self.follow_bar)
+                self.bar_timer.start()
+            else:
+                qapp.styleHints().colorSchemeChanged.connect(self.follow_bar)
+        else:
+            self.widget.set_close_words("Quit Bambu Cam")  # there is nothing to hide to
         qapp.aboutToQuit.connect(self.shutdown)
 
         self.widget.framed.connect(self.on_frame)
@@ -2907,12 +3634,22 @@ class App:
                 self.save(clip)
             else:
                 shutil.rmtree(folder, ignore_errors=True)
-        mode = self.widget.settings.value("timelapse", "off")
+        mode = settings.value("timelapse", "off")
         self.timelapse.set_mode(mode if mode in MODES and ffmpeg_path() else "off")
-        steady = self.widget.settings.value("steady", "pick")
+        steady = settings.value("steady", "pick")
         self.timelapse.steady = steady if steady in STEADY_MODES else "pick"
         self.clock = QTimer(interval=1000, timeout=self.on_tick)
         self.clock.start()
+        self.on_state(self.state)
+        if cfg:
+            self.begin()
+
+    def begin(self):
+        """There is a printer: show the tray icon, look for updates and connect."""
+        if self.tray:
+            self.show_sign()
+            self._rebuild_menu()
+            self.tray.show()
         if self.updates:
             self.update_timer = QTimer(interval=3600 * 1000, timeout=self.check_daily)
             self.update_timer.start()
@@ -2922,10 +3659,19 @@ class App:
 
     def on_state(self, state):
         self.state = state
-        capturing = self.capturing and state != "offline"
+        self.show_sign()
+        self.refresh()
+
+    def sign(self):
+        """What the tray icon shows: a key of TRAY_WORDS."""
+        if self.state in ("lost", "connecting"):
+            return "lost"
+        return "timelapse" if self.capturing else "hidden" if self.state == "unused" else "live"
+
+    def show_sign(self):
         if self.tray:
-            self.tray.setIcon(tray_icon("capturing" if capturing else state, self.light_taskbar))
-            self.tray.setToolTip(f"Bambu Cam · {'Capturing timelapse' if capturing else state.capitalize()}")
+            self.tray.setIcon(tray_icon(self.sign(), self.light_bar))
+            self.tray.setToolTip(f"Bambu Cam · {TRAY_WORDS[self.sign()]}")
 
     # --- timelapse, print alerts and print watcher ---
 
@@ -3007,9 +3753,8 @@ class App:
         self.follow()
 
     def set_watching(self, on):
-        """The menu toggle. The watcher needs a source first, so without one it opens the setup."""
+        """The check box. The watcher needs a source first, so without one it opens the setup."""
         if on and make_source(self.watcher) is None:
-            self.refresh_menu()  # the item is not checked
             self.edit_watcher()
             return
         self.widget.settings.setValue("watcher", on)
@@ -3022,7 +3767,6 @@ class App:
         self.reset_interval()
         self.drop_source()
         self.follow()
-        self.refresh_menu()
 
     def reset_interval(self):
         self.watch.interval = self.watcher.get(f"{self.watcher['source']}_interval", 0)
@@ -3037,16 +3781,16 @@ class App:
         self.follow()
 
     def edit_watcher(self):
-        dlg = WatcherDialog(self.watcher)
-        dlg.removed.connect(self.on_detector_removed)
-        if dlg.exec() == QDialog.Accepted:
-            self.watcher = dlg.settings
-            save_watcher(self.watcher)
-            self.set_watching(True)
-        dlg.deleteLater()
+        self.open_settings("alerts", "watcher")
+
+    def save_watcher(self, settings):
+        """The setup of the watcher is done: use its source, and turn the watcher on."""
+        self.watcher = settings
+        save_watcher(settings)
+        self.set_watching(True)
 
     def on_detector_removed(self):
-        """The user removes the detector in the setup window."""
+        """The user removes the detector in the setup of the watcher."""
         if self.watcher["source"] == "detector":
             self.set_watching(False)
         if self.checking and isinstance(self.checking.source, LocalDetector):
@@ -3066,14 +3810,14 @@ class App:
         failure = FAILURES.get(self.watch.failure, "")
         if failure != self.widget.failure:
             self.widget.set_failure(failure)
-            self.refresh_menu()
         if (updating and self.updates.state == "waiting" and not self.printing() and not is_open
                 and not self.savers and not self.quitting):
             self.download()
         self.awake.set(self.timelapse.printing)
         if self.capturing != (is_open or bool(self.savers)):
             self.capturing = not self.capturing
-            self.on_state(self.state)
+            self.show_sign()
+        self.refresh()
         if self.quitting and not self.savers and time.monotonic() >= self.linger:
             self.qapp.quit()
 
@@ -3107,26 +3851,23 @@ class App:
         self.notify(title, f"{clip.name or 'Print'}: {reason}")
 
     def notify(self, title, text, jpg=None, alert=False, kind=None):
-        """A desktop notification. A print alert shows the frame where the system can show an image.
-        `kind` tells what a click on it does: update or failed."""
+        """A desktop notification. A print alert shows a square from the middle of the picture, all
+        others the app icon. `kind` tells what a click on it does: update or failed."""
         self.message = "alert" if alert else kind
+        picture = QPixmap()
+        if jpg and picture.loadFromData(jpg, "JPG"):
+            side = min(picture.width(), picture.height())
+            picture = picture.copy((picture.width() - side) // 2, (picture.height() - side) // 2, side, side)
         if self.tray:
-            picture = QPixmap()
-            if jpg and picture.loadFromData(jpg, "JPG"):
-                icon = QIcon(picture)
-            else:
-                icon = QSystemTrayIcon.Information if self.message in ("alert", "update") else QSystemTrayIcon.Warning
-            self.tray.showMessage(title, text, icon)
+            self.tray.showMessage(title, text, self.qapp.windowIcon() if picture.isNull() else QIcon(picture))
             self.linger = time.monotonic() + 10
             return
-        image = []
-        if jpg:
-            path = runtime_dir() / "bambu-cam-alert.jpg"
-            with contextlib.suppress(OSError):
-                path.write_bytes(jpg)
-                image = ["-i", str(path)]
+        image = "bambu-cam"  # the name of the app icon
+        if not picture.isNull():
+            path = str(runtime_dir() / "bambu-cam-alert.jpg")
+            image = path if picture.save(path, "JPG", 90) else image
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(["notify-send", "--app-name=Bambu Cam", *image, "--", title, text], timeout=5)
+            subprocess.run(["notify-send", "--app-name=Bambu Cam", "-i", image, "--", title, text], timeout=5)
 
     def on_message_click(self):
         if self.message == "alert":
@@ -3134,7 +3875,7 @@ class App:
         elif self.message == "failed":
             QDesktopServices.openUrl(QUrl(self.failed_page))
         elif self.message == "update":
-            self.update_from_message()
+            self.open_update()
 
     # --- updates ---
 
@@ -3148,6 +3889,9 @@ class App:
 
     def check_updates(self, manual=False):
         self.manual_check |= manual
+        if manual:
+            self.checked = "busy"
+            self.refresh()
         if self.checker:
             return
         self.last_check = time.time()
@@ -3160,102 +3904,73 @@ class App:
         self.checker = None
         manual, self.manual_check = self.manual_check, False
         u = self.updates
+        if manual:  # an automatic check that fails waits for the next one
+            self.checked = "failed" if error else "new" if newer(release.version, u.version) else "latest"
         if release and u.checked(release):
             self.widget.settings.setValue("update/notified", release.version)
             self.notify(f"Bambu Cam {release.version} is available",
-                        f"Select Update to {release.version}… in the menu." if self.installs
-                        else f"Run {APT_COMMAND}.", kind="update")
-        self.update_changed()
-        if not manual:
-            return  # an automatic check that fails waits for the next one
-        if error:
-            self.ask("Could not check for updates", ["OK"])
-        elif newer(release.version, u.version):
-            label = f"Update to {release.version}…"
-            if self.ask(f"Bambu Cam {release.version} is available.", [label, "Close"], escape="Close") == label:
-                self.update_clicked()
-        else:
-            self.ask(f"You have the latest version ({u.version})", ["OK"])
+                        "Click to see how to update. It is also in the settings." if self.tray
+                        else "The settings show how to update.", kind="update")
+        self.follow()
 
     def printing(self):
         return self.print_state in ACTIVE
 
-    def ask_print(self):
-        """After this print, Update now, or None to change nothing."""
-        text = ("A print is running. Updating now ends its timelapse early." if self.timelapse.clip
-                else "A print is running. Bambu Cam closes while it updates.")
-        return self.ask(text, ["After this print", "Update now"], default="After this print")
-
-    def update_clicked(self):
-        """The update menu item."""
+    def update_page(self):
+        """What the page of the update shows."""
         u = self.updates
-        if u.state == "available" and not self.installs:
-            self.show_apt_window()
-            return
-        if u.state == "available" and not self.printing():
-            self.download()
-        elif u.state in ("available", "waiting"):
-            before = u.state
-            choice = (self.ask_print() if before == "available" else
-                      self.ask(f"Bambu Cam {u.release.version} installs after this print.",
-                               ["Update now", "Cancel the waiting update"]))
-            if u.state != before:
-                pass  # the print ended while the question was open, and the download started
-            elif choice == "After this print":
-                u.state = "waiting"
-            elif choice == "Update now":
-                self.download(now=True)
-            elif choice == "Cancel the waiting update":
-                u.state = "available"
-        self.update_changed()
+        if not self.installs:
+            return "apt"
+        if u.state in ("waiting", "downloading"):
+            return u.state
+        return "failed" if u.failed else "print" if self.printing() else "update"
 
-    def update_from_message(self):
-        """A click on the update notification does what the menu item does. On Windows it asks
-        first, unless the print warning asks."""
-        u = self.updates
-        if u.state == "available" and self.installs and not self.printing():
-            version = u.release.version
-            if self.ask(f"Update Bambu Cam to {version}?", ["Update", "Later"], escape="Later") != "Update":
-                return
-        if u.state in ("available", "waiting"):
-            self.update_clicked()
+    def open_update(self):
+        self.open_settings("program", "update")
+
+    def wait_for_print(self):
+        self.updates.state = "waiting"
+        self.follow()
+
+    def drop_update(self):
+        """The user cancels the update that waits for the print."""
+        self.updates.state = "available"
+        self.follow()
 
     def download(self, now=False):
-        """`now`: the user chose Update now during a print, so the print check before the install
-        does not ask again."""
+        """`now`: the user chose Update now during a print, so the install does not wait for it."""
         self.now_chosen = now
         u = self.updates
-        u.state, u.target, u.percent = "downloading", u.release, 0
+        u.state, u.target, u.percent, u.failed = "downloading", u.release, 0, False
         self.notify(f"Downloading Bambu Cam {u.target.version}", "It installs when the download is done.")
         self.downloader = Downloader(u.target)
         self.downloader.progress.connect(self.on_progress, Qt.QueuedConnection)
         self.downloader.done.connect(self.on_downloaded, Qt.QueuedConnection)
         self.downloader.start()
-        self.refresh_menu()
+        self.refresh()
 
     def on_progress(self, percent):
         self.updates.percent = percent
-        self.show_update_text()
+        self.refresh()
 
     def on_downloaded(self, path, error):
         self.downloader.wait()
         self.downloader = None
         u = self.updates
-        if not error and self.printing() and not self.now_chosen:  # a print started during the download
-            choice = self.ask_print()
-            if choice != "Update now":
-                shutil.rmtree(Path(path).parent, ignore_errors=True)
-                u.state = "waiting" if choice == "After this print" else "available"
-                self.update_changed()
-                return
         if error:
-            u.state, self.failed_page = "available", u.target.page
+            u.state, u.failed, self.failed_page = "available", True, u.target.page
             self.notify("Update failed", f"Bambu Cam {u.target.version} was not installed. "
-                        "Click to open the release page.", kind="failed")
-            self.update_changed()
+                        + ("Click to open the release page." if self.tray else "Try again in the settings."), kind="failed")
+        elif self.printing() and not self.now_chosen:  # a print started during the download
+            shutil.rmtree(Path(path).parent, ignore_errors=True)
+            u.state = "waiting"
+            self.notify(f"Bambu Cam {u.target.version} waits for your print", "It installs when the print ends.",
+                        kind="update")
+        else:
+            self.installer, u.state = path, "installing"
+            self.quit()  # main() runs the installer when the open video is saved
             return
-        self.installer, u.state = path, "installing"
-        self.quit()  # main() runs the installer when the open video is saved
+        self.follow()
 
     def drop_installer(self):
         """The user took the quit back: the update is offered again."""
@@ -3263,59 +3978,100 @@ class App:
             shutil.rmtree(Path(self.installer).parent, ignore_errors=True)
             self.installer, self.updates.state = None, "available"
 
-    def update_changed(self):
-        self.refresh_menu()
-        self.follow()
+    # --- tray, window and pages ---
 
-    def show_update_text(self):
-        item = self.updates.menu_text()
-        for a in self.update_actions:
-            if shiboken6.isValid(a):
-                a.setText(item[0])
-                a.setEnabled(item[1])
+    def needs(self):
+        """What needs the user now, for the tray menu and the settings: (key, words, action, function or
+        None when the user can do nothing)."""
+        out = []
+        if self.watch.failure:
+            out.append(("failure", FAILURES[self.watch.failure], NOT_A_FAILURE, self.dismiss))
+        if self.widget.stream is not None and self.widget.link == "lost":
+            out.append(("connection", "No connection", "Try again now", self.try_again))
+        words = self.updates.words() if self.updates else None
+        if words:
+            out.append(("update", words[0].removesuffix("…"), words[0], self.open_update if words[1] else None))
+        return out
 
-    def show_apt_window(self):
-        self.apt_window = AptDialog(self.updates.release.version)
-        self.apt_window.show()
-        self.apt_window.raise_()
-        self.apt_window.activateWindow()
-
-    def follow_taskbar(self):
-        light = taskbar_is_light()
-        if light != self.light_taskbar:
-            self.light_taskbar = light
-            self.on_state(self.state)
-
-    def refresh_menu(self):
-        # deferred: the triggering action may belong to the menu being rebuilt
-        QTimer.singleShot(0, self._rebuild_menu)
+    def menu_rows(self):
+        """The tray menu: (text, function or None), with None for a line."""
+        now = [(action, run) for _, _, action, run in self.needs()]
+        shown = self.widget.isVisible()
+        return [*now, *([None] if now else []),
+                (f"{'Hide' if shown else 'Show'} camera window", self.toggle),
+                ("Settings…", self.open_settings), (PRINTER_SETTINGS, self.edit_printer),
+                None, ("Quit Bambu Cam", self.quit)]
 
     def _rebuild_menu(self):
-        if self.tray:
-            self.tray_menu.clear()
-            self.fill_menu(self.tray_menu)
+        rows = self.menu_rows()
+        if self.tray is None or rows == self.menu_items:
+            return
+        self.menu_items = rows
+        self.tray_menu.clear()
+        for row in rows:
+            if row is None:
+                self.tray_menu.addSeparator()
+                continue
+            text, run = row
+            item = self.tray_menu.addAction(text)
+            item.setEnabled(run is not None)
+            if run:
+                item.triggered.connect(lambda _=False, run=run: run())
+
+    def refresh(self):
+        """Bring the tray menu and an open page in line with the app."""
+        QTimer.singleShot(0, self._rebuild_menu)  # deferred: the menu can be the sender
+        if isinstance(self.widget.page, SettingsPage):
+            self.widget.page.refresh()
+
+    def follow_bar(self):
+        light = bar_is_light()
+        if light != self.light_bar:
+            self.light_bar = light
+            self.show_sign()
 
     def on_tray_click(self, reason):
         if reason == QSystemTrayIcon.Trigger:
             self.toggle()
 
-    def show(self):
+    def _appear(self):
+        """Bring the window to the user. A quit that still waits for a video is taken back."""
         self.quitting = self.restart = False
         self.drop_installer()
         self.widget.show()
         self.widget.raise_()
         self.widget.activateWindow()
-        self.refresh_menu()
+        self.follow()
+
+    def show(self):
+        if not self.widget.cfg:
+            if self.widget.page is None:
+                self.widget.open_page(SetupPage(self, None))
+        elif isinstance(self.widget.page, SettingsPage):
+            self.widget.close_page()
+        self._appear()
+
+    def hide(self):
+        if self.tray is None or not self.widget.cfg:  # nothing to come back from
+            self.quit()
+            return
+        self.widget.close_page()
+        self.widget.save_state()
+        self.widget.hide()
+        self.refresh()
+
+    def toggle(self):
+        self.hide() if self.widget.isVisible() else self.show()
 
     def quit(self, restart=False):
         """End the app when the open video is saved. Until then, show() takes it back."""
         self.quitting, self.restart = True, restart
+        self.widget.close_page()
         self.widget.save_state()
         self.widget.hide()
         self.timelapse.finish()
         self.alerts.forget()
         self.watch.forget()
-        self.refresh_menu()
         self.follow()
 
     def shutdown(self):
@@ -3333,111 +4089,53 @@ class App:
                 worker.wait()
         self.widget.shutdown()
 
-    def hide(self):
-        if self.tray is None:  # no tray: hiding would strand the app
-            self.quit()
-            return
-        self.widget.save_state()
-        self.widget.hide()
-        self.refresh_menu()
+    def open_settings(self, page="window", view=""):
+        """The settings in the place of the camera picture. `view` is a page below: watcher or update."""
+        if not isinstance(self.widget.page, SettingsPage):
+            if self.widget.page is None and self.widget.cfg:
+                self.back_to_tray = not self.widget.isVisible()
+                self.checked = ""
+                settings = SettingsPage(self)
+                settings.show_page(page, view)
+                self.widget.open_page(settings)
+            else:  # the setup is open: the printer comes first
+                self.show()
+                return
+        else:
+            self.widget.page.show_page(page, view)
+        self._appear()
 
-    def toggle(self):
-        self.hide() if self.widget.isVisible() else self.show()
+    def close_settings(self):
+        self.widget.close_page()
+        if self.back_to_tray:
+            self.hide()
 
     def edit_printer(self):
-        dlg = SetupDialog(self.widget.cfg)
-        if dlg.exec() == QDialog.Accepted:
-            if not same_printer(self.widget.cfg, dlg.config):
-                self.timelapse.finish()
-            if dlg.config != self.widget.cfg:
-                self.alerts.forget()
-                self.watch.forget()
-            self.widget.cfg = dlg.config
-            self.widget.reconnect()
-            self.follow()
-
-    def fill_menu(self, m):
+        if isinstance(self.widget.page, SetupPage):
+            self._appear()
+            return
         w = self.widget
-        if self.watch.failure:
-            m.addAction(NOT_A_FAILURE, self.dismiss)
-            m.addSeparator()
-        item = self.updates.menu_text() if self.updates else None
-        if item:
-            self.update_actions = [a for a in self.update_actions if shiboken6.isValid(a)]
-            update = m.addAction(item[0], self.update_clicked)
-            update.setEnabled(item[1])
-            self.update_actions.append(update)
-            m.addSeparator()
-        m.addAction("Hide widget" if w.isVisible() else "Show widget", self.toggle)
-        top = m.addAction("Keep on top")
-        top.setCheckable(True)
-        top.setChecked(w._on_top())
-        top.toggled.connect(lambda on: (w.set_on_top(on), self.refresh_menu()))
-        for title, key in (("Shadows", "shadows"), ("Texture", "grain")):
-            sub = m.addMenu(title)
-            group = QActionGroup(sub)
-            for level, label in enumerate(LEVELS):
-                a = sub.addAction(label)
-                a.setCheckable(True)
-                a.setChecked(getattr(w, key) == level)
-                group.addAction(a)
-                a.triggered.connect(lambda _=False, k=key, lv=level: w.set_look(k, lv))
-        size = m.addMenu("Size")
-        group = QActionGroup(size)
-        for label, px in SIZES:
-            a = size.addAction(label)
-            a.setCheckable(True)
-            a.setChecked(abs(w.cw() - px) < 20)
-            group.addAction(a)
-            a.triggered.connect(lambda _=False, px=px: w.set_width(px))
-        sub = m.addMenu("Timelapse")
-        group = QActionGroup(sub)
-        ready = ffmpeg_path() is not None
-        if not ready:
-            sub.addAction("Install ffmpeg to use a timelapse").setEnabled(False)
-        for label, mode in TIMELAPSE_MENU:
-            a = sub.addAction(label)
-            a.setCheckable(True)
-            a.setChecked(self.timelapse.mode == mode)
-            a.setEnabled(ready or mode == "off")
-            group.addAction(a)
-            a.triggered.connect(lambda _=False, mode=mode: self.set_timelapse(mode))
-        if self.model in STEADY_MODELS:
-            sub.addSeparator()
-            steady = sub.addMenu("Steady bed")
-            steady.setEnabled(ready)
-            group = QActionGroup(steady)
-            for label, key in STEADY_MENU:
-                a = steady.addAction(label)
-                a.setCheckable(True)
-                a.setChecked(self.timelapse.steady == key)
-                group.addAction(a)
-                a.triggered.connect(lambda _=False, key=key: self.set_steady(key))
-        alerts = m.addAction("Print alerts")
-        alerts.setCheckable(True)
-        alerts.setChecked(self.alerting)
-        alerts.toggled.connect(self.set_alerts)
-        watcher = m.addAction("Print watcher (experimental)")
-        watcher.setCheckable(True)
-        watcher.setChecked(self.watching)
-        watcher.toggled.connect(self.set_watching)
-        m.addAction("Print watcher settings…", self.edit_watcher)
-        m.addAction("Reset position", w.reset_position)
-        m.addAction("Reconnect", w.reconnect).setEnabled(w.isVisible())
-        m.addAction("Printer settings…", self.edit_printer)
-        m.addSeparator()
-        auto = m.addAction("Start at login")
-        auto.setCheckable(True)
-        auto.setChecked(autostart_enabled())
-        auto.toggled.connect(set_autostart)
-        if self.updates:
-            check = m.addAction("Check for updates automatically")
-            check.setCheckable(True)
-            check.setChecked(self.auto_check)
-            check.toggled.connect(self.set_auto_check)
-            m.addAction("Check for updates now", lambda: self.check_updates(manual=True))
-        m.addSeparator()
-        m.addAction("Quit Bambu Cam", self.quit)
+        broken = w.why if w.stream is not None and w.link == "lost" and w.why in ("code", "cert") else ""
+        w.open_page(SetupPage(self, w.cfg, broken, w.seen_certificate))
+        self._appear()
+
+    def save_printer(self, cfg, image):
+        """The setup is done. `image` is the first picture, or None when it was saved without one."""
+        old = self.widget.cfg
+        save_config(cfg)
+        if old and not same_printer(old, cfg):
+            self.timelapse.finish()
+        if cfg != old:
+            self.alerts.forget()
+            self.watch.forget()
+        self.widget.set_printer(cfg, image)
+        self.widget.close_page()
+        self.follow() if old else self.begin()
+
+    def try_again(self):
+        if isinstance(self.widget.page, SettingsPage):
+            self.close_settings()
+        self.widget.reconnect()
 
 
 # ---------- config, discovery, setup ----------
@@ -3486,7 +4184,7 @@ def model_name(serial):
 
 
 def slicer_access_codes():
-    """Access codes that Bambu Studio / OrcaSlicer saved, keyed by printer serial."""
+    """The access codes that a slicer saved: printer serial -> (code, name of the slicer)."""
     codes = {}
     for path in SLICER_CONFIGS:
         try:
@@ -3502,7 +4200,7 @@ def slicer_access_codes():
                 continue
             for serial, code in saved.items():
                 if code and isinstance(code, str):
-                    codes.setdefault(serial, code)
+                    codes.setdefault(serial, (code, "OrcaSlicer" if "Orca" in path.name else "Bambu Studio"))
     return codes
 
 
@@ -3513,8 +4211,6 @@ def local_prefix():
         return s.getsockname()[0].rsplit(".", 1)[0]
 
 
-# Data files: next to this script, or in the PyInstaller bundle
-APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
 BAMBU_CA = APP_DIR / "bambu_ca.pem"
 
 
@@ -3579,12 +4275,12 @@ class Discovery(QThread):
 
 class Probe(QThread):
     """Try to fetch one camera frame with the given settings."""
-    done = Signal(bool, str, QImage, str)  # ok, message, frame, model
+    done = Signal(str, str, QImage, str)  # "" or a key of SETUP_ERRORS, the reason or a new certificate, frame, model
 
-    def __init__(self, ip, code):
+    def __init__(self, ip, code, certificate=""):
         super().__init__()
         self.ip, self.code = ip, code
-        self.pin = {}  # the certificate seen while testing, saved with the config
+        self.pin = {"cert_sha256": certificate} if certificate else {}  # the certificate, saved with the config
         self._stop = False
         self._closer = None
 
@@ -3602,7 +4298,7 @@ class Probe(QThread):
     def run(self):
         model = "x1" if port_open(self.ip, 322, 1.5) else "p1" if port_open(self.ip, 6000, 1.5) else ""
         if not model:
-            self.done.emit(False, "No printer answered at this address.", QImage(), "")
+            self.done.emit("answer", "", QImage(), "")
             return
         source = x1_frames if model == "x1" else p1_frames
         trust = pin_trust(self.pin, persist=False)
@@ -3611,269 +4307,352 @@ class Probe(QThread):
             for jpg in source(connect, self.code, lambda: self._stop, self._set_closer):
                 img = QImage.fromData(jpg, "JPG")
                 if not img.isNull():
-                    self.done.emit(True, "Connected.", img, model)
+                    self.done.emit("", "", img, model)
                     return
+        except CertificateChanged as e:
+            self.done.emit("cert", e.seen, QImage(), model)
         except PermissionError:
-            self.done.emit(False, "The printer rejected this access code.", QImage(), model)
-            return
+            self.done.emit("code", "", QImage(), model)
         except Exception as e:
-            if self._stop:
-                return
-            msg = ("Could not open the camera. Check the access code and turn on "
-                   "LAN Mode Liveview on the printer." if model == "x1"
-                   else f"Could not connect: {e}")
-            self.done.emit(False, msg, QImage(), model)
+            if not self._stop:
+                self.done.emit("camera" if model == "x1" else "broke",
+                               error_text(e) if isinstance(e, OSError) else str(e), QImage(), model)
 
 
-SETUP_STYLE = """
-QDialog { background: #17181c; }
-QLabel { color: #e8e8ea; font-size: 13px; }
-QLabel:disabled { color: #8a8c93; }
-QLabel#title { font-size: 18px; font-weight: 600; }
-QLabel#muted, QLabel#hint { color: #9a9ca3; font-size: 12px; }
-QLabel#preview { background: #0f1013; border: 1px solid #2c2e34; border-radius: 12px;
-                 color: #9a9ca3; }
-QComboBox, QLineEdit { background: #23252b; color: #f2f2f3; border: 1px solid #34363d;
-                       border-radius: 8px; padding: 7px 10px; font-size: 13px; }
-QComboBox:focus, QLineEdit:focus { border-color: #34d378; }
-QComboBox::drop-down { border: none; width: 26px; }
-QComboBox QAbstractItemView { background: #23252b; color: #f2f2f3;
-                              selection-background-color: #2f3d35; }
-QPushButton { background: #2a2c33; color: #f2f2f3; border: 1px solid #3a3c44;
-              border-radius: 8px; padding: 7px 16px; font-size: 13px; }
-QPushButton:hover { background: #33363e; }
-QPushButton#primary { background: #34d378; color: #0e1a13; border: none; font-weight: 600; }
-QPushButton#primary:hover { background: #4be08a; }
-QPushButton:disabled { color: #6b6d74; }
-QPushButton#primary:disabled { background: #2a4a37; color: #6f8a79; }
-"""
+CODE_PATH = "On the printer screen: Settings → Network (WLAN) → Access Code."
+LIVEVIEW = "Also turn on LAN Mode Liveview there."
+SETUP_ERRORS = {  # what went wrong, and what to do next
+    "code": ("The printer rejected this access code.", REASONS["code"][1]),
+    "answer": ("No printer answered at {ip}.", "Check that it is on, and that the address is right."),
+    "camera": REASONS["camera"],
+    "broke": ("The connection to the printer stopped.", "Try again. Reason: {reason}."),
+    "slow": ("No picture came in 20 seconds.", "The printer answered. Try again."),
+    "cert": (REASONS["cert"][0], "It can be a different printer, or yours after a reset. No access code was sent."),
+}
+CONNECTED = 900  # ms that the first picture shows before the camera window
 
 
-def glyph_icon(kind):
-    """Small line icons drawn in code, so they work without an icon theme."""
-    pm = QPixmap(48, 48)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(QPen(QColor(200, 202, 208), 3.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    if kind == "arrow":
-        p.setPen(QPen(QColor(200, 202, 208), 5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        p.drawPolyline([QPointF(8, 16), QPointF(24, 32), QPointF(40, 16)])
-    else:
-        eye = QPainterPath(QPointF(6, 24))
-        eye.quadTo(24, 6, 42, 24)
-        eye.quadTo(24, 42, 6, 24)
-        p.drawPath(eye)
-        p.drawEllipse(QPointF(24, 24), 5.5, 5.5)
-        if kind == "eye-off":
-            p.drawLine(QPointF(10, 38), QPointF(38, 10))
-    p.end()
-    return QIcon(pm)
+class SetupPage(Page):
+    """The first start and the printer settings: find the printer, enter the code, test and save."""
 
-
-def setup_style():
-    arrow = runtime_dir() / "bambu-cam-arrow.png"
-    glyph_icon("arrow").pixmap(24, 24).save(str(arrow))
-    return SETUP_STYLE + ("QComboBox::down-arrow { image: url(%s); width: 12px; height: 12px; }" % arrow.as_posix())
-
-
-class SetupDialog(QDialog):
-    """First-run (and 'Printer settings…') window: find printer, enter code, test, save."""
-
-    def __init__(self, cfg=None):
-        super().__init__()
-        self.setWindowTitle("Connect your printer")
-        self.setStyleSheet(setup_style())
-        self.setMinimumWidth(440)
-        self.config = None
+    def __init__(self, app, cfg, broken="", certificate=""):
+        super().__init__(480, 270, BUTTON_HEIGHT)
+        self.app, self.cfg = app, cfg or {}
+        self.title = "Printer settings" if cfg else "Connect your printer"
         self.codes = slicer_access_codes()
-        self.probe = None
-        self.discovery = None
-        self.saved_unverified = False
+        self.phase = "idle"  # idle | busy | failed | done
+        self.error, self.reason = "", ""  # a key of SETUP_ERRORS, and its detail
+        self.need = ""  # the field that is empty: printer | code
+        self.filled = ""  # the slicer that gave the code, until the user types one
+        self.searching = False
+        self.found = []
+        self.probe = self.discovery = self.image = None
 
-        title = QLabel("Connect your printer", objectName="title")
-        sub = QLabel("Your printer and this computer must be on the same network.",
-                     objectName="muted", wordWrap=True)
-
-        self.printer = QComboBox(editable=True)
-        self.printer.lineEdit().setPlaceholderText("Searching the network…")
-        self.printer.currentIndexChanged.connect(self.on_printer_picked)
-        self.printer.editTextChanged.connect(self.on_input_changed)
-        self.rescan = QPushButton("Search again")
-        self.rescan.clicked.connect(self.scan)
-        row = QHBoxLayout()
-        row.addWidget(self.printer, 1)
-        row.addWidget(self.rescan)
-
+        self.printer = Dropdown(editable=True)
+        self.printer.setInsertPolicy(QComboBox.NoInsert)
+        self.printer.setCompleter(None)
+        self.printer.lineEdit().setFont(font())
+        self.printer.activated.connect(self.on_picked)
+        self.printer.lineEdit().textEdited.connect(self.on_typed)
+        self.printer.lineEdit().returnPressed.connect(self.connect_printer)
         self.code = QLineEdit(echoMode=QLineEdit.Password, placeholderText="8 characters")
-        self.code.textEdited.connect(self.on_input_changed)
-        self.reveal = self.code.addAction(glyph_icon("eye"), QLineEdit.TrailingPosition)
-        self.reveal.setToolTip("Show access code")
+        self.code.textEdited.connect(self.on_code_typed)
+        self.code.returnPressed.connect(self.connect_printer)
+        self.reveal = self.code.addAction(icon_picture("eye", color("soft-dark")), QLineEdit.TrailingPosition)
         self.reveal.triggered.connect(self.toggle_reveal)
-        self.code_hint = QLabel("On the printer screen: Settings → Network (WLAN) → Access Code.",
-                                objectName="hint", wordWrap=True)
+        self.reveal.setToolTip("Show access code")
 
-        self.preview = QLabel("Pick your printer and enter its access code.",
-                              objectName="preview", alignment=Qt.AlignCenter, wordWrap=True)
-        self.preview.setFixedHeight(230)
+        self.find_words, self.hint = Words("", "small", "soft-dark", lines=1.35), Words("", "small", "soft-dark", lines=1.35)
+        self.wrong, self.todo = red_words(), Words("", "small", lines=1.4)
+        self.later = Words("", "small", "soft-dark", lines=1.4)
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setVerticalSpacing(0)
+        grid.setHorizontalSpacing(0)
+        grid.setColumnStretch(1, 1)
+        for row, (name, field, below) in enumerate((("Printer", self.printer, self.find_words),
+                                                     ("Access code", self.code, self.hint))):
+            grid.addWidget(field_name(name, field, 92), 3 * row, 0)
+            grid.addWidget(field, 3 * row, 1)
+            below.setContentsMargins(0, 4, 0, 0)
+            grid.addWidget(below, 3 * row + 1, 1)
+        grid.setRowMinimumHeight(2, 10)
 
-        self.cancel_btn = QPushButton("Cancel")
-        self.cancel_btn.clicked.connect(self.reject)
-        self.connect_btn = QPushButton("Connect", objectName="primary", default=True)
-        self.connect_btn.clicked.connect(self.on_connect)
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
-        buttons.addWidget(self.cancel_btn)
-        buttons.addWidget(self.connect_btn)
-
+        self.search_button = Button("Search again", "plain", self.search)
+        self.save_button = Button("Save without a picture", "plain", self.save_anyway)
+        self.cancel_button = Button("Cancel" if cfg else "Quit", "plain", self.leave)
+        self.go = Button("Connect", "main", self.connect_printer)
+        self.form = QWidget()
+        room = self.form.sizePolicy()
+        room.setRetainSizeWhenHidden(True)  # Cancel stays in its place during the test
+        self.form.setSizePolicy(room)
+        form = QVBoxLayout(self.form)
+        form.setContentsMargins(12, 0, 0, 0)
+        form.setSpacing(0)
+        form.addWidget(Heading(self.title))
+        form.addSpacing(12)
+        form.addLayout(grid)
+        form.addSpacing(8)
+        form.addWidget(self.wrong)
+        form.addSpacing(4)
+        form.addWidget(self.todo)
+        form.addWidget(self.later)
+        form.addStretch(1)
+        actions = QHBoxLayout()
+        actions.setSpacing(4)
+        actions.addWidget(self.search_button)
+        actions.addStretch(1)
+        for b in (self.save_button, self.cancel_button, self.go):
+            actions.addWidget(b)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 22, 24, 20)
-        lay.setSpacing(6)
-        lay.addWidget(title)
-        lay.addWidget(sub)
-        lay.addSpacing(12)
-        lay.addWidget(QLabel("Printer"))
-        lay.addLayout(row)
-        lay.addSpacing(10)
-        lay.addWidget(QLabel("Access code"))
-        lay.addWidget(self.code)
-        lay.addWidget(self.code_hint)
-        lay.addSpacing(12)
-        lay.addWidget(self.preview)
-        lay.addSpacing(10)
-        lay.addLayout(buttons)
+        lay.setContentsMargins(4, 14, 16, 12)  # the words of the first button start at the edge of the form
+        lay.setSpacing(0)
+        lay.addWidget(self.form, 1)
+        lay.addLayout(actions)
+        QWidget.setTabOrder(self.code, self.search_button)
 
-        self.timeout = QTimer(self, singleShot=True, interval=20000)
-        self.timeout.timeout.connect(self.on_timeout)
-
+        self.timeout = QTimer(self, singleShot=True, interval=20000, timeout=self.on_timeout)
+        self.arrived = QTimer(self, singleShot=True, interval=CONNECTED)
+        self.trusted = ""  # the new certificate that the user can trust
         if cfg:
             self.printer.setEditText(cfg.get("ip", ""))
             self.code.setText(str(cfg.get("access_code", "")))
-        self.scan()
+        self.search()
+        if broken:
+            self.fail(broken, certificate)
+        self.sync()
 
-    # --- discovery ---
+    # --- search and choice ---
 
-    def scan(self):
-        if self.discovery and self.discovery.isRunning():
+    def search(self):
+        if self.searching:
             return
-        self.rescan.setEnabled(False)
-        self.rescan.setText("Searching…")
+        self.searching, self.found = True, []
+        text = self.printer.currentText()
+        self.printer.clear()
+        self.printer.setEditText(text)
         self.discovery = Discovery()
         self.discovery.found.connect(self.on_found)
-        self.discovery.finished.connect(self.on_scan_done)
+        self.discovery.finished.connect(self.on_searched)
         self.discovery.start()
+        self.sync()
 
     def on_found(self, d):
-        for i in range(self.printer.count()):
-            if self.printer.itemData(i)["ip"] == d["ip"]:
-                return
-        typed = self.printer.currentText().strip()
-        self.printer.addItem(f"{d['name']}  ·  {d['ip']}", d)
-        if not typed or typed == d["ip"]:
-            self.printer.setCurrentIndex(self.printer.count() - 1)
-
-    def on_scan_done(self):
-        self.rescan.setEnabled(True)
-        self.rescan.setText("Search again")
-        self.printer.lineEdit().setPlaceholderText(
-            "Printer IP address, e.g. 192.168.1.50" if self.printer.count() == 0
-            else "Pick a printer or type its IP address")
-
-    def selected_ip(self):
-        text = self.printer.currentText().strip()
-        i = self.printer.currentIndex()
-        if i >= 0 and self.printer.itemText(i) == text:
-            return self.printer.itemData(i)["ip"]
-        return text.split("·")[-1].strip()
-
-    def on_printer_picked(self, i):
-        if i < 0:
+        if any(f["ip"] == d["ip"] for f in self.found):
             return
-        d = self.printer.itemData(i)
-        code = self.codes.get(d["serial"])
-        autofilled = bool(code) and self.code.text() in ("", code)
-        if autofilled:
+        text, at = self.printer.currentText(), self.printer.lineEdit().cursorPosition()
+        self.found.append(d)
+        self.printer.addItem(f"{d['name']} · {d['ip']}", d)
+        if text.strip() == d["ip"]:  # the saved address now has a name
+            self.printer.setCurrentIndex(self.printer.count() - 1)
+        elif not text.strip() and self.phase == "idle":
+            at_field = self.printer.hasFocus()
+            self.printer.setCurrentIndex(self.printer.count() - 1)
+            self.choose(d)
+            if at_field:
+                (self.go if self.code.text() else self.code).setFocus()
+        else:  # the combo box can take the new name into the field: put the user's text back
+            self.printer.setCurrentIndex(self.printer.findText(text))
+            self.printer.setEditText(text)
+            self.printer.lineEdit().setCursorPosition(at)
+        self.sync()
+
+    def on_searched(self):
+        self.searching = False
+        self.sync()
+
+    def on_picked(self, index):
+        self.choose(self.printer.itemData(index))
+        (self.go if self.code.text() else self.code).setFocus()
+
+    def choose(self, d):
+        """The user or the search chose this printer. Its code from a slicer never replaces a typed one."""
+        code, slicer = self.codes.get(d["serial"], ("", ""))
+        if self.filled or self.code.text() in ("", code):
             self.code.setText(code)
-        hint = ("Filled in from your Bambu Studio settings." if autofilled
-                else "On the printer screen: Settings → Network (WLAN) → Access Code.")
-        if d["serial"][:3] in ("00M", "00W", "03W"):
-            hint += " On X1 printers, also turn on LAN Mode Liveview."
-        self.code_hint.setText(hint)
-        self.on_input_changed()
+            self.filled = slicer
+        self.changed()
+
+    def on_typed(self, *_):
+        self.changed()
+
+    def on_code_typed(self, *_):
+        self.filled = ""
+        self.changed()
+
+    def changed(self):
+        self.need = ""
+        if self.phase == "failed":
+            self.phase, self.error, self.trusted = "idle", "", ""
+        self.sync()
+
+    def picked(self):
+        """The found printer in the field, or None."""
+        i = self.printer.findText(self.printer.currentText().strip())
+        return self.printer.itemData(i) if i >= 0 else None
+
+    def ip(self):
+        d = self.picked()
+        return d["ip"] if d else self.printer.currentText().split("·")[-1].strip()
 
     def toggle_reveal(self):
         hidden = self.code.echoMode() == QLineEdit.Password
         self.code.setEchoMode(QLineEdit.Normal if hidden else QLineEdit.Password)
-        self.reveal.setIcon(glyph_icon("eye-off" if hidden else "eye"))
+        self.reveal.setIcon(icon_picture("eye", color("ink-dark" if hidden else "soft-dark")))
         self.reveal.setToolTip("Hide access code" if hidden else "Show access code")
 
-    def on_input_changed(self, *_):
-        if self.saved_unverified:
-            self.saved_unverified = False
-            self.connect_btn.setText("Connect")
+    # --- test and save ---
 
-    # --- test + save ---
+    def known_certificate(self):
+        """The saved certificate, while the address is the same. Another address can have a new one."""
+        return self.cfg.get("cert_sha256", "") if self.ip() == self.cfg.get("ip") else ""
 
-    def on_connect(self):
-        ip, code = self.selected_ip(), self.code.text().strip()
-        if self.saved_unverified:
-            self.finish({"ip": ip, "access_code": code, "model": "auto"})
+    def connect_printer(self):
+        if self.phase in ("busy", "done"):
             return
+        ip, code = self.ip(), self.code.text().strip()
         if not ip or not code:
-            self.show_message("Pick a printer and enter its access code.")
+            self.need = "code" if ip else "printer"
+            (self.code if ip else self.printer).setFocus()
+            self.sync()
             return
-        self.set_busy(True)
-        self.show_message("Connecting to the camera…")
-        self.probe = Probe(ip, code)
-        self.probe.done.connect(self.on_probe_done)
+        self.need, self.phase, self.error = "", "busy", ""
+        self.drop_probe()
+        self.probe = Probe(ip, code, self.trusted or self.known_certificate())
+        self.probe.done.connect(self.on_probed)
         self.probe.start()
         self.timeout.start()
+        self.sync()
+        self.setFocus()  # the form goes away; Esc must still work
 
-    def on_probe_done(self, ok, msg, img, model):
+    def on_probed(self, error, reason, image, model):
         self.timeout.stop()
-        self.set_busy(False)
-        if ok:
-            self.preview.setPixmap(QPixmap.fromImage(img).scaled(
-                self.preview.size() - QSize(2, 2), Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            cfg = {"ip": self.selected_ip(), "access_code": self.code.text().strip(),
-                   "model": model, **self.probe.pin}
-            QTimer.singleShot(700, lambda: self.finish(cfg))
-        else:
-            self.show_message(msg)
-            self.saved_unverified = True
-            self.connect_btn.setText("Save anyway")
+        if error:
+            self.fail(error, reason)
+            return
+        self.image, self.phase = image, "done"
+        cfg = {"ip": self.probe.ip, "access_code": self.probe.code, "model": model, **self.probe.pin}
+        self.arrived.timeout.connect(lambda: self.app.save_printer(cfg, image))
+        self.arrived.start()
+        self.sync()
 
     def on_timeout(self):
+        self.drop_probe()
+        self.fail("slow")
+
+    def first(self):
+        """The field to correct or to fill in, or else the main button."""
+        field = {"code": self.code, "answer": self.printer.lineEdit()}.get(self.error)
+        if field:
+            field.selectAll()
+            return field
+        return self.go if self.error else self.code if self.ip() else self.printer
+
+    def fail(self, error, reason=""):
+        """Show the form again with the error, and the focus on the thing to correct."""
+        self.phase, self.error, self.reason = "failed", error, reason
+        self.trusted = reason if error == "cert" else ""
+        self.sync()
+        self.first().setFocus()
+
+    def save_anyway(self):
+        """Save the printer without a picture. Bambu Cam then keeps trying."""
+        pin = self.known_certificate()
+        self.app.save_printer({"ip": self.ip(), "access_code": self.code.text().strip(), "model": "auto",
+                               **({"cert_sha256": pin} if pin else {})}, None)
+
+    def leave(self):
+        if self.cfg:
+            self.app.widget.close_page()
+        else:
+            self.app.quit()
+
+    def drop_probe(self):
         if self.probe:
-            self.probe.done.disconnect(self.on_probe_done)
+            self.probe.done.disconnect(self.on_probed)
             self.probe.cancel()
-        self.set_busy(False)
-        self.show_message("The printer did not send a picture in 20 seconds.")
-        self.saved_unverified = True
-        self.connect_btn.setText("Save anyway")
+            retire(self.probe)
+            self.probe = None
 
-    def finish(self, cfg):
-        save_config(cfg)
-        self.config = cfg
-        self.accept()
+    def stop(self):
+        self.timeout.stop()
+        self.arrived.stop()
+        self.drop_probe()
+        if self.discovery:
+            self.discovery.found.disconnect(self.on_found)
+            self.discovery.finished.disconnect(self.on_searched)
+            self.discovery.requestInterruption()
+            retire(self.discovery)
+            self.discovery = None
 
-    def set_busy(self, busy):
-        self.connect_btn.setEnabled(not busy)
-        self.printer.setEnabled(not busy)
-        self.code.setEnabled(not busy)
+    # --- what it says ---
 
-    def show_message(self, text):
-        self.preview.setPixmap(QPixmap())
-        self.preview.setText(text)
+    def find_text(self):
+        ip, n = self.ip(), len(self.found)
+        if self.need == "printer":
+            return "Choose a printer, or type its address."
+        if not n:
+            return ("Searching your network…" if self.searching else
+                    "No printer found. Check that it is on, and on the same network. Or type its address.")
+        if self.cfg and not any(d["ip"] == ip for d in self.found):
+            return f"Not at this address. The search found {self.found[0]['name']} · {self.found[0]['ip']}."
+        return f"{n} printers found. Check that this is the right one." if n > 1 else "Found on your network."
 
-    def done(self, r):
-        for t in (self.probe, self.discovery):
-            if t and t.isRunning():
-                if t is self.probe:
-                    t.cancel()
-                t.wait(3000)
-        super().done(r)
+    def hint_text(self):
+        d = self.picked()
+        x1 = d is not None and d["serial"][:3] in ("00M", "00W", "03W")
+        if self.need == "code":
+            return f"Enter the access code. {CODE_PATH}"
+        if self.filled:
+            return f"Filled in from {self.filled}." + (" Also turn on LAN Mode Liveview on the printer." if x1 else "")
+        return CODE_PATH + (f" {LIVEVIEW}" if x1 else "")
 
+    def sync(self):
+        failed, busy, done = (self.phase == p for p in ("failed", "busy", "done"))
+        testing = busy or done
+        savable = failed and self.error != "cert"
+        self.printer.lineEdit().setPlaceholderText(
+            "Searching…" if self.searching else "Pick a printer or type its address" if self.found
+            else "Address, such as 192.168.1.50")
+        self.find_words.say("" if failed else self.find_text())
+        self.hint.say("" if failed else self.hint_text())
+        wrong, todo = SETUP_ERRORS.get(self.error, ("", ""))
+        self.wrong.say(wrong.format(ip=self.ip()))
+        self.todo.say(todo.format(reason=self.reason.rstrip(".")))
+        self.later.say("Or save now. Bambu Cam then keeps trying." if savable else "")
+        self.form.setVisible(not testing)
+        self.search_button.setVisible(not testing)
+        self.search_button.setEnabled(not self.searching)
+        self.save_button.setVisible(savable)
+        self.cancel_button.setVisible(not done)
+        self.go.setVisible(not testing)
+        self.go.setText("Trust and connect" if self.error == "cert" else "Try again" if failed else "Connect")
+        self.go.updateGeometry()
+        self.setAccessibleName("Connecting…" if busy else "Connected" if done else self.title)
+        self.update()
+
+    def paintEvent(self, _):
+        if self.phase not in ("busy", "done"):
+            return
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        frame = rounded(self.rect(), ROUNDED["window"])
+        p.fillPath(frame, color("screen"))
+        p.setClipPath(frame)
+        done = self.phase == "done"
+        if done:
+            p.drawImage(QPointF(0, 0), cover(self.image, self.size(), self.devicePixelRatioF()))
+        draw_tag(p, INSET, INSET, [("lamp", done), ("text", "Connected" if done else "Connecting…", font("small"),
+                                                    "on-picture", 8)])
+        if not done:
+            p.setFont(font())
+            p.setPen(color("screen-soft"))
+            p.drawText(self.rect(), Qt.AlignCenter, "This can take 20 seconds.")
+        p.setClipping(False)
+        draw_edge(p, self.rect())
+
+
+# ---------- settings ----------
 
 def test_picture():
     """A drawn JPEG of a print, for the test of a model in the setup."""
@@ -3886,169 +4665,629 @@ def test_picture():
     return to_jpeg(image, 90)
 
 
-class WatcherDialog(QDialog):
-    """The setup of the print watcher: choose a source, then download or test it, and turn it on."""
-    removed = Signal()  # the user removes the downloaded detector
+def column(widget, spacing=0):
+    lay = QVBoxLayout(widget)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(spacing)
+    return lay
 
-    def __init__(self, settings):
+
+def every_words(seconds):
+    return "every " + next((label for label, s in INTERVAL_CHOICES if s == seconds), f"{seconds} seconds").removeprefix("1 ")
+
+
+class Thumb(QPushButton):
+    """The camera picture at the top of the settings. It goes back to the camera window."""
+
+    def __init__(self, widget, run):
         super().__init__()
-        self.settings = {**settings, "hosts": list(settings["hosts"])}
-        self.worker = None  # the download, or the test of the user's own model
-        self.ask = ask
-        self.setWindowTitle("Print watcher")
-        self.setStyleSheet(setup_style())
+        self.widget = widget
+        self.setFixedSize(130, 73)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAccessibleName("Back to the camera picture")
+        self.setToolTip("Back to the camera picture")
+        self.clicked.connect(lambda: run())
 
-        self.source = QComboBox()
-        self.source.addItem("Download a detector", "detector")
-        self.source.addItem("Use my own model", "own")
-        self.interval = QComboBox()
-        for label, seconds in INTERVAL_MENU:
-            self.interval.addItem(label, seconds)
+    mousePressEvent = Button.mousePressEvent
 
-        files = detector_downloads()
-        self.available = bool(files)
-        size = f"Download: {round(sum(f.size for f in files) / 1e6)} MB. " if files else ""
-        facts = QLabel(f"{OBICO.name} finds {OBICO.finds}. {size}Maker: {OBICO.maker}. License: {OBICO.license}.\n"
-                       "It runs on this computer and sends no pictures." if files else
-                       f"{OBICO.name} does not run on this system. Use the Bambu Cam package or your own model.",
-                       wordWrap=True)
-        self.remove_btn = QPushButton("Remove")
-        self.remove_btn.clicked.connect(self.on_remove)
-        self.detector_view = QWidget()
-        row = QHBoxLayout(self.detector_view)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(facts, 1)
-        row.addWidget(self.remove_btn, 0, Qt.AlignTop)
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        path = rounded(self.rect(), ROUNDED["control"])
+        p.fillPath(path, color("screen"))
+        if self.widget.image is not None:
+            image = cover(self.widget.image, self.size(), self.devicePixelRatioF())
+            p.setClipPath(path)
+            p.drawImage(QPointF(0, 0), greyed(image) if self.widget.link == "lost" else image)
 
-        self.address = QLineEdit(settings["address"], placeholderText="http://localhost:11434")
-        self.model = QLineEdit(settings["model"], placeholderText="qwen3.5:4b")
-        self.key = QLineEdit(settings["key"], echoMode=QLineEdit.Password, placeholderText="Only if the server needs one")
-        self.own_view = QWidget()
-        own = QVBoxLayout(self.own_view)
-        own.setContentsMargins(0, 0, 0, 0)
-        own.setSpacing(6)
-        for label, field in (("Address", self.address), ("Model", self.model), ("Key", self.key)):
-            own.addWidget(QLabel(label))
-            own.addWidget(field)
-        own.addWidget(QLabel(
-            "It finds spaghetti and detached parts. The server needs the OpenAI chat API, and the model must see "
-            "pictures. For Ollama: install it, run “ollama pull qwen3.5:4b”, then enter the address and the model "
-            "as shown above. How well it finds failures depends on the model.", objectName="hint", wordWrap=True))
 
-        self.message = QLabel(objectName="message", wordWrap=True, textFormat=Qt.PlainText)  # can hold text of a server
-        self.message.setMinimumHeight(34)
-        cancel = QPushButton("Cancel")
-        cancel.clicked.connect(self.reject)
-        self.go = QPushButton(objectName="primary", default=True)
-        self.go.clicked.connect(self.on_go)
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
-        buttons.addWidget(cancel)
-        buttons.addWidget(self.go)
+class Strip(QFrame):
+    """What needs the user now, with the button that answers it."""
 
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 22, 24, 20)
-        lay.setSpacing(6)
-        lay.addWidget(QLabel("Print watcher (experimental)", objectName="title"))
-        lay.addWidget(QLabel("A model checks the camera picture during a print and alerts you to a possible failure. "
-                             "It can miss failures and give false alarms.", objectName="muted", wordWrap=True))
-        lay.addSpacing(12)
-        lay.addWidget(self.source)
-        lay.addSpacing(4)
-        lay.addWidget(self.detector_view)
-        lay.addWidget(self.own_view)
-        lay.addSpacing(10)
-        lay.addWidget(QLabel("Check every"))
-        lay.addWidget(self.interval)
-        lay.addWidget(QLabel("The watcher stops while the computer sleeps.", objectName="hint"))
-        lay.addSpacing(6)
-        lay.addWidget(self.message)
+    def __init__(self, red, words, action, run):
+        super().__init__()
+        self.setFixedHeight(ALERT_HEIGHT)
+        self.setStyleSheet(f"Strip {{ background: {COLORS['alert' if red else 'well-dark']}; "
+                           f"border-radius: {ROUNDED['control']}px; }}")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 0, 3, 0)
+        label = QLabel(words)
+        label.setFont(font("small", red))
+        label.setStyleSheet(f"color: {COLORS['on-alert' if red else 'ink-dark']};")
+        row.addWidget(label, 1)
+        if run:
+            row.addWidget(Button(action, "white" if red else "side", run))
+
+
+class Pane(QWidget):
+    """The right side of the settings: a heading, a body and the buttons at the bottom."""
+    back = "Done"
+
+    def __init__(self, page, title):
+        super().__init__()
+        self.page, self.app = page, page.app
+        lay = column(self)
+        upper = QWidget()
+        top = column(upper)
+        top.setContentsMargins(12, 0, 0, 0)  # the words of a button at the left start at the same edge
+        self.heading = Heading(title)
+        self.strips = QWidget()
+        column(self.strips, 5).setContentsMargins(0, 8, 0, 0)
+        self.strips.hide()
+        self.shown_strips = None
+        body = QWidget()
+        self.body = column(body, 14)
+        self.body.setContentsMargins(0, 10, 0, 0)
+        self.actions = QHBoxLayout()
+        self.actions.setSpacing(6)
+        self.actions.addStretch(1)
+        for part in (self.heading, self.strips, body):
+            top.addWidget(part)
+        lay.addWidget(upper)
         lay.addStretch(1)
-        lay.addLayout(buttons)
+        lay.addLayout(self.actions)
 
-        self.interval.activated.connect(lambda _: self.settings.update(
-            {f"{self.source.currentData()}_interval": self.interval.currentData()}))
-        self.source.currentIndexChanged.connect(self.show_source)
-        self.source.setCurrentIndex(max(0, self.source.findData(settings["source"] or "detector")))
-        self.show_source()
+    def group(self, *parts, gap=5):
+        """Parts that belong together."""
+        box = QWidget()
+        lay = column(box, gap)
+        for part in parts:
+            lay.addWidget(part)
+        self.body.addWidget(box)
+        return box
 
-    def show_source(self, *_):
-        source, installed = self.source.currentData(), installed_detector() is not None
-        self.detector_view.setVisible(source == "detector")
-        self.own_view.setVisible(source == "own")
-        self.remove_btn.setVisible(installed)
-        self.interval.setCurrentIndex(self.interval.findData(self.settings[f"{source}_interval"]))
-        self.go.setText("Test and turn on" if source == "own" else "Turn on" if installed else "Download and turn on")
-        self.go.setEnabled(source == "own" or self.available)
-        self.say("")
+    def add_done(self):
+        self.actions.addWidget(Button(self.back, "plain", self.page.leave))
 
-    def say(self, text):
-        """Show a message, and fit the window to its wrapped texts."""
-        self.message.setText(text)
-        self.layout().activate()
-        self.setFixedSize(460, self.layout().totalHeightForWidth(460))
+    def needs(self):
+        """The strips of this page. A possible failure is on each one."""
+        return [n for n in self.app.needs() if n[0] == "failure"]
 
-    def set_busy(self, text):
-        """While the worker runs, only Cancel works."""
-        for w in (self.source, self.detector_view, self.own_view, self.interval, self.go):
-            w.setEnabled(not text)
-        self.say(text)
+    def refresh(self):
+        needs = self.needs()
+        if needs == self.shown_strips:
+            return
+        self.shown_strips, lay = needs, self.strips.layout()
+        while lay.count():
+            old = lay.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
+        for key, words, action, run in needs:
+            lay.addWidget(Strip(key == "failure", words, "Update…" if key == "update" else action, run))
+        self.strips.setVisible(bool(needs))
 
-    def on_remove(self):
-        self.removed.emit()
-        self.show_source()
+    def first(self):
+        """The control that gets the focus when the pane opens, or None."""
+
+    def leave(self):
+        """Esc. True when the pane itself went back a step."""
+        return False
+
+    def stop(self):
+        pass
+
+
+class WindowPane(Pane):
+    def __init__(self, page):
+        super().__init__(page, "Window")
+        w = self.app.widget
+        self.size_choice = Choice("Size", SIZES, w.set_width)
+        self.pin = CheckBox("Keep on top of other windows", w.set_on_top)
+        self.group(Words("Size"), self.size_choice)
+        self.group(self.pin)
+        self.group(Words("You can also use the wheel, or + and −, for the size. The arrow keys move the window. "
+                         f"Esc {'hides' if self.app.tray else 'closes'} it.", "small", "soft-dark"))
+        if self.app.tray:
+            self.actions.insertWidget(0, Button("Hide to tray", "plain", self.app.hide))
+        self.add_done()
+
+    def needs(self):
+        return self.app.needs()
+
+    def refresh(self):
+        super().refresh()
+        w = self.app.widget
+        self.size_choice.select(next((px for _, px in SIZES if abs(px - w.cw()) < 20), None))
+        self.pin.setChecked(w._on_top())
+
+
+class TimelapsePane(Pane):
+    HELP = {"off": "No videos.", "same": "About 30 seconds for each print.",
+            "longer": "12 seconds for each hour of printing."}
+    STEADY_HELP = {"off": "Each frame as the camera saw it.",
+                   "pick": "Uses only frames with the bed in about the same place.",
+                   "move": "As Pick frames, and lines up the bed. The video loses a small strip at the edges."}
+
+    def __init__(self, page):
+        super().__init__(page, "Timelapse")
+        self.mode = Choice("Timelapse", TIMELAPSE_CHOICES, self.app.set_timelapse)
+        self.mode_words = Words("", "small", "soft-dark")
+        self.steady = Choice("Steady bed", STEADY_CHOICES, self.set_steady)
+        self.steady_words = Words("", "small", "soft-dark")
+        self.group(self.mode, self.mode_words)
+        self.steady_group = self.group(Words("Steady bed"), self.steady, self.steady_words)
+        self.add_done()
+
+    def set_steady(self, steady):
+        self.app.set_steady(steady)
+        self.refresh()
+
+    @staticmethod
+    def kept(choices, value):
+        name = next(label for label, key in choices if key == value)
+        return f"The video of this print stays “{name}”. The change starts with the next print."
+
+    def refresh(self):
+        super().refresh()
+        t, ready = self.app.timelapse, ffmpeg_path() is not None
+        mode = t.mode if ready else "off"
+        self.mode.setEnabled(ready)
+        self.mode.select(mode)
+        if not ready:
+            words = "Install ffmpeg to use a timelapse."
+        elif t.clip and t.clip.mode != mode:
+            words = self.kept(TIMELAPSE_CHOICES, t.clip.mode)
+        else:
+            words = self.HELP[mode] + ("" if mode == "off" else " Saved in Videos, Bambu Cam. Keep the chamber light on.")
+        self.mode_words.say(words + (" Off ends the video now." if t.clip else ""))
+        self.steady_group.setVisible(self.app.model in STEADY_MODELS)
+        self.steady.setEnabled(ready)
+        self.steady.select(t.steady)
+        kept = t.clip and self.app.model in STEADY_MODELS and t.clip.steady != t.steady
+        self.steady_words.say(self.kept(STEADY_CHOICES, t.clip.steady) if kept else self.STEADY_HELP[t.steady])
+
+
+class AlertsPane(Pane):
+    def __init__(self, page):
+        super().__init__(page, "Alerts")
+        self.alerts = CheckBox("Print alerts", self.app.set_alerts)
+        self.group(self.alerts, indented("A notification when a print finishes, fails or pauses, or when the printer "
+                                         "goes silent."), gap=0)
+        self.watcher = CheckBox("Print watcher (experimental)", self.set_watching)
+        self.setup = Button("", "side", lambda: page.show_page("alerts", "watcher"))
+        self.watcher_words = indented("", ink="ink-dark")
+        self.group(beside(self.watcher, self.setup),
+                   indented("Looks for a failed print in the camera picture. It can miss failures and give false alarms."),
+                   self.watcher_words, gap=0)
+        self.add_done()
+
+    def set_watching(self, on):
+        self.app.set_watching(on)
+        self.refresh()
+
+    def first(self):
+        return self.setup if self.page.came_from == "watcher" else None
+
+    def refresh(self):
+        super().refresh()
+        s, ready = self.app.watcher, make_source(self.app.watcher) is not None
+        self.alerts.setChecked(self.app.alerting)
+        self.watcher.setChecked(self.app.watching)
+        self.setup.setText("Change…" if ready else "Set up…")
+        if ready:
+            what = f"{s['model']} on {OwnModel(s['address'], s['model']).host}" if s["source"] == "own" else "Obico detector"
+            words = f"{'On' if self.app.watching else 'Off'}. {what}, {every_words(s[s['source'] + '_interval'])}."
+        else:
+            words = "Off. Set it up first."
+        self.watcher_words.say(words)
+
+
+class ProgramPane(Pane):
+    def __init__(self, page):
+        super().__init__(page, "Bambu Cam")
+        self.login = CheckBox("Start at login", set_autostart)
+        self.group(self.login, indented("Bambu Cam opens when you log in to this computer."), gap=0)
+        if self.app.updates:  # a run from source has no version to compare
+            self.auto = CheckBox("Check for updates automatically", self.app.set_auto_check)
+            self.check_button = Button("Check now", "side", lambda: self.app.check_updates(manual=True))
+            self.version = indented("")
+            self.update_button = Button("", "side", self.app.open_update)
+            self.group(beside(self.auto, self.check_button), self.version, gap=0)
+            row = QHBoxLayout()
+            row.setContentsMargins(24, 0, 0, 0)
+            row.addWidget(self.update_button)
+            row.addStretch(1)
+            self.body.addLayout(row)
+        self.add_done()
+
+    def needs(self):
+        update = [n for n in self.app.needs() if n[0] == "update"] if self.app.checked != "new" else []
+        return super().needs() + update
+
+    def first(self):
+        return self.check_button if self.page.came_from == "update" else None
+
+    def refresh(self):
+        super().refresh()
+        self.login.setChecked(autostart_enabled())
+        u = self.app.updates
+        if not u:
+            return
+        self.auto.setChecked(self.app.auto_check)
+        found = self.app.checked == "new"
+        self.version.say({"": f"This is version {u.version}.", "busy": "Checking…",
+                          "latest": f"You have the latest version ({u.version}).",
+                          "failed": "Could not check for updates. Try again later.",
+                          "new": f"Bambu Cam {u.release.version if u.release else ''} is available."}[self.app.checked])
+        words = u.words() if found else None
+        self.update_button.setVisible(bool(words))
+        if words:
+            self.update_button.setText(words[0])
+            self.update_button.setEnabled(words[1])
+
+
+def indented(text, ink="soft-dark"):
+    """The line below a check box, in line with its words."""
+    words = Words(text, "small", ink)
+    words.setContentsMargins(24, 0, 0, 0)
+    return words
+
+
+def beside(check, button):
+    box = QWidget()
+    row = QHBoxLayout(box)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(6)
+    row.addWidget(check, 1)
+    row.addWidget(button)
+    return box
+
+
+class UpdatePane(Pane):
+    """The one place for an update: the questions, the download, a failure and the Linux command."""
+    back = "Back"
+
+    def __init__(self, page):
+        super().__init__(page, "")
+        self.kind = None
+        self.red, self.words = red_words(), Words()
+        self.load_words, self.load = Words("", "figures"), Load()
+        self.command = QLineEdit(APT_COMMAND, readOnly=True)
+        self.command.setFont(font("figures"))
+        self.command.setAccessibleName("Command")
+        self.copy = Button("Copy", "main", self.copy_command)
+        self.copy.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.body.setSpacing(10)
+        for part in (self.red, self.words, self.load_words, self.load, self.command, self.copy):
+            self.body.addWidget(part)
+
+    def copy_command(self):
+        QApplication.clipboard().setText(APT_COMMAND)
+        self.copy.setText("Copied")
+
+    def content(self, kind):
+        """(title, text, buttons as (label, kind, function)) of this state. The main answer is last."""
+        app, back = self.app, self.page.leave
+        new = app.updates.release.version
+        ends = "Updating now ends its timelapse early." if app.timelapse.clip else "Bambu Cam closes while it updates."
+        now = ("Update now", "answer", lambda: app.download(now=True))
+        return {
+            "update": (f"Update to {new}?", "Bambu Cam closes, installs the update and starts again.",
+                       [("Later", "plain", back), ("Update", "main", app.download)]),
+            "print": (f"Update to {new}?", f"A print is running. {ends}",
+                      [("Back", "plain", back), now, ("After this print", "main", app.wait_for_print)]),
+            "waiting": (f"Bambu Cam {new} installs after this print", ends,
+                        [("Back", "plain", back), ("Cancel the update", "answer", self.cancel), now]),
+            "downloading": (f"Downloading {new}", "You can go on. When the download is done, Bambu Cam closes, "
+                            "installs the update and starts again.", [("Done", "plain", back)]),
+            "failed": ("Update failed", "Nothing changed. You can try again, or download it yourself from the release page.",
+                       [("Release page", "answer", lambda: QDesktopServices.openUrl(QUrl(app.failed_page))),
+                        ("Try again", "main", app.download)]),
+            "apt": (f"Bambu Cam {new} is available", "Run this in a terminal. Then open Bambu Cam again.",
+                    [("Back", "plain", back)]),
+        }[kind]
+
+    def cancel(self):
+        self.app.drop_update()
+        self.page.leave()
+
+    def refresh(self):
+        super().refresh()
+        kind, u = self.app.update_page(), self.app.updates
+        title, text, buttons = self.content(kind)
+        self.words.say(text)
+        self.load.setValue(u.percent)
+        self.load_words.say(f"Downloading… {u.percent}%" if kind == "downloading" else "")
+        if kind == self.kind:
+            return
+        self.kind = kind
+        self.heading.setText(title)
+        self.red.say(f"Bambu Cam {u.release.version} was not installed." if kind == "failed" else "")
+        self.load.setVisible(kind == "downloading")
+        for part in (self.command, self.copy):
+            part.setVisible(kind == "apt")
+        while self.actions.count() > 1:
+            old = self.actions.takeAt(1).widget()
+            old.hide()
+            old.deleteLater()
+        for label, look, run in buttons:
+            self.actions.addWidget(Button(label, look, run))
+        self.page.focus_soon()
+
+    def first(self):
+        if self.kind == "apt":
+            return self.copy
+        buttons = [self.actions.itemAt(i).widget() for i in range(1, self.actions.count())]
+        return next((b for b in buttons if b.kind == "main"), buttons[0])
+
+
+class WatcherPane(Pane):
+    """The setup of the print watcher: choose a source, then download or test it, and turn it on."""
+
+    def __init__(self, page):
+        super().__init__(page, "Print watcher")
+        self.settings = {**self.app.watcher, "hosts": list(self.app.watcher["hosts"])}
+        self.worker = None  # the download, or the test of the user's own model
+        self.asking = ""  # the internet host that the user must allow
+        self.available = bool(detector_downloads())
+        self.heading.setTextFormat(Qt.RichText)
+        self.heading.setText("Print watcher <span style='font-size:13px; font-weight:400; "
+                             f"color:{COLORS['soft-dark']}'>(experimental)</span>")
+        size = round(sum(f.size for f in detector_downloads()) / 1e6)
+
+        self.cards = {
+            "detector": Card(f"{OBICO.name} detector", (f"Finds {OBICO.finds}.", *(
+                ("On this computer.", "Sends no pictures.") if self.available else ("Does not run on", "this system.")))),
+            "own": Card("My own model", ("Finds spaghetti and", "detached parts.", "On a server that", "you choose."))}
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        for key, card in self.cards.items():
+            card.clicked.connect(lambda _=False, key=key: self.choose(key))
+            row.addWidget(card, 1)
+        self.size_words = (f"The download is {size} MB. Made by {OBICO.maker}, licence {OBICO.license}."
+                           if self.available else "Use the Bambu Cam package for Windows or Debian, or your own model.")
+        self.facts = Words("", "small")
+        self.remove_button = Button("Remove", "side", self.remove)
+        self.detector_view = QWidget()
+        facts = QHBoxLayout(self.detector_view)
+        facts.setContentsMargins(0, 0, 0, 0)
+        facts.addWidget(self.facts, 1)
+        facts.addWidget(self.remove_button)
+
+        self.address = QLineEdit(self.settings["address"], placeholderText="http://localhost:11434")
+        self.model = QLineEdit(self.settings["model"], placeholderText="qwen3.5:4b")
+        self.key = QLineEdit(self.settings["key"], echoMode=QLineEdit.Password, placeholderText="Only if the server needs one")
+        self.interval = Dropdown()
+        self.interval.setFixedWidth(150)
+        for label, seconds in INTERVAL_CHOICES:
+            self.interval.addItem(label, seconds)
+        self.interval.activated.connect(lambda _: self.settings.update({f"{self.source}_interval": self.interval.currentData()}))
+        self.own_view = QWidget()
+        own = column(self.own_view, 6)
+        for name, field in (("Address", self.address), ("Model", self.model), ("Key", self.key)):
+            field.textEdited.connect(lambda _: self.say())
+            field.returnPressed.connect(self.on_go)
+            own.addLayout(self.line(name, field))
+        self.help = Words("The model must see pictures, and the server needs the OpenAI chat API. With Ollama, run "
+                          "“ollama pull qwen3.5:4b”, then use the address and model shown here.", "small", "soft-dark")
+        self.red, self.message = red_words(), Words("", "small")
+        self.message.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.load = Load()
+        self.form = QWidget()
+        form = column(self.form, 6)
+        form.addLayout(row)
+        form.addWidget(self.detector_view)
+        form.addWidget(self.own_view)
+        form.addLayout(self.line("Check every", self.interval))
+        for part in (self.help, self.red, self.message, self.load):
+            form.addWidget(part)
+
+        self.consent = Words()
+        self.sample = Thumb(self.app.widget, lambda: None)
+        self.sample.setFixedSize(116, 65)
+        self.sample.setEnabled(False)
+        self.sample.setCursor(Qt.ArrowCursor)
+        self.sample.setToolTip("")
+        self.sample.setAccessibleName("The camera picture now")
+        self.question = QWidget()
+        ask = QHBoxLayout(self.question)
+        ask.setContentsMargins(0, 4, 0, 0)
+        ask.setSpacing(12)
+        words, picture = QVBoxLayout(), QVBoxLayout()
+        for part in (self.consent, Words("Without this, the model cannot check your prints.", "small", "soft-dark")):
+            words.addWidget(part)
+        words.addStretch(1)
+        caption = Words("A picture like this one", "small", "soft-dark")
+        caption.setFixedWidth(self.sample.width())
+        for part in (self.sample, caption):
+            picture.addWidget(part)
+        picture.addStretch(1)
+        ask.addLayout(words, 1)
+        ask.addLayout(picture)
+        self.body.setContentsMargins(0, 8, 0, 0)
+        self.body.addWidget(self.form)
+        self.body.addWidget(self.question)
+
+        self.cancel_button = Button("Cancel", "plain", page.leave)
+        self.go = Button("", "main", self.on_go)
+        self.refuse_button = Button("Do not send", "answer", self.refuse)
+        self.allow_button = Button("Send pictures", "answer", self.allow)
+        for b in (self.cancel_button, self.go, self.refuse_button, self.allow_button):
+            self.actions.addWidget(b)
+        self.source = self.settings["source"] or ("detector" if self.available else "own")
+        self.cards[self.source].setChecked(True)
+        self.sync()
+
+    @staticmethod
+    def line(name, field):
+        row = QHBoxLayout()
+        row.setSpacing(0)
+        row.addWidget(field_name(name, field, 82))
+        row.addWidget(field)
+        if isinstance(field, QComboBox):
+            row.addStretch(1)
+        return row
+
+    def needs(self):
+        return []  # the setup needs the room, and the camera window shows a failure
+
+    def first(self):
+        return None
+
+    def choose(self, source):
+        self.source = source
+        self.say()
+        self.sync()
+
+    def sync(self):
+        own, busy, installed = self.source == "own", self.worker is not None, installed_detector() is not None
+        same = self.app.watching and self.app.watcher["source"] == self.source
+        for card in self.cards.values():
+            card.set_short(own)
+            card.setEnabled(not busy)
+        self.detector_view.setVisible(not own)
+        self.own_view.setVisible(own)
+        self.facts.say("The detector is on this computer." if installed else self.size_words)
+        self.remove_button.setVisible(installed and not busy)
+        for part in (self.address, self.model, self.key, self.interval):
+            part.setEnabled(not busy)
+        self.interval.setCurrentIndex(self.interval.findData(self.settings[f"{self.source}_interval"]))
+        self.go.setText(("Test and save" if same else "Test and turn on") if own else "Save" if same
+                        else "Turn on" if installed else "Download and turn on")
+        self.go.updateGeometry()
+        self.go.setEnabled(not busy and (own or self.available))
+        self.load.setVisible(busy and not own)
+        self.help.setVisible(own and not busy and not self.red.said and not self.message.said)
+        asking = bool(self.asking)
+        self.form.setVisible(not asking)
+        self.question.setVisible(asking)
+        for b in (self.cancel_button, self.go):
+            b.setVisible(not asking)
+        for b in (self.refuse_button, self.allow_button):
+            b.setVisible(asking)
+        self.heading.setVisible(not asking)
+        if asking and not hasattr(self, "asked_heading"):
+            self.asked_heading = Heading("Send pictures to the internet?")
+            self.heading.parentWidget().layout().insertWidget(0, self.asked_heading)
+        if hasattr(self, "asked_heading"):
+            self.asked_heading.setVisible(asking)
+
+    def say(self, red="", text=""):
+        self.red.say(red)
+        self.message.say(text)
+        self.help.setVisible(self.source == "own" and not red and not text)
+
+    def fail(self, red, text="", field=None):
+        self.say(red, text)
+        self.sync()
+        (field or self.go).setFocus()
+
+    def start(self, worker, words):
+        self.worker = worker
+        self.say(text=words)
+        self.sync()
+        self.cancel_button.setFocus()
+        worker.start()
+
+    def remove(self):
+        self.app.on_detector_removed()
+        self.sync()
 
     def on_go(self):
-        self.settings["source"] = self.source.currentData()
-        if self.settings["source"] == "own":
-            self.settings.update(address=self.address.text().strip(), model=self.model.text().strip(),
-                                 key=self.key.text().strip())
+        if self.worker:
+            return
+        self.settings["source"] = self.source
+        if self.source == "own":
+            self.settings.update({k: field.text().strip() for k, field in
+                                  (("address", self.address), ("model", self.model), ("key", self.key))})
             self.test()
         elif installed_detector():
             self.accept()
         else:
-            self.worker = DetectorInstaller()
-            self.worker.progress.connect(lambda percent: self.say(f"Downloading… {percent}%"))
-            self.worker.done.connect(self.on_installed, Qt.QueuedConnection)
-            self.set_busy("Downloading…")
-            self.worker.start()
+            worker = DetectorInstaller()
+            worker.progress.connect(self.on_progress)
+            worker.done.connect(self.on_installed, Qt.QueuedConnection)
+            self.load.setValue(0)
+            self.start(worker, "Downloading… 0%")
+
+    def on_progress(self, percent):
+        self.load.setValue(percent)
+        self.message.say(f"Downloading… {percent}%")
+
+    def end_worker(self):
+        worker, self.worker = self.worker, None
+        worker.wait()
 
     def on_installed(self, error):
-        self.worker.wait()
-        self.worker = None
-        self.set_busy("")
+        self.end_worker()
         if error:
-            self.say(f"The detector is not installed. {error}")
+            self.fail("The detector is not installed.", error)
         else:
             self.accept()
 
     def test(self):
-        try:
-            source = OwnModel(*(self.settings[k] for k in ("address", "model", "key", "hosts")))
-        except NoAnswer as e:
-            self.say(str(e))
+        s = self.settings
+        if not s["address"] or not s["model"]:
+            self.fail("Enter the address and the name of the model.", field=self.model if s["address"] else self.address)
             return
-        self.worker = Check(source, test_picture())
-        self.worker.done.connect(self.on_tested, Qt.QueuedConnection)
-        self.set_busy("Testing the model. The first answer can take a minute or two…")
-        self.worker.start()
+        try:
+            source = OwnModel(*(s[k] for k in ("address", "model", "key", "hosts")))
+        except NoAnswer as e:
+            key = "key" in str(e)
+            self.fail(str(e), "" if key else "It looks like this: http://localhost:11434", self.key if key else self.address)
+            return
+        worker = Check(source, test_picture())
+        worker.done.connect(self.on_tested, Qt.QueuedConnection)
+        self.start(worker, "Testing the model. The first answer can take a minute or two.")
 
     def on_tested(self, result):
-        self.worker.wait()
-        self.worker = None
-        self.set_busy("")
+        self.end_worker()
+        self.say()
         if isinstance(result, Unconfirmed):
-            send = "Send pictures"
-            if self.ask(f"{result.host} is on the internet. Bambu Cam will send camera pictures to it during each print.",
-                        [send, "Cancel"], default="Cancel", escape="Cancel") == send:
-                self.settings["hosts"].append(result.host)
-                self.test()
+            self.asking = result.host
+            self.consent.say(f"Your model is on {result.host}. Bambu Cam will send it a camera picture "
+                             f"{every_words(self.settings['own_interval'])} during each print.", strong=result.host)
+            self.sync()
+            self.refuse_button.setFocus()
         elif isinstance(result, NoAnswer):
-            self.say(f"The test failed: {result}")
+            if "https://" in str(result):
+                self.fail(str(result), field=self.address)
+            else:
+                self.fail("The test failed.", re.sub(r"^(the|its|it|no)\b", lambda m: m[0].capitalize(), str(result)))
         else:
             self.accept()
 
-    def done(self, r):
+    def allow(self):
+        self.settings["hosts"].append(self.asking)
+        self.asking = ""
+        self.test()
+
+    def refuse(self):
+        self.asking = ""
+        self.sync()
+        self.address.setFocus()
+
+    def accept(self):
+        self.app.save_watcher(self.settings)
+        self.page.show_page("alerts", came_from="watcher")
+
+    def leave(self):
+        if self.asking:
+            self.refuse()
+            return True
+        return False
+
+    def stop(self):
         worker, self.worker = self.worker, None
         if worker:
             worker.done.disconnect()
@@ -4056,56 +5295,83 @@ class WatcherDialog(QDialog):
             if isinstance(worker, Check):
                 worker.source.stop()
             retire(worker)
-        super().done(r)
 
 
-def ask(text, buttons, default=None, escape=None):
-    """A question with named buttons: the label of the chosen one. Esc chooses `escape`, or
-    closes the question with None."""
-    box = QMessageBox(QMessageBox.Question, "Bambu Cam", text)
-    made = {label: box.addButton(label, QMessageBox.AcceptRole) for label in buttons}
-    if default:
-        box.setDefaultButton(made[default])
-    if escape is None:
-        made[None] = box.addButton(QMessageBox.Cancel)
-        made[None].hide()
-    box.setEscapeButton(made[escape])
-    box.exec()
-    return next((label for label, button in made.items() if button is box.clickedButton()), None)
+class SettingsPage(Page):
+    """The settings: the camera picture and the list of pages on the left, one page on the right."""
+    PANES = {"window": ("Window", WindowPane), "timelapse": ("Timelapse", TimelapsePane),
+             "alerts": ("Alerts", AlertsPane), "program": ("Bambu Cam", ProgramPane)}
+    VIEWS = {"watcher": ("alerts", WatcherPane), "update": ("program", UpdatePane)}
+
+    def __init__(self, app):
+        super().__init__(480, 348, 28)
+        self.app = app
+        self.pane, self.view, self.came_from = None, "", ""
+        rail = QVBoxLayout()
+        rail.setContentsMargins(8, 8, 0, 8)
+        rail.setSpacing(1)
+        self.thumb = Thumb(app.widget, app.close_settings)
+        rail.addWidget(self.thumb)
+        rail.addSpacing(6)
+        self.rows = {}
+        for key, (label, _) in self.PANES.items():
+            self.rows[key] = row = Button(label, "row", lambda key=key: self.show_page(key))
+            row.setCheckable(True)
+            rail.addWidget(row)
+        rail.addStretch(1)
+        rail.addWidget(Button(PRINTER_SETTINGS, "row", app.edit_printer))
+        rail.addWidget(Button("Quit Bambu Cam", "row", app.quit))
+        self.right = QVBoxLayout()
+        self.right.setContentsMargins(4, 11, 14, 10)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addLayout(rail)
+        lay.addLayout(self.right, 1)
+
+    def show_page(self, page, view="", came_from=""):
+        if view and view == self.view:  # it is open already
+            self.refresh()
+            return
+        self.page, self.view, self.came_from = page, view, came_from
+        old, make = self.pane, self.VIEWS[view][1] if view else self.PANES[page][1]
+        self.pane = make(self)
+        self.right.addWidget(self.pane)
+        if old:
+            old.stop()
+            old.hide()
+            old.deleteLater()
+        for key, row in self.rows.items():
+            row.setChecked(key == page)
+        self.refresh()
+        if view or came_from:
+            self.focus_soon()
+
+    def focus_soon(self):
+        """Put the focus on the control to use next, when the new controls are in their places."""
+        QTimer.singleShot(0, self.focus_first)
+
+    def focus_first(self):
+        if shiboken6.isValid(self) and self.pane:
+            (self.pane.first() or self).setFocus()
+
+    def refresh(self):
+        self.pane.refresh()
+
+    def leave(self):
+        """Esc, or the button that goes back: to the page above, or to the camera picture."""
+        if self.pane.leave():
+            return
+        if self.view:
+            self.show_page(self.page, came_from=self.view)
+        else:
+            self.app.close_settings()
+
+    def stop(self):
+        self.pane.stop()
 
 
-class AptDialog(QDialog):
-    """Linux: apt installs the update. The window shows the command, with a Copy button."""
-
-    def __init__(self, version):
-        super().__init__()
-        self.setWindowTitle("Update Bambu Cam")
-        self.setStyleSheet(SETUP_STYLE)
-        self.setMinimumWidth(440)
-        title = QLabel(f"Bambu Cam {version} is available", objectName="title")
-        sub = QLabel("Your package manager installs it. Run this in a terminal:", objectName="muted",
-                     wordWrap=True)
-        self.command = QLineEdit(APT_COMMAND, readOnly=True)
-        self.copy = QPushButton("Copy", objectName="primary", default=True)
-        self.copy.clicked.connect(lambda: QApplication.clipboard().setText(APT_COMMAND))
-        row = QHBoxLayout()
-        row.addWidget(self.command, 1)
-        row.addWidget(self.copy)
-        close = QPushButton("Close")
-        close.clicked.connect(self.close)
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
-        buttons.addWidget(close)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 22, 24, 20)
-        lay.setSpacing(6)
-        lay.addWidget(title)
-        lay.addWidget(sub)
-        lay.addSpacing(10)
-        lay.addLayout(row)
-        lay.addSpacing(12)
-        lay.addLayout(buttons)
-
+# ---------- start ----------
 
 def prefer_xwayland(env):
     """On Wayland, run through XWayland: Wayland lets no app keep itself on top
@@ -4161,12 +5427,8 @@ def main():
     if not server.listen(name):
         print(f"bambu-cam: single-instance socket: {server.errorString()}", file=sys.stderr)
 
-    cfg = load_config()
-    if cfg is None:
-        dlg = SetupDialog()
-        if dlg.exec() != QDialog.Accepted:
-            return
-        cfg = dlg.config
+    load_fonts()
+    cfg = load_config()  # None: the app starts with the setup
     app = App(qapp, cfg)
 
     def on_launch():
