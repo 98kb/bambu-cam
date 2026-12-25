@@ -74,10 +74,10 @@ For the rebuild:
 
 ## Proposed changes outside this directory
 
-The owner did not see this list with the choice, so it waits for an answer.
+The owner got this list after the choice, and accepted all of it on 2026-12-25.
 
-- [proposed] DESIGN.md, Colors: Bambu Cam has no separate dialogs, so the light sheet colours have no use in the app. The website can still use them.
-- [proposed] DESIGN.md, Components: the app icon, and the tray icon with its four states and the dark edge around orange on a light bar.
-- [proposed] DESIGN.md, Components: notifications start with the state, then the print name, with a square cut of the picture.
-- [proposed] DESIGN.md, Layout: the update page in the settings, and no other window.
-- [proposed] DESIGN.md, Words: "Timelapse is running", not "Capturing timelapse"; "Hidden, camera not in use", not "Paused"; "The print is not watched".
+- [accepted] DESIGN.md, Colors: Bambu Cam has no separate dialogs, so the light sheet colours have no use in the app. The website can still use them.
+- [accepted] DESIGN.md, Components: the app icon, and the tray icon with its four states and the dark edge around orange on a light bar.
+- [accepted] DESIGN.md, Components: notifications start with the state, then the print name, with a square cut of the picture.
+- [accepted] DESIGN.md, Layout: the update page in the settings, and no other window.
+- [accepted] DESIGN.md, Words: "Timelapse is running", not "Capturing timelapse"; "Hidden, camera not in use", not "Paused"; "The print is not watched".

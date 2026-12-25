@@ -86,7 +86,7 @@ components:
 
 # Design System: Bambu Cam
 
-These rules come from four sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, and the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
+These rules come from five sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`, and the desktop around the window, `internal/prototypes/2026-12-25-vd5-desktop/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
 
 ## Overview
 
@@ -105,15 +105,15 @@ Neutral greys, one orange and one red.
 - **Orange (`now`)** means "this is happening now, or do this next": the live light, the progress tip, the print head and the main button. Use it for nothing else. There is one main button in a dialog.
 - **Red (`alert`)** is only for a possible failure or an error. Always put words with it.
 - **Glass, track and outline** lie on the camera picture. They are the same on a light and a dark desktop.
-- **Sheet, ink, soft, well and edge** are for dialogs. Use the light or the dark set.
+- **Sheet, ink, soft, well and edge** are for forms and settings. The app uses only the dark set. The light set is for the website.
 - Put dark text (`on-now`) on orange, never white: white does not have enough contrast.
 - Green has no role.
 
 Contrast is at least 4.5:1 for text, and 3:1 for icons and control edges, on bright and dark pictures. The glass alpha of 0.7 gives this for white text on a white print, so do not make the glass lighter.
 
-One exception: the edge of the main button on a light dialog is 2.4:1. Its bold text is 7.2:1, and the text shows where the button is.
+One exception: the edge of the main button on a light sheet is 2.4:1. Its bold text is 7.2:1, and the text shows where the button is.
 
-**Dialogs follow the desktop.** They are light on a light desktop and dark on a dark one. The camera window does not change. The first run and all settings are in the camera window, so they are always dark. The remaining dialogs, such as the update windows, follow the desktop.
+**The app is always dark.** The first run, all settings and the updates are in the camera window, and Bambu Cam has no separate dialogs. Only the tray icon follows the desktop: it is pale on a dark bar and dark on a light one.
 
 ## Typography
 
@@ -131,6 +131,7 @@ B612 is a typeface made for cockpit screens. It stays clear at small sizes. Use 
 - A dialog has one sheet: title, one line of explanation, then the form on the left and the picture on the right. Buttons are at the bottom, with the main button at the far right.
 - In the camera window, a form is 480 px wide. Labels are on the left of the fields, and the buttons are at the bottom, with the main button at the far right.
 - The settings are 480 by 348 px, in the place of the camera window. On the left are the small camera picture, the list of pages, **Printer settings…** and **Quit Bambu Cam**. On the right is one page. This page is small, so its fields are 28 px high.
+- An update has a page in the settings, under **Bambu Cam**. The questions, the download, a failure and the Linux command are all there. Do not open another window or a message box.
 - The camera window has no right-click menu. A right-click, the Menu key or Shift+F10 opens the settings.
 - Leave 13 px between fields, 18 px between groups, and 22 px at the sides of the sheet.
 - Do not divide a sheet with lines or boxes.
@@ -189,6 +190,24 @@ A filled part means that it is on, as in the icons. Settings never use orange fo
 ### Tray menu
 The desktop draws it, so it has only words. It has **Show camera window** or **Hide camera window**, **Settings…**, **Printer settings…** and **Quit Bambu Cam**. What needs the user now is at the top, and only while it is true: **Not a failure**, **Try again now** and **Update to X…**.
 
+### App icon
+A camera made of print layers, on a dark tile. The finished layers and the lens are pale (`ink-dark`), and the short top layer is orange, because it prints now. The tile is `sheet-dark`. There are two drawings: four layers, and three thicker ones for 16 to 48 px.
+
+### Tray icon
+The same camera with three layers and no tile. The layers show the state, so do not add a dot or a badge.
+
+| State | Drawing | Tooltip |
+|---|---|---|
+| Live | All filled | Bambu Cam · Live |
+| Timelapse | The top layer is orange | Bambu Cam · Timelapse is running |
+| No connection | All outlines | Bambu Cam · No connection |
+| The window is hidden, and nothing needs the camera | Only the lens is an outline | Bambu Cam · Hidden, camera not in use |
+
+Draw it on whole pixels for each size. On a light bar, orange is only 2.3:1, so the orange layer has a 1 px `outline` edge there.
+
+### Notifications
+The desktop draws them. The title is what happened, and the text is the name of the print: "Failed at 58%", then "Benchy". A long name then cannot hide the state. A notification about the picture has a square cut from the middle of it. All others have the app icon.
+
 ### Fields
 34 px high with a 1 px `edge` line. With focus, the line is 2 px: orange on a dark sheet, `ink` on a light one.
 
@@ -214,6 +233,9 @@ One name for each thing, in the window, menus, notifications and website.
 | Not a failure | Dismiss |
 | Try again now | Reconnect |
 | 42 min left | -42m |
+| Timelapse is running | Capturing timelapse |
+| Hidden, camera not in use | Paused (for a hidden window) |
+| The print is not watched (checks do not work) | |
 | Chamber light | Lamp |
 | camera window | widget |
 
