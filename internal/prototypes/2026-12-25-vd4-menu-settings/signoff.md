@@ -57,7 +57,7 @@ In Chrome: 30 states with no overlap and no cut text, on a light and a dark desk
 
 Contrast was calculated from the colours in the browser: text is at least 5.1:1, and control edges are at least 3:1. In a choice row that is not available, the chosen one has a `soft` line and no filling.
 
-Not tested: Qt, Windows, a screen reader, the three failures of an own-model test (seen only as a state), and the real tray menu. The one in the prototype is a stand-in, because the desktop draws it.
+Not tested: Qt, Windows, a screen reader, the three failures of an own-model test (one was seen as a state), and the real tray menu. The one in the prototype is a stand-in, because the desktop draws it.
 
 For the rebuild:
 
