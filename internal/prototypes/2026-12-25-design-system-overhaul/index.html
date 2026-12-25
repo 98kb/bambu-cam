@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="look.css">
 <link rel="stylesheet" href="camera.css">
 <link rel="stylesheet" href="setup.css">
+<link rel="stylesheet" href="settings.css">
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; height: 100dvh; min-width: 1180px; display: grid; grid-template-rows: auto 1fr; background: #fff; color: #222; font: 13px/1.3 system-ui, sans-serif; }
@@ -16,7 +17,7 @@
   .set label { display: flex; align-items: center; gap: 6px; } .set select { font: inherit; padding: 4px; max-width: 150px; } .set [type=range] { width: 100px; }
   .set :focus-visible { outline: 2px solid #1a5fd0; outline-offset: 1px; }
   main { min-height: 0; position: relative; } .desktop { height: 100%; }
-  .bare > .set, .bare .paper { display: none; } .bare { grid-template-rows: 1fr; }
+  .bare > .set, .bare :is(.paper, .shell) { display: none; } .bare { grid-template-rows: 1fr; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -30,6 +31,11 @@
   <label>Search finds <select data-world="finds"></select></label>
   <label>Test gives <select data-world="test"></select></label>
   <label><input type="checkbox" data-world="slicer"> Bambu Studio has the code</label>
+  <label>Model <select data-world="machine"></select></label>
+  <label>Update <select data-world="update"></select></label>
+  <label>Detector download <select data-world="download"></select></label>
+  <label>Own model gives <select data-world="own"></select></label>
+  <label><input type="checkbox" data-world="ffmpeg"> ffmpeg</label>
   <label>Desktop <select name="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
   <label>Window <select name="width"><option value="240">Smallest</option><option value="320">Small</option><option value="480">Medium</option><option value="960">Large</option></select></label>
   <label><input type="checkbox" name="light"> Chamber light</label>
@@ -39,17 +45,18 @@
 <script type="module">
 import { OPTIONS } from "./desktop.js";
 import { STATUSES, WHY, defaults } from "./camera.js";
-import { SetupDesktop, VISITS, FINDS, TESTS, defaults as first } from "./setup.js";
+import { VISITS, FINDS, TESTS } from "./setup.js";
+import { MenuDesktop, MACHINES, UPDATES, DOWNLOADS, MODELS, world as fresh } from "./settings.js";
 import look from "./look.js";
 
 const state = { ...defaults, ...JSON.parse(sessionStorage.shared || "{}") };
-const world = { ...first, visit: "none" };
+const world = { ...fresh };
 const query = new URLSearchParams(location.search);
-for (const [k, v] of query) if (k in state) state[k] = typeof state[k] === "boolean" ? v === "1" : typeof state[k] === "number" ? +v : v; else if (k in world) world[k] = k === "slicer" ? v === "1" : v;
+for (const [k, v] of query) if (k in state) state[k] = typeof state[k] === "boolean" ? v === "1" : typeof state[k] === "number" ? +v : v; else if (k in world) world[k] = typeof world[k] === "boolean" ? v === "1" : v;
 document.body.classList.toggle("bare", query.has("bare"));  // only the product, for a comparison with Qt
 const set = document.querySelector(".set"), options = (all) => Object.entries(all).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
 for (const [key, all] of [["picture", OPTIONS.picture], ["status", STATUSES], ["why", WHY]]) set.querySelector(`[name=${key}]`).innerHTML = options(all);
-for (const [key, all] of [["visit", { none: "Closed", ...VISITS }], ["finds", FINDS], ["test", TESTS]]) set.querySelector(`[data-world=${key}]`).innerHTML = options(all);
+for (const [key, all] of [["visit", { none: "Closed", ...VISITS }], ["finds", FINDS], ["test", TESTS], ["machine", MACHINES], ["update", UPDATES], ["download", DOWNLOADS], ["own", MODELS]]) set.querySelector(`[data-world=${key}]`).innerHTML = options(all);
 function panel(s) {
   // while the settings are open, they are the camera window: its own controls wait
   const form = document.querySelector(".setup"), busy = Boolean(form && !form.hidden);
@@ -60,12 +67,13 @@ function panel(s) {
 }
 const el = document.createElement("div");
 document.querySelector("main").append(el);
-const desktop = new SetupDesktop(el, look, state, world, panel);
+const desktop = window.desktop = new MenuDesktop(el, look, state, world, {}, panel);
 panel(desktop.state);
 set.oninput = ({ target: f }) => {
   const key = f.dataset.world;
   if (key) {
     world[key] = f.type === "checkbox" ? f.checked : f.value;
+    if (["machine", "update", "download", "own", "ffmpeg"].includes(key)) { desktop.app.failed = false; return desktop.app.change(); }
     if (key === "visit" && f.value === "none") desktop.shut(); else if (key === "visit") desktop.begin(f.value); else if (!desktop.form.hidden) desktop.begin(desktop.setup.m.visit);
     return;
   }

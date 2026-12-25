@@ -1,4 +1,5 @@
-// The menus and the settings (VD4). The rules follow App.fill_menu, WatcherDialog, OwnModel and DetectorInstaller in bambu_cam.py.
+// The settings and the tray menu, signed off in VD4: the settings are in the camera window (look.flip). The rules follow App.fill_menu, WatcherDialog, OwnModel and DetectorInstaller in bambu_cam.py.
+// The VD4 page still shows two rejected directions with this file; only they have a right-click menu.
 // A look supplies: items(r, tray), the rows of a menu; and panel(h), the markup of its settings or watcher window.
 import { SetupDesktop, defaults as first } from "./setup.js";
 
@@ -320,6 +321,7 @@ export class MenuDesktop extends SetupDesktop {
       close: () => this.shutPanel(), act: (what) => this.act(what), changed: () => this.follow(),
       set: (k, v) => (k === "width" ? this.resize(v, false) : this.set({ [k]: v })) } });
     this.dragPanel();
+    this.bar.hidden = Boolean(this.fresh);
     this.refresh();
   }
   away() { return this.cam.hidden && this.form.hidden && !(this.look.flip && !this.box.hidden); }
@@ -354,6 +356,7 @@ export class MenuDesktop extends SetupDesktop {
     if (["options", "watcher", "printer", "settings", "close", "show"].includes(what) && !this.form.hidden) return this.form.querySelector("input").focus();
     if (what === "close") { if (this.look.flip) this.shutPanel(false); this.cam.hidden = true; this.onchange(this.state); return this.tray.focus({ preventScroll: true }); }
     if (what === "show") {
+      if (this.fresh) return this.begin("first");
       if (this.bar.hidden) { this.bar.hidden = false; this.start.hidden = true; }
       this.cam.hidden = false; this.onchange(this.state); return this.cam.focus({ preventScroll: true });
     }
@@ -365,7 +368,13 @@ export class MenuDesktop extends SetupDesktop {
     if (what === "quit") { this.shutPanel(false); this.setup.end(); this.form.hidden = true; this.cam.hidden = this.bar.hidden = true; this.start.textContent = "Start Bambu Cam"; this.start.hidden = false; return this.start.focus({ preventScroll: true }); }
     super.act(what, b);
   }
-  leave() { super.leave(); this.menu.hidden = true; }
+  /** At the first start, the app has no tray icon until the printer is set. */
+  begin(visit) {
+    if (this.box) this.shutPanel(false);
+    this.fresh = visit === "first"; if (this.bar) this.bar.hidden = this.fresh;
+    super.begin(visit);
+  }
+  leave() { super.leave(); this.menu.hidden = true; this.fresh = false; if (this.bar) this.bar.hidden = false; }
 
   // --- the settings window: beside the camera window, or in its place ---
   openPanel(watcher) {
