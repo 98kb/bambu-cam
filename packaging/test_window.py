@@ -213,7 +213,45 @@ def test_motion():
     close(w)
 
 
-TESTS = [test_states, test_no_connection, test_small, test_keys, test_place, test_motion]
+def test_print_head():
+    """It stands on the tip of the bar at rest: orange, or grey in a pause. No failed print or idle printer has it."""
+    c = bambu_cam.COLORS
+    for code, ink in (("RUNNING", c["now"]), ("PAUSE", c["screen-soft"]), ("FAILED", None), ("IDLE", None)):
+        w = window(gcode_state=code)
+        inks = {pixel(w, round(w.cw() * 0.58) + x, w.ch() - 20).name() for x in range(-20, 12)}
+        check((ink in inks) if ink else not inks & {c["now"], c["screen-soft"]}, f"{code}: {inks}")
+        close(w)
+
+
+def test_shown_again():
+    """Nothing of the last state stays when a hidden window comes back, and a hidden one runs no timer."""
+    w = window()
+    w.link, w.image = "lost", None
+    w.sync()
+    check(not w.fix_button.isHidden() and w.second.isActive(), "the lost connection")
+    w.hide()
+    check(not w.second.isActive(), "a timer of a hidden window")
+    states = []
+    w.state_changed.connect(states.append)
+    w.show()
+    check(states == ["connecting"] and w.fix_button.isHidden() and w.light.isHidden(), f"{states}")
+    check(w.accessibleName() == "Bambu Cam, Connecting…", w.accessibleName())
+    close(w)
+
+
+def test_tap_at_rest():
+    w, hidden = window(), []
+    w.hide_requested.connect(lambda: hidden.append(1))
+    w._set_opened(0.0)
+    QTest.mouseClick(w.close_button, Qt.LeftButton)
+    check(not hidden, "a button that does not show took a tap")
+    w._set_opened(1.0)
+    QTest.mouseClick(w.close_button, Qt.LeftButton)
+    check(hidden == [1], "the close button")
+    close(w)
+
+
+TESTS = [test_states, test_print_head, test_no_connection, test_shown_again, test_tap_at_rest, test_small, test_keys, test_place, test_motion]
 
 
 def main():

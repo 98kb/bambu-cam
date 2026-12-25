@@ -1772,7 +1772,7 @@ def inhibit_sleep():
         dbus.dbus_connection_close(connection)
         dbus.dbus_connection_unref(connection)
 
-    app, why = (text, b"bambu-cam"), (text, b"Capturing timelapse")
+    app, why = (text, b"bambu-cam"), (text, b"Timelapse is running")
     for name, path, interface, args in (
             (b"org.gnome.SessionManager", b"/org/gnome/SessionManager", b"org.gnome.SessionManager",
              (app, (uint, 0), why, (uint, 4))),  # no window; 4: suspend, not the screen
@@ -1910,6 +1910,8 @@ class Updates:
         """A check found this release. True when the user gets a notification for it."""
         if not newer(release.version, self.version):
             return False
+        if self.release and newer(release.version, self.release.version):
+            self.failed = False  # nobody tried this one
         self.release = release
         if self.state == "none":
             self.state = "available"
@@ -2340,6 +2342,12 @@ class Tool(Button):
         self.setAccessibleName(name)
         self.setToolTip(f"{name} ({keys})" if keys else name)
 
+    def mousePressEvent(self, e):
+        if self.window().ui < 0.5:  # a tap at a place where nothing shows yet
+            e.ignore()
+        else:
+            super().mousePressEvent(e)
+
     def sizeHint(self):
         return QSize(28, TAG_HEIGHT)
 
@@ -2511,7 +2519,8 @@ class Words(QLabel):
             body = body.replace(html.escape(strong), f"<b>{html.escape(strong)}</b>")
         self.setText(f'<p style="line-height:{self.percent}%">{body}</p>' if text else "")
         self.setAccessibleName(text)
-        self.setVisible(bool(text))
+        if self.parentWidget() or not text:  # alone, it would open as a window
+            self.setVisible(bool(text))
 
 
 def red_words():
@@ -2565,10 +2574,22 @@ class Ring(QWidget):
         super().__init__(window)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.ink, self.inside = None, False
+        self.around = None  # the control that it follows when a page changes its layout
         self.hide()
+
+    def eventFilter(self, control, e):
+        if e.type() in (QEvent.Move, QEvent.Resize) and control is QApplication.focusWidget():
+            self.follow()
+        return False
 
     def follow(self):
         window, now = self.parentWidget(), QApplication.focusWidget()
+        if now is not self.around:
+            if self.around is not None and shiboken6.isValid(self.around):
+                self.around.removeEventFilter(self)
+            self.around = now
+            if now is not None:
+                now.installEventFilter(self)
         if (not window.keys or now is None or now is window or not window.isAncestorOf(now) or not now.isVisible()
                 or isinstance(now, (QLineEdit, QComboBox, Page))):
             self.hide()
@@ -2770,6 +2791,7 @@ class CamWidget(QWidget):
             self.stream.trying.connect(self.on_trying)
             self.stream.failed.connect(self.on_failed)
             self.stream.start()
+            self.state_changed.emit("connecting")
         elif not camera and self.stream is not None:
             self._stop_camera()
             self.link = "connecting"
@@ -2830,6 +2852,7 @@ class CamWidget(QWidget):
         self._rebuild()  # a hidden window only keeps the last picture
         self._connect_needed()
         super().showEvent(e)
+        self.sync()
         # the native window is (re)created and mapped after showEvent; apply then
         QTimer.singleShot(0, self._update_input_region)
 
@@ -2851,6 +2874,12 @@ class CamWidget(QWidget):
         self.keys = False
         self._open_or_close()
         self._connect_needed()
+        self.sync()
+
+    def closeEvent(self, e):
+        """The desktop closes the window, for example with Alt+F4: the same as the close button."""
+        super().closeEvent(e)
+        self.hide_requested.emit()
 
     def on_frame(self, img, jpg):
         if not self._current(self.stream):
@@ -4059,6 +4088,7 @@ class App:
 
     def shutdown(self):
         """The end of the process, also at a logout. Frames that are not saved wait for the next start."""
+        self.widget.close_page()  # it can have threads of its own
         self.awake.set(False)
         self.drop_source()
         for thread in [*RETIRED, *filter(None, [self.checking])]:
@@ -4397,6 +4427,7 @@ class SetupPage(Page):
         self.timeout = QTimer(self, singleShot=True, interval=20000, timeout=self.on_timeout)
         self.arrived = QTimer(self, singleShot=True, interval=CONNECTED)
         self.trusted = ""  # the new certificate that the user can trust
+        self.accepted = ("", "")  # the address and the new certificate that the user did trust
         if cfg:
             self.printer.setEditText(cfg.get("ip", ""))
             self.code.setText(str(cfg.get("access_code", "")))
@@ -4428,6 +4459,8 @@ class SetupPage(Page):
         self.printer.addItem(f"{d['name']} · {d['ip']}", d)
         if text.strip() == d["ip"]:  # the saved address now has a name
             self.printer.setCurrentIndex(self.printer.count() - 1)
+            if self.phase == "idle":
+                self.choose(d)
         elif not text.strip() and self.phase == "idle":
             at_field = self.printer.hasFocus()
             self.printer.setCurrentIndex(self.printer.count() - 1)
@@ -4457,6 +4490,9 @@ class SetupPage(Page):
         self.changed()
 
     def on_typed(self, *_):
+        if self.filled and self.picked() is None:  # the code of one printer must not go to another
+            self.code.clear()
+            self.filled = ""
         self.changed()
 
     def on_code_typed(self, *_):
@@ -4487,7 +4523,10 @@ class SetupPage(Page):
     # --- test and save ---
 
     def known_certificate(self):
-        """The saved certificate, while the address is the same. Another address can have a new one."""
+        """The certificate that the user trusted here, or the saved one, while the address is the same.
+        Another address can have a new one."""
+        if self.accepted[0] == self.ip():
+            return self.accepted[1]
         return self.cfg.get("cert_sha256", "") if self.ip() == self.cfg.get("ip") else ""
 
     def connect_printer(self):
@@ -4501,7 +4540,9 @@ class SetupPage(Page):
             return
         self.need, self.phase, self.error = "", "busy", ""
         self.drop_probe()
-        self.probe = Probe(ip, code, self.trusted or self.known_certificate())
+        if self.trusted:
+            self.accepted = (ip, self.trusted)
+        self.probe = Probe(ip, code, self.known_certificate())
         self.probe.done.connect(self.on_probed)
         self.probe.start()
         self.timeout.start()
@@ -4509,6 +4550,8 @@ class SetupPage(Page):
         self.setFocus()  # the form goes away; Esc must still work
 
     def on_probed(self, error, reason, image, model):
+        if self.probe is None or self.sender() is not self.probe:  # it was queued when the test ended
+            return
         self.timeout.stop()
         if error:
             self.fail(error, reason)
@@ -4940,7 +4983,7 @@ class UpdatePane(Pane):
 
     def __init__(self, page):
         super().__init__(page, "")
-        self.kind = None
+        self.kind, self.drawn = None, None
         self.red, self.words = red_words(), Words()
         self.load_words, self.load = Words("", "figures"), Load()
         self.command = QLineEdit(APT_COMMAND, readOnly=True)
@@ -4973,7 +5016,7 @@ class UpdatePane(Pane):
                             "installs the update and starts again.", [("Done", "plain", back)]),
             "failed": ("Update failed", "Nothing changed. You can try again, or download it yourself from the release page.",
                        [("Release page", "answer", lambda: QDesktopServices.openUrl(QUrl(app.failed_page))),
-                        ("Try again", "main", app.download)]),
+                        ("Try again", "main", lambda: app.download(now=app.now_chosen))]),
             "apt": (f"Bambu Cam {new} is available", "Run this in a terminal. Then open Bambu Cam again.",
                     [("Back", "plain", back)]),
         }[kind]
@@ -4989,9 +5032,9 @@ class UpdatePane(Pane):
         self.words.say(text)
         self.load.setValue(u.percent)
         self.load_words.say(f"Downloading… {u.percent}%" if kind == "downloading" else "")
-        if kind == self.kind:
+        if (kind, title) == self.drawn:
             return
-        self.kind = kind
+        self.kind, self.drawn = kind, (kind, title)
         self.heading.setText(title)
         self.red.say(f"Bambu Cam {u.release.version} was not installed." if kind == "failed" else "")
         self.load.setVisible(kind == "downloading")
@@ -5210,6 +5253,8 @@ class WatcherPane(Pane):
         worker.wait()
 
     def on_installed(self, error):
+        if self.worker is None:  # it was queued when the user cancelled
+            return
         self.end_worker()
         if error:
             self.fail("The detector is not installed.", error)
@@ -5232,6 +5277,8 @@ class WatcherPane(Pane):
         self.start(worker, "Testing the model. The first answer can take a minute or two.")
 
     def on_tested(self, result):
+        if self.worker is None:
+            return
         self.end_worker()
         self.say()
         if isinstance(result, Unconfirmed):

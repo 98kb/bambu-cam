@@ -72,6 +72,10 @@ def test_rules():
     check(not again.checked(bambu_cam.release_from_json(release_json(tag="v1.11.0"))), "the running version")
     newest = bambu_cam.release_from_json(release_json(tag="v1.13.0"))
     check(again.checked(newest) and again.release is newest, "no notification for a newer version")
+    again.failed = True
+    check(again.checked(bambu_cam.release_from_json(release_json(tag="v1.14.0"))) and not again.failed,
+          "a version that nobody tried is not installed")
+    again.checked(newest)
     again.state = "waiting"
     check(again.words() == ("Update to 1.13.0 after this print…", True), f"waiting: {again.words()}")
     again.state, again.target, again.percent = "downloading", newest, 42

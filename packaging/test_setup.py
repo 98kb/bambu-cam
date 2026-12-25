@@ -113,6 +113,17 @@ def test_codes():
     QTest.keyClicks(setup.printer.lineEdit(), "192.168.1.2")
     setup.on_found(P1S)
     check(setup.printer.currentText() == "192.168.1.2" and setup.code.text() == "", "the search replaced a typed address")
+    setup.printer.setEditText(X1["ip"])
+    setup.on_found(X1)
+    check(setup.code.text() == "87654321", "a typed address that the search finds gets no code")
+    setup.printer.lineEdit().selectAll()
+    QTest.keyClicks(setup.printer.lineEdit(), "127.0.0.99")
+    check(setup.code.text() == "" and not setup.filled, "the code of one printer goes to another address")
+    stop(app)
+
+    app, setup = start()
+    app.widget.close()  # the desktop closes the window: there is no tray icon yet
+    check(app.quitting, "the app stays without a window or a tray icon")
     stop(app)
 
 
@@ -171,7 +182,12 @@ def test_certificate(printer):
     check(bambu_cam.load_config()["cert_sha256"] == seen and app.widget.page is None, "the save lost the certificate")
     app.edit_printer()
     setup = app.widget.page
+    setup.fail("cert", "3" * 64)
+    setup.go.click()  # the user trusts it, and then the test stops for another reason
+    setup.on_timeout()
+    check(setup.known_certificate() == "3" * 64, "Trust and connect is forgotten")
     setup.printer.setEditText("127.0.0.92")
+    check(setup.known_certificate() == "", "another address must keep a certificate")
     setup.fail("answer")
     setup.save_button.click()
     check("cert_sha256" not in bambu_cam.load_config(), "another address keeps the certificate")

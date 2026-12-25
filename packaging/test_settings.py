@@ -55,6 +55,9 @@ def test_open_and_close():
     check(w.isVisible() and w.page.rows["alerts"].isChecked(), "the settings from the tray")
     app.close_settings()
     check(not w.isVisible(), "Done shows a window that was hidden")
+    app.open_settings()
+    w.close()  # the desktop closes the window
+    check(not w.isVisible() and w.page is None and not app.quitting, "a close by the desktop")
     app.show()
     app.open_settings()
     app.hide()
@@ -150,7 +153,18 @@ def test_tray_icons():
     real = bambu_cam.os.environ.get("XDG_CURRENT_DESKTOP")
     bambu_cam.os.environ["XDG_CURRENT_DESKTOP"] = "GNOME"
     if not bambu_cam.WINDOWS:
-        check(not bambu_cam.bar_is_light(), "the bar of GNOME is dark")
+        class Hints:
+            colorScheme = staticmethod(lambda: Qt.ColorScheme.Light)
+
+        class LightDesktop:
+            styleHints = Hints
+
+        real_application, bambu_cam.QApplication = bambu_cam.QApplication, LightDesktop
+        gnome = bambu_cam.bar_is_light()
+        bambu_cam.os.environ["XDG_CURRENT_DESKTOP"] = "KDE"
+        kde = bambu_cam.bar_is_light()
+        bambu_cam.QApplication = real_application
+        check(kde and not gnome, "only KDE gives its bar the light colours")
     if real is None:
         del bambu_cam.os.environ["XDG_CURRENT_DESKTOP"]
     else:
