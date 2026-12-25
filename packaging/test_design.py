@@ -1,4 +1,4 @@
-"""Test that the app has the values of DESIGN.md: its colours, type, corners and sizes, and its fonts.
+"""Test that the app and the website have the values of DESIGN.md: colours, type, corners and sizes, and the fonts.
 
 Usage: uv run --no-project --with PySide6-Essentials==6.12.1 packaging/test_design.py
 """
@@ -73,7 +73,19 @@ def test_fonts():
         check(QFontInfo(f).family() == f.family(), f"{kind}: {f.family()}")
 
 
-TESTS = [test_app, test_fonts]
+def test_website():
+    css = (ROOT / "docs/style.css").read_text(encoding="utf-8")
+    shared = dict(re.findall(r"--([\w-]+): (#\w+);", re.search(r":root \{(.*?)\n\}", css, re.S)[1]))
+    values = {f"colors.{n if f'colors.{n}' in DESIGN else f'{n}-light'}": value for n, value in shared.items()}
+    check(len(values) > 15 and not differences(values), "; ".join(differences(values)) or "no colours in style.css")
+    # the colours of the mat, the tape and a paper in the dark are in the text of DESIGN.md
+    text = (ROOT / "DESIGN.md").read_text(encoding="utf-8")
+    light, dark = (dict(re.findall(r"--([\w-]+): (#\w{6})", block)) for block in re.findall(r"^body(?:\[data-lamp=off\])? \{(.*?)\n\}", css, re.S | re.M)[:2])
+    missing = [c for c in (light["mat"], light["tape"], dark["mat"], dark["sheet"]) if f"`{c}`" not in text]
+    check(not missing, f"DESIGN.md does not have {missing}")
+
+
+TESTS = [test_app, test_fonts, test_website]
 
 
 def main():

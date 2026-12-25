@@ -44,5 +44,5 @@ Each decision has a committed `internal/prototypes/<date>-<decision>/signoff.md`
 
 ## After the build
 
-- `packaging/test_design.py` compares the values in the app with the top of DESIGN.md. Change DESIGN.md first, then the copies.
+- `packaging/test_design.py` compares the values in the app and in `docs/style.css` with the top of DESIGN.md. Change DESIGN.md first, then the copies.
 - Show each changed surface as a still, base beside head (see [AGENTS.md](../AGENTS.md)).
