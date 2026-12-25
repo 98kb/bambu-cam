@@ -224,9 +224,9 @@ flowchart TB
 ### Key Technical Decisions
 
 - KTD1. **`DESIGN.md` is the source, and a test keeps the copies equal.** `bambu_cam.py` and `docs/style.css` each hold the values as named constants. `packaging/test_design.py` reads the front matter of `DESIGN.md` and fails when a value differs. A build step that makes both files would add a tool to two packages and a website that has no build.
-- KTD2. **One window with pages.** `CamWidget` stays the only top-level window that Bambu Cam draws. It shows one page: the camera, the setup or the settings. `SetupDialog`, `WatcherDialog`, `AptDialog`, `ask` and the right-click menu go away.
+- KTD2. **One window with pages.** `CamWidget` stays the only top-level window that Bambu Cam draws. It shows one page: the camera, the setup or the settings. `SetupDialog`, `WatcherDialog`, `AptDialog`, `ask` and the right-click menu go away. The place and size of the camera are stored apart from those of the other pages. Only they are saved, and a new picture never resizes another page.
 - KTD3. **Real Qt controls over a painted picture.** The window paints the picture, glass, bar and print head. Each button is a `QAbstractButton` child, so keyboard focus, tooltips and accessible names come from Qt (R22).
-- KTD4. **One place for words.** One function turns the printer report and the connection into the state name. The tag, tray tooltip, notification and accessible name all use it (R4).
+- KTD4. **One place for words.** One function turns the printer report and the connection into the state name. The tag, notification and accessible name use it (R4). The tray has its own four names, from the tray table in `DESIGN.md`.
 - KTD5. **Delete removed settings.** At start, the app removes `shadows` and `grain`. The user gets the clean picture and the one designed shadow. The saved place and size stay, and a window that is on no screen moves to the main one.
 - KTD6. **Two pull requests.** The app and its rules can merge before the release, because nobody gets them until a release is built. The website and the README go live on merge, so they wait for the release (R25).
 - KTD7. **Stay in one source file.** The interface moves inside `bambu_cam.py`. `packaging/linux/test_restart.py` copies that file alone, and the README runs it from source. A split into modules is a separate change.
@@ -258,6 +258,11 @@ stateDiagram-v2
   Setup --> Camera: connected, or Save without a picture
   Camera --> Settings: right-click, Menu key, tray
   Settings --> Camera: Done or Esc
+  Settings --> Hidden: Done or Esc, when opened while hidden
+  Hidden --> Settings: tray, or click on an update notification
+  Camera --> Hidden: Hide
+  Hidden --> Camera: Show camera window
+  Camera --> Setup: Printer settings…
   Settings --> Setup: Printer settings…
   Setup --> Camera: Cancel (not at first start)
   Settings --> Settings: update and watcher pages
@@ -268,7 +273,7 @@ stateDiagram-v2
 - The README goes with the website, because it shows the new app and GitHub shows it on `main`.
 - Without a tray, hiding the window quits the app, as today. The button says so.
 - Without a tray, a notification does not say "Click to…", because a click does nothing there.
-- The app cannot read the colour of a Linux panel in a dependable way, so it keeps the pale tray icon there. `DESIGN.md` names both drawings, and Windows uses both.
+- On Linux, only KDE gives its panel the colour scheme that Qt reports, so the app uses the dark tray icon on a light KDE desktop. The GNOME bar is dark. Other desktops give no sign of a light panel and get the pale icon. The pull request names this limit.
 
 ### Sequencing
 
@@ -324,13 +329,14 @@ Waits on: nothing.
 
 - **Goal:** A person goes from the first start to the first picture inside the window.
 - **Requirements:** R4, R7, R21, R22, R29, R30, KTD2
-- **Files:** `bambu_cam.py`, `packaging/test_setup.py`, `packaging/test_alerts.py`, `packaging/windows/test_tray.py`
+- **Files:** `bambu_cam.py`, `packaging/test_setup.py`, `packaging/test_alerts.py`, `packaging/windows/test_tray.py`, `packaging/linux/test_restart.py`
 - **Approach:** Follow `setup.js`. `Probe` tests with the saved certificate while the address is the same. `slicer_access_codes()` also returns the slicer that had each code, so that the hint names it. `main` makes the `App` first, and the `App` opens the setup page.
 - **Test scenarios:**
-  - One printer found fills the address. A saved slicer code fills only an empty code field. A typed code is never replaced.
+  - One printer found fills the address. A saved slicer code fills an empty field and replaces an earlier slicer code when the printer changes. Without a saved code for the new printer, the field becomes empty. A typed code is never replaced.
   - Each error has its text and puts the focus on the field to correct.
-  - A changed certificate needs **Trust and connect**. A new address accepts a new certificate.
-  - **Save without a picture** shows after each error except the certificate.
+  - A changed certificate needs **Trust and connect**, which trusts exactly the certificate that caused the warning. A third one gives the error again. **Cancel** keeps the old one. A new address accepts a new certificate.
+  - **Save without a picture** shows after each error except the certificate. At the same address, it keeps the saved certificate.
+  - Without a printer, no `Stream` or `Status` starts, and tray actions show the setup page.
   - First start has **Quit**; later visits have **Cancel**, which changes nothing. Esc does the same.
 - **Verification:** `packaging/test_setup.py` passes.
 
@@ -341,8 +347,8 @@ Waits on: nothing.
 - **Files:** `bambu_cam.py`, `packaging/test_settings.py`, `packaging/test_watch_app.py`, `packaging/test_update.py`, `packaging/test_timelapse.py`, `packaging/test_steady.py`, `packaging/test_alerts.py`
 - **Approach:** Follow `settings.js` and `words.js`. `App` keeps the rules; the pages only show state and call it.
 - **Test scenarios:**
-  - Right-click, Menu key and Shift+F10 open the settings; Done and Esc return to the earlier place and size.
-  - Each setting works at once and is saved. A timelapse or steady bed change during a print says that it starts with the next print.
+  - Right-click, Menu key and Shift+F10 open the settings; Done and Esc return to the earlier place and size, or hide the window again if it was hidden. Quit, hide and restart from a page keep the camera size.
+  - Each setting works at once and is saved. During a print, a new video length or steady bed setting starts with the next print, and the page says so. **Off** ends an open video now, and the page says so.
   - The watcher setup keeps the present model until the new one passes its test.
   - Pictures leave the network only after the consent page. The focus there is on **Do not send**.
   - Update: question, download, failure and the Linux command are pages. A copy from source has no update check.
@@ -355,15 +361,15 @@ Waits on: nothing.
 - **Requirements:** R4, R5, R21, R23, R24, KTD4
 - **Files:** `bambu_cam.py`, `packaging/bambu-cam.svg`, `packaging/bambu-cam-small.svg`, `packaging/test_alerts.py`, `packaging/windows/test_tray.py`
 - **Approach:** Draw the tray icon on whole pixels from the grids in `icons.js`. The notification title is the event, and its text is the print name. A picture notification uses a square from the middle.
-- **Test scenarios:** Four states give four drawings and four tooltips at 16 to 32 px. Orange on a light bar has the dark edge. A click on an update notification opens the update page while the window is hidden. A notification without a tray does not say "Click".
+- **Test scenarios:** Four states give four drawings and four tooltips at 16 to 32 px. Orange on a light bar has the dark edge. A light KDE desktop gets the dark drawing. A click on an update notification opens the update page while the window is hidden. A notification without a tray does not say "Click".
 - **Verification:** Tests pass, and a click test runs with a real notification server.
 
 ### U6. Packages and installer
 
 - **Goal:** Both packages contain the new files and the new words.
-- **Requirements:** R21, R24, KTD8
+- **Requirements:** R21, R24, R28, KTD8
 - **Files:** `build-deb.sh`, `build-windows.sh`, `packaging/bambu-cam.desktop`, `packaging/windows/bambu-cam.spec`, `packaging/windows/bambu-cam.iss`, `packaging/windows/`, `.github/workflows/`, `THIRD-PARTY.txt` or its source, `packaging/test_watch_package.py`
-- **Approach:** Add `fonts/` with the licence to both packages. Add the installer pictures from the VD5 sign-off. Change the start checks that look for the old window title.
+- **Approach:** Add `fonts/` with the licence to both packages. Add the installer pictures from the VD5 sign-off. Change both start checks that look for the old window title. The Windows workflow runs the new tests, starts on changes to `fonts/` and `DESIGN.md`, and uploads pictures of the camera window, first run, settings and update page for R28.
 - **Test scenarios:** The built `.deb` holds the fonts and the licence, and its app loads B612. The Windows workflow finds the window of the first start.
 - **Verification:** `build-deb.sh` runs here. The Windows build runs in CI.
 
@@ -379,9 +385,9 @@ Waits on: nothing.
 ### U8. Evidence recipes
 
 - **Goal:** Committed recipes show each changed surface, base beside head.
-- **Requirements:** R21, R23, R28
+- **Requirements:** R21, R23
 - **Files:** `packaging/evidence/`
-- **Approach:** One recipe for each surface group: window states, first run, settings, tray and notifications. A recipe must also run on the old app, or it says that the surface is new.
+- **Approach:** One recipe for each surface group: window states, first run, settings, tray and notifications. They replace `print_alerts.py`, `print_watcher.py`, `steady_bed.py` and `check_for_updates.py`, which drive the old dialogs and menus. Each recipe has a path for the old app and one for the new app. The installer has no offscreen still, and the pull request says why.
 - **Test expectation:** none; the recipes are the check.
 - **Verification:** `evidence.py` renders all recipes at base and head.
 
@@ -395,14 +401,14 @@ It is separate because it cannot merge until that release is ready: a merge publ
 
 - **Goal:** `docs/` is the "Workbench" with a live demo of the new window.
 - **Requirements:** R3, R4, R7, R21, R22, R23, R25, R30, KTD1
-- **Files:** `docs/`, `packaging/test_design.py`
-- **Approach:** Follow `website.html` and its files. The demo has the camera window only, without setup or settings. Keep the page description, share tags, canonical link, `CNAME` and the package key.
+- **Files:** `docs/`, `packaging/test_design.py`, `packaging/evidence/website.py`, `.github/workflows/windows.yml`
+- **Approach:** Follow `website.html` and its files. The demo has the camera window only, without setup or settings. Keep the page description, share tags, canonical link, `CNAME` and the package key, but change the theme colour and the words that repeat the old title. The site has its own fonts with the licence, picture and video, and the video does not hold up the page. A website recipe makes the stills at 390 and 1440 px.
 - **Test scenarios:**
   - Without JavaScript, all text, links and downloads work.
   - Phone and laptop widths have no sideways scroll, and the demo does not cover text at the end of the page.
   - The demo works with the keyboard. Less motion stops the video, the filament and the fades.
   - A footer that is taller than 85% of the screen scrolls as usual.
-  - The colours equal `DESIGN.md`. The CC BY 4.0 credit is on the page.
+  - The colours equal `DESIGN.md`. The CC BY 4.0 credit is on the page. Nothing loads from `internal/`.
 - **Verification:** Browser tests at phone and laptop widths, and `packaging/test_design.py`.
 
 ### U10. README and shared pictures
@@ -410,7 +416,7 @@ It is separate because it cannot merge until that release is ready: a merge publ
 - **Goal:** GitHub and link previews show the same product.
 - **Requirements:** R4, R21, R25, R27
 - **Files:** `README.md`, `.github/readme/`, `docs/og.jpg`, `docs/icon.svg`, `RELEASING.md`
-- **Approach:** Export the share picture and both buttons from the prototype. Use the new words and menu paths, and add the picture credit.
+- **Approach:** Export the share picture and both buttons from the prototype. Use the new words and menu paths, and add the picture credit. Keep the three-line apt block and its indent, because `packaging/linux/test_apt.sh` reads it. `RELEASING.md` names each place with a file size.
 - **Test expectation:** none; pictures and text only.
 - **Verification:** No old term from the Words table is in the README. The pictures have the sizes that they replace.
 
@@ -421,7 +427,8 @@ It is separate because it cannot merge until that release is ready: a merge publ
 | Check | Covers |
 |---|---|
 | `uv run --no-project --with PySide6-Essentials==6.12.1 packaging/test_<name>.py` for each test, offscreen | U1 to U5 |
-| `./build-deb.sh`, then `packaging/linux/` tests as its workflow runs them | U6 |
+| `./build-deb.sh`, then `packaging/linux/test_restart.py` | U3, U6 |
+| The command lookup of `packaging/linux/test_apt.sh` on the new README | U10 |
 | The Windows workflow in CI | U6 |
 | `packaging/evidence/evidence.py` at base and head | U8 and all visual rows |
 | Browser tests of `docs/` at 390 and 1440 px, with and without JavaScript | U9 |
@@ -433,7 +440,8 @@ These tests hold old text, positions, colours or structure, so they change with 
 - `packaging/test_update.py`: `ask`, menu items, `AptDialog`.
 - `packaging/test_timelapse.py` and `packaging/test_steady.py`: tooltip, red dot, menu items.
 - `packaging/windows/test_tray.py`: position of the tray drawing.
-- `.github/workflows/windows.yml`: the window title of the first start.
+- `.github/workflows/windows.yml`: the window title of the first start, in two steps.
+- `packaging/linux/test_restart.py`: one exact line of `main`.
 
 A changed test must still prove the function that it proved before (R7).
 
