@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VD6: website</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/desktop.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/look.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/camera.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/around.css">
+<link rel="stylesheet" href="site.css">
+<style>
+  body { margin: 0; background: #b9c4c9; color: #1f2426; font: 15px/1.5 system-ui, sans-serif; }
+  main { padding: 18px 26px 60px; } h2.idea { font: 600 16px/1.45 system-ui, sans-serif; margin: 0 0 14px; } h2.idea span { font-weight: 400; } h2.idea a { color: inherit; } .cap { margin: 18px 0 8px; font-size: 13px; }
+  .compare { display: grid; grid-template-columns: repeat(3, minmax(420px, 1fr)); gap: 26px; min-width: 1320px; } .compare h2 { min-height: 7.4em; }
+  .screen { position: relative; overflow: hidden; border-radius: 6px; box-shadow: 0 0 0 1px #0003; background: #fff; } .screen iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; } .screen.phone { margin-inline: auto; border-radius: 18px; }
+  .images { display: grid; gap: 46px; } .pair { display: grid; grid-template-columns: repeat(2, 640px); gap: 26px; align-items: start; }
+  .fit { width: 640px; height: 336px; position: relative; overflow: hidden; } .fit > .share { transform: scale(.53333); transform-origin: 0 0; }
+  .readme { padding: 22px 28px; border: 1px solid #d1d9e0; border-radius: 6px; background: #fff; color: #1f2328; text-align: center; font: 14px/1.5 system-ui, sans-serif; } .readme.dark { background: #0d1117; color: #f0f6fc; border-color: #3d444d; } .readme p { margin: 14px 0 0; } .readme a { color: #0969da; } .readme.dark a { color: #4493f8; } .readme small { opacity: .8; }
+  .readme .fit { width: 582px; height: 305.5px; } .readme .fit > .share { transform: scale(.485); text-align: left; }
+
+  .share { position: relative; width: 1200px; height: 630px; overflow: hidden; } .share .shot { isolation: isolate; } .share .app-icon { width: 60px; height: 60px; } .share .brand { position: absolute; left: 56px; top: 44px; display: flex; align-items: center; gap: 14px; margin: 0; font-size: 28px; font-weight: 700; } .share .lead { font-size: 26px !important; line-height: 1.45 !important; }
+  .share-work h1 { position: absolute; left: 60px; top: 176px; width: 520px; font-size: 70px; } .share-work .lead { position: absolute; left: 60px; top: 366px; width: 490px; } .share-work .for { position: absolute; left: 60px; top: 520px; color: var(--soft); font-size: 22px; }
+  .share-scroll .cam { border-radius: 0 !important; } .share-scroll .frame img { transform-origin: 0 0; transform: translate(-1.5%, -33%) scale(1.5); } .share-scroll .pane { position: absolute; left: 40px; top: 100px; width: 640px; padding: 40px 44px 44px; border-radius: 9px; background: #0c0f10b3; backdrop-filter: blur(18px); color: #fff; } .share-scroll .brand { position: static; } .share-scroll h1 { font-size: 72px; margin: 26px 0 18px; }
+  .share-layers .stack { position: absolute; left: 40px; top: 128px; width: 532px; display: grid; gap: 10px; } .share-layers .layer { margin: 0; padding: 14px 26px; border-radius: 6px; background: #eef1f2 url(textures/layers.webp) 50% 0 / 900px; color: #14181a; font-size: 21px; font-weight: 700; } .share-layers .layer.on { background-color: #ff7a1f; color: #1f0e03; padding: 24px 26px 28px; font-weight: 400; } .share-layers h1 { font-size: 68px; margin-bottom: 16px; } .share-layers .lead { font-size: 23px !important; }
+  .rb { display: inline-block; text-align: left; line-height: 1.35; } .rb .get { min-height: 66px; padding: 0 20px 0 17px; border-radius: 4px; box-shadow: none; } .rb .get:not(.main) { background: #14181a; color: #eef1f2; box-shadow: inset 0 0 0 1px #6f7a7f; } .rb .get b { font-size: 17px; } .rb .get small { font-size: 13px; opacity: 1; } .rb .get svg { width: 24px; height: 24px; }
+  .rb-layers .get { background-image: url(textures/layers.webp) !important; background-size: 900px !important; background-position: 50% 0 !important; } .rb-layers .get:not(.main) { background-color: #eef1f2; color: #14181a; box-shadow: inset 0 0 0 1px #7c878c; }
+</style>
+</head>
+<body>
+<script type="module">
+import looks from "./directions/round-1.js";
+import { share, readmeButtons } from "./images.js";
+const query = new URLSearchParams(location.search), images = query.get("view") === "images", label = (l) => l.name + (l.wildcard ? " (wildcard)" : "");
+const bar = Object.assign(document.createElement("nav"), { className: "proto-bar" }), main = document.createElement("main");
+bar.setAttribute("aria-label", "Prototype");
+bar.innerHTML = `<a href="index.html" ${images ? "" : 'aria-current="page"'}>Compare</a>${looks.map((l) => `<a href="site.html?look=${l.key}">${label(l)}</a>`).join("")}<a href="index.html?view=images" ${images ? 'aria-current="page"' : ""}>Share image and README</a>`;
+document.body.append(bar, main);
+if (query.has("share")) { document.body.replaceChildren(); document.body.style.background = "none"; share(query.get("share"), document.body); }   // the picture alone, to save it as a file
+else if (query.has("button")) { document.body.replaceChildren(); document.body.style.background = "none"; document.body.innerHTML = readmeButtons(query.get("button")); }
+else if (images) {
+  main.className = "images";
+  for (const l of looks) {
+    const s = document.createElement("section"); s.dataset.ceVariant = l.key;
+    s.innerHTML = `<h2 class="idea">${label(l)}</h2><p class="cap">Share image</p><div class="fit"></div><p class="cap">README on GitHub, light and dark</p><div class="pair">${["light", "dark"].map((t) => `<div class="readme ${t}"><div class="fit"></div><p>${readmeButtons(l.key)}</p><p>A small live camera window for Bambu Lab printers. It floats on top of your other work.<br><a href="#">Try the demo</a> · <a href="#">Install</a> · <a href="#">Use</a> · <a href="#">Configuration</a> · <a href="#">Build</a></p><p><small>Unofficial. Bambu Cam is not affiliated with or endorsed by Bambu Lab.</small></p></div>`).join("")}</div>`;
+    main.append(s); s.querySelectorAll(".fit").forEach((f) => share(l.key, f));
+  }
+} else {
+  main.className = "compare";
+  for (const l of looks) {
+    const s = document.createElement("section"); s.dataset.ceVariant = l.key;
+    s.innerHTML = `<h2 class="idea"><a href="site.html?look=${l.key}">${label(l)}</a>. <span>${l.idea}</span></h2><p class="cap">Laptop, 1440 by 900. You can scroll in it.</p><div class="screen lap"><iframe title="${l.name}, laptop" src="site.html?look=${l.key}&bare" width="1440" height="900"></iframe></div>
+      <p class="cap">Phone, 390 by 844</p><div class="screen phone"><iframe title="${l.name}, phone" src="site.html?look=${l.key}&bare" width="390" height="844"></iframe></div>`;
+    main.append(s);
+  }
+  const fit = () => main.querySelectorAll(".screen").forEach((n) => { const f = n.firstElementChild, k = n.matches(".lap") ? n.parentElement.clientWidth / 1440 : 0.9; f.style.transform = `scale(${k})`; n.style.width = `${f.width * k}px`; n.style.height = `${f.height * k}px`; });
+  addEventListener("resize", fit); fit();
+}
+</script>
+</body>
+</html>

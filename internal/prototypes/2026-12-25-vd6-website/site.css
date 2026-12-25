@@ -1,0 +1,47 @@
+/* What the three directions of VD6 share. Colours come from look.css, and so from DESIGN.md. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-behavior: smooth; }
+.site { margin: 0; background: var(--sheet); color: var(--ink); font: 400 16px/1.6 B612, sans-serif; -webkit-font-smoothing: antialiased; }
+.site :where(h1, h2, h3, p, ol, figure, pre) { margin: 0; }
+.site ::selection { background: var(--ink); color: var(--sheet); }
+.site a { color: inherit; text-underline-offset: .22em; text-decoration-thickness: 1px; } .site a:hover { text-decoration-thickness: 2px; }
+.site h1 { font-size: clamp(38px, 4.7vw, 64px); font-weight: 700; line-height: 1.06; letter-spacing: -.035em; text-wrap: balance; }
+.site h2 { font-size: clamp(24px, 2.3vw, 30px); font-weight: 700; line-height: 1.2; letter-spacing: -.02em; text-wrap: balance; }
+.site h3 { font-size: 18px; font-weight: 700; line-height: 1.35; }
+.site .lead { font-size: 18px; line-height: 1.55; } .site .quiet { color: var(--soft); }
+.site code { font: .92em/1.55 "B612 Mono", monospace; letter-spacing: -.03em; } .site .file { white-space: nowrap; }
+.site b { font-weight: 700; } .site p { text-wrap: pretty; }
+
+.top { display: flex; align-items: center; justify-content: space-between; height: 60px; font-size: 15px; }
+.top .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; text-decoration: none; } .top .app-icon { width: 34px; height: 34px; margin-left: -2px; }
+.top nav { display: flex; align-items: center; gap: 20px; } .top nav a { text-decoration: none; padding: 7px 0; } .top nav a:hover { text-decoration: underline; }
+.top .star { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px !important; border-radius: 3px; box-shadow: inset 0 0 0 1px var(--edge); } .top .star:hover { background: var(--hover); text-decoration: none !important; } .top .star svg { width: 16px; height: 16px; }
+
+.get { display: inline-flex; align-items: center; gap: 11px; min-height: 56px; padding: 0 15px 0 13px; white-space: nowrap; border-radius: 3px; line-height: 1.35; text-decoration: none !important; box-shadow: inset 0 0 0 1px var(--edge); }
+.get:hover { background: var(--hover); } .get svg { width: 22px; height: 22px; flex: none; } .get b { display: block; font-size: 15px; } .get small { display: block; font-size: 12px; }
+.get.main { background: var(--now); color: var(--on-now); box-shadow: none; } .get.main:hover { background: var(--now-hover); }
+.downloads { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.shell { position: relative; margin-top: 10px; } .shell pre { padding: 14px 16px; border-radius: 3px; background: var(--well); color: var(--ink); box-shadow: inset 0 0 0 1px var(--edge); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.copy { height: 34px; margin-top: 8px; padding: 0 14px; border: 0; border-radius: 3px; background: none; color: inherit; box-shadow: inset 0 0 0 1px var(--edge); font: 400 14px B612, sans-serif; cursor: pointer; min-width: 78px; } .copy:hover { background: var(--hover); }
+.site ol { padding-left: 1.5em; } .site li + li { margin-top: 8px; } .site li::marker { font-weight: 700; }
+.step > div { display: grid; gap: 13px; min-width: 0; max-width: 66ch; } .step ol { min-width: 0; }
+.film { display: block; } .film video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 3px; background: var(--screen); } .film figcaption { margin-top: 7px; font-size: 13px; color: var(--soft); }
+.notice .toast { max-width: 100%; }
+footer { font-size: 14px; } footer .links { display: flex; flex-wrap: wrap; gap: 0 20px; } footer .links a { padding: 5px 0; }
+
+/* the demo: the camera window of the app, on a page instead of a desktop */
+.demo.desktop { background: none; overflow: visible; container-type: normal; pointer-events: none; }
+.demo :is(.paper, .dialog, .again.second) { display: none !important; }
+.demo :is(.cam, .again) { pointer-events: auto; } .demo .cam { touch-action: pan-y pinch-zoom; aspect-ratio: auto; text-align: left; }
+.demo.cw .cam.glide { transition: width .34s ease-out, height .34s ease-out, left .34s ease-out, top .34s ease-out; }
+.site .demo .again { left: auto; right: 24px; bottom: 24px; height: 44px; padding: 0 16px !important; border-radius: 3px; background: var(--sheet) !important; color: var(--ink) !important; box-shadow: inset 0 0 0 1px var(--edge), 0 12px 28px -4px #0007; font: 700 14px B612, sans-serif; }
+
+.demo .cam[data-solid=true] { cursor: default; }
+
+.proto-say { position: fixed; z-index: 99; left: 16px; bottom: 16px; max-width: calc(100vw - 32px); margin: 0 !important; padding: 10px 14px; border-radius: 6px; background: #1a5fd0; color: #fff; font: 13px/1.4 system-ui, sans-serif; overflow-wrap: anywhere; }
+.proto-bar { position: relative; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 5px 12px; padding-right: 250px; background: #fff; color: #222; border-bottom: 1px solid #ccc; font: 600 13px/1 system-ui, sans-serif; }
+.proto-bar a { padding: 8px 11px; border-radius: 6px; text-decoration: none !important; color: #222; } .proto-bar a[aria-current] { background: #222; color: #fff; } .proto-bar a:focus-visible { outline: 2px solid #1a5fd0 !important; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .site *, .site *::before, .site *::after { transition: none !important; } }
+@media (max-width: 959px) { .demo .cam [data-do=pin] { display: none; } .downloads .get { width: 100%; } .top nav { gap: 16px; } .site .lead { font-size: 17px; } .proto-bar { padding-right: 12px; } }

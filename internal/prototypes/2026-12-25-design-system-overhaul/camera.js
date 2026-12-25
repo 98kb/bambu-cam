@@ -62,7 +62,7 @@ export class CameraDesktop extends Desktop {
     if (w.status === "finished") this.el.style.setProperty("--pct", 100);
     this.cam.setAttribute("aria-label", ["Bambu Cam", w.state, w.timeleft && w.status !== "failed" ? w.timeleft : ""].filter(Boolean).join(", "));
     this.cam.querySelectorAll(".heat").forEach((n) => n.classList.toggle("hot", w.hot));
-    const large = s.width >= 700;
+    const { large } = this;
     for (const [what, text, keys] of [["light", "Chamber light"], ["pin", "Keep on top"], ["size", large ? "Make smaller" : "Make larger", "+ and −"], ["close", "Hide to tray", "Esc"]])
       this.cam.querySelectorAll(`[data-do=${what}]`).forEach((b) => {
         b.setAttribute("aria-label", text); b.title = keys ? `${text} (${keys})` : text;
@@ -106,9 +106,10 @@ export class CameraDesktop extends Desktop {
     this.set({ width });
   }
   /** Large, and back to the same place and size as before, if nobody moved the window. */
+  get large() { return this.state.width >= 700; }
   toggleSize() {
     const { width } = this.state;
-    if (width < 700) {
+    if (!this.large) {
       const from = { ...this.pos, width };
       this.resize(960, true);
       this.home = { from, at: { ...this.pos } };
