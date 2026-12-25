@@ -1,4 +1,4 @@
-// The app icon and the tray icon of each direction, and the ones of today.
+// The app icon and the tray icon, signed off in VD5: "layer". The other drawings are the ones of before, and the rejected ones that the VD5 page still shows.
 // An app icon has two drawings, as today: a full one, and a small one for 16 to 48 px.
 // A tray icon is drawn on whole pixels for each size, so that its edges are sharp.
 

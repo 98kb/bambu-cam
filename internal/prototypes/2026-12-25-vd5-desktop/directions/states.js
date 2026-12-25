@@ -1,8 +1,8 @@
 // Every state of the surfaces around the desktop, for the pages Compare and All states.
 import { Prefs, Panel, NEW } from "../../2026-12-25-design-system-overhaul/settings.js";
-import { appIcon, glyph, trayIcon, TRAY_SIZES } from "./icons.js";
-import { toast, asked, silent, world, PICS } from "./around.js";
-import { events, GROUPS, STATES, tip, question, INSTALLER, ENTRY } from "./words.js";
+import { appIcon, glyph, trayIcon, TRAY_SIZES } from "../../2026-12-25-design-system-overhaul/icons.js";
+import { toast, silent, world } from "../../2026-12-25-design-system-overhaul/around.js";
+import { events, asked, GROUPS, STATES, tip, INSTALLER, ENTRY } from "../../2026-12-25-design-system-overhaul/words.js";
 
 const node = (html, cls = "") => Object.assign(document.createElement("div"), { className: cls, innerHTML: html });
 const SHOT = new URL("../../2026-12-25-design-system-overhaul/pictures/", import.meta.url).href;

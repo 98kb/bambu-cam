@@ -1,5 +1,5 @@
-// What Bambu Cam says around the desktop. The states follow Alerts, Watch, Saver, Updates and App.ask_print in bambu_cam.py.
-import { NEW } from "../../2026-12-25-design-system-overhaul/settings.js";
+// What Bambu Cam says around the desktop, signed off in VD5. The look uses says.state; the VD5 page still shows the other two. The states follow Alerts, Watch, Saver, Updates and App.ask_print in bambu_cam.py.
+import { NEW } from "./settings.js";
 
 export const COMMAND = "sudo apt update && sudo apt upgrade";
 export const STATES = { live: "Live", clip: "Timelapse is running", none: "No connection", hidden: "Hidden, camera not in use" };
@@ -69,3 +69,9 @@ export const INSTALLER = {
 };
 export const ENTRY = { name: "Bambu Cam", generic: "3D Printer Camera", comment: "Live camera window for Bambu Lab printers", keywords: "bambu; 3d; printer; print; camera; timelapse; stream;",
   package: ["Live camera window for Bambu Lab printers", "It stays on top of your work, makes a timelapse of each print, and tells you when a print needs you.", "For X1, P1 and A1 printers. Unofficial: not made or endorsed by Bambu Lab."] };
+
+export const load = (n) => `<p class="run"><i class="lamp"></i>Downloading… <span class="nums">${n}%</span></p><div class="load" role="progressbar" aria-label="Download" aria-valuenow="${n}"><b style="width:${Math.max(4, n)}%"></b></div>`;
+const buttons = (list) => list.map(([act, label, kind = "plain"]) => `<button type="button" class="${{ main: "go", edge: "edge", plain: "cancel" }[kind]}" data-act="u-${act}">${label}</button>`).join("");
+const command = (copied) => `<div class="command"><input class="nums" readonly aria-label="Command" value="${COMMAND.replace("&&", "&amp;&amp;")}"><button type="button" class="go" data-act="u-copy">${copied ? "Copied" : "Copy"}</button></div>`;
+/** The parts of an update question. Each direction puts them in its own place. */
+export const asked = (kind, { clip, percent, copied }) => { const q = question(kind, clip); return { ...q, load: q.load && load(percent), command: q.command && command(copied), actions: buttons(q.buttons), red: q.red && `<p class="red" role="alert">${q.red}</p>` }; };

@@ -1,21 +1,15 @@
-// The desktop of the settings, with what is around the camera window: tray icon, notifications, updates and the installer.
+// Around the camera window, signed off in VD5: tray icon, notifications, updates and the installer. It extends the desktop of the settings.
+// The VD5 page still shows two rejected directions with this file; only they use look.ask, look.crop false, and update "own" or "picture".
 // A direction supplies: icon (icons.js), says (words.js), crop, and update: "own" | "page" | "picture", the place of the update questions.
-import { MenuDesktop, NEW, VERSION, world as before } from "../../2026-12-25-design-system-overhaul/settings.js";
-import { OPTIONS } from "../../2026-12-25-design-system-overhaul/desktop.js";
-import { icon } from "../../2026-12-25-design-system-overhaul/desktop.js";
+import { MenuDesktop, NEW, VERSION, world as before } from "./settings.js";
+import { icon } from "./desktop.js";
 import { appIcon, trayIcon } from "./icons.js";
-import { events, tip, question, COMMAND } from "./words.js";
+import { events, tip, question, asked, COMMAND } from "./words.js";
 
 export const world = { ...before, system: "windows", bar: "dark", version: VERSION, percent: 0, check: "works", started: false, broken: false };
-const HOME = new URL("../../2026-12-25-design-system-overhaul/pictures/", import.meta.url).href;
+const HOME = new URL("pictures/", import.meta.url).href;
 export const PICS = { entry: "entry-level.jpg", failed: "failed-print.jpg", dark: "dark-chamber.jpg", pale: "pale-print.jpg" };
 const RUNNING = ["printing", "preparing", "paused", "suspected", "detached"];
-
-export const load = (n) => `<p class="run"><i class="lamp"></i>Downloading… <span class="nums">${n}%</span></p><div class="load" role="progressbar" aria-label="Download" aria-valuenow="${n}"><b style="width:${Math.max(4, n)}%"></b></div>`;
-const buttons = (list) => list.map(([act, label, kind = "plain"]) => `<button type="button" class="${{ main: "go", edge: "edge", plain: "cancel" }[kind]}" data-act="u-${act}">${label}</button>`).join("");
-const command = (copied) => `<div class="command"><input class="nums" readonly aria-label="Command" value="${COMMAND.replace("&&", "&amp;&amp;")}"><button type="button" class="go" data-act="u-copy">${copied ? "Copied" : "Copy"}</button></div>`;
-/** The parts of an update question. Each direction puts them in its own place. */
-export const asked = (kind, { clip, percent, copied }) => { const q = question(kind, clip); return { ...q, load: q.load && load(percent), command: q.command && command(copied), actions: buttons(q.buttons), red: q.red && `<p class="red" role="alert">${q.red}</p>` }; };
 
 /** A notification as the desktop draws it: only the words, the picture and the icon are ours. */
 export function toast(look, id, { system, job = "Benchy", n = 58, theme }) {

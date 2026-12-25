@@ -2,7 +2,7 @@
 .menus .again:not([data-do=show]) { display: none; } .menus .again { left: 50%; translate: -50%; bottom: 46%; }
 .shell { position: absolute; inset: 0 0 auto; height: 30px; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 0 14px; background: #1b2023; color: #eef1f2; font: 13px system-ui, sans-serif; }
 .shell .tray { width: 30px; height: 26px; display: grid; place-items: center; border-radius: 4px; position: relative; } .shell .tray:hover { background: #ffffff24; } .shell .tray:focus-visible { outline: 2px solid #fff !important; outline-offset: -2px !important; }
-.shell .tray svg { width: 18px; height: 18px; fill: #f0f0f0; } .shell .tray.clip::after { content: ""; position: absolute; right: 4px; bottom: 3px; width: 7px; height: 7px; border-radius: 50%; background: #eb4034; box-shadow: 0 0 0 1.5px #1b2023; }  /* the tray icon of today; VD5 owns it */
+.shell .tray svg { width: 18px; height: 18px; fill: #f0f0f0; } .shell .tray.clip::after { content: ""; position: absolute; right: 4px; bottom: 3px; width: 7px; height: 7px; border-radius: 50%; background: #eb4034; box-shadow: 0 0 0 1.5px #1b2023; }  /* the tray icon before VD5; around.js replaces it */
 
 /* --- menus --- */
 .menu { position: absolute; z-index: 20; min-width: 216px; padding: 4px; border-radius: 6px; background: var(--sheet); color: var(--ink); box-shadow: 0 0 0 1px var(--edge), 0 10px 24px -2px #0006; outline: 0 !important; font-size: 13px; line-height: 1; cursor: default; }

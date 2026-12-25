@@ -1,5 +1,6 @@
-// The look of Bambu Cam, signed off in VD1, with the camera window from VD2, the first run from VD3 and the settings from VD4. DESIGN.md has the rules.
+// The look of Bambu Cam, signed off in VD1, with the camera window from VD2, the first run from VD3 the settings from VD4 and the desktop around it from VD5. DESIGN.md has the rules.
 import { lamp, heat, flag, head, bar, nothing } from "./camera.js";
+import { says, asked } from "./words.js";
 
 export const corners = (h) => `
   <p class="tag at-tl shut">${lamp}${h.text("glance")}</p>
@@ -8,7 +9,7 @@ export const corners = (h) => `
   ${flag(h)}${nothing(h)}${bar}${head}`;
 // VD4, In the window: a right-click opens the settings in the camera window; the tray menu is short.
 const PAGES = [["window", "Window"], ["timelapse", "Timelapse"], ["alerts", "Alerts"], ["program", "Bambu Cam"]];
-const inside = (h, desk) => {
+export const inside = (h, desk) => {
   const s = desk.state || { width: 480, pin: true }, near = [320, 480, 960].find((px) => Math.abs(px - s.width) < 20), page = h.p.view === "watcher" ? "alerts" : h.p.page;
   const now = (desk.now || []).filter((i) => i.alarm || page === "window").map((i) => (i.alarm ? `<p class="strip red"><span>${i.alarm}</span><button type="button" data-act="dismiss">Not a failure</button></p>` : `<p class="strip"><span>${i.value || i.label.replace("…", "")}</span>${i.off ? "" : h.act(i.id, i.value ? i.label : "Update…")}</p>`)).join("");
   const body = {
@@ -23,6 +24,17 @@ const inside = (h, desk) => {
     <div class="page">${h.p.view === "watcher" ? h.watcher() : `${h.title(PAGES.find(([k]) => k === page)[1])}${now ? `<div class="strips">${now}</div>` : ""}<div class="body">${body()}</div><div class="actions">${page === "window" ? h.act("close", "Hide to tray", "cancel hide") : ""}<i></i><button type="button" class="cancel" data-act="cancel">Done</button></div>`}</div>`;
 };
 
+// VD5, In the layers: an update has a page in the settings, so no other window is left.
+const withUpdates = (h, desk) => {
+  const page = inside(h.p.view === "update" ? { ...h, p: { ...h.p, view: "main", page: "program" } } : h, desk);
+  if (h.p.view !== "update") {   // the state of an update is on its page too, not only on the first page
+    const now = h.w.system && h.p.page === "program" && h.p.view === "main" && h.p.checked !== "new" && desk.now?.find((i) => i.id === "update");
+    return now ? page.replace('<div class="body">', `<div class="strips"><p class="strip"><span>${now.label.replace("…", "")}</span>${now.off ? "" : h.act("update", "Update…")}</p></div><div class="body">`) : page;
+  }
+  const q = asked(h.p.up, { clip: h.p.clip, percent: h.w.percent, copied: h.p.copied });
+  return page.replace(/<div class="page">[\s\S]*$/, `<div class="page update-page">${h.title(q.title)}<div class="body">${q.red || ""}${q.text ? `<p>${q.text}</p>` : ""}${q.load || ""}${q.command || ""}</div><div class="actions"><i></i>${/u-later|u-release/.test(q.actions) ? "" : '<button type="button" class="cancel" data-act="cancel">Back</button>'}${q.actions.replace(">Close<", ">Back<")}</div></div>`);
+};
+
 export default {
   id: "bambu", family: "cw cw-corners",
   camera: corners,
@@ -33,6 +45,7 @@ export default {
     <div class="ask">${h.title}<div class="grid">${h.printer}${h.code}${h.hint}</div>${h.error}${h.later}
     <div class="actions">${h.search}<i></i>${h.save}${h.cancel}${h.go}</div></div>
     ${h.pane}`,
-  settingsKey: "inside", settings: true, flip: true, panel: inside,
+  settingsKey: "inside", settings: true, flip: true, panel: withUpdates,
+  icon: "layer", says: says.state, crop: true, update: "page", art: "stack",
   items: (r, tray) => [...r.now(), r.show(tray), r.settings(), r.printer(), r.sep, r.quit()],
 };
