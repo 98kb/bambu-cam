@@ -10,6 +10,7 @@ colors:
   glass: "#0c0f10b3"
   track: "#0c0f10cc"
   outline: "#0c0f10"
+  edge-line: "#ffffff2e"
   on-picture: "#ffffff"
   on-picture-soft: "#ffffffd9"
   screen: "#0a0c0d"
@@ -85,7 +86,7 @@ components:
 
 # Design System: Bambu Cam
 
-These rules come from the VD1 sign-off: `internal/prototypes/2026-12-25-vd1-look/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
+These rules come from two sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, and the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
 
 ## Overview
 
@@ -124,7 +125,7 @@ B612 is a typeface made for cockpit screens. It stays clear at small sizes. Use 
 ## Layout
 
 - Tags sit 8 px from the sides and the top of the picture.
-- Each fact has a fixed corner. The exact places in the camera window are settled in VD2.
+- In the camera window, each fact has a fixed corner. Top left: the state and the job. Top right: the buttons. Bottom left: the percent and the time left. Bottom right: the temperatures.
 - A dialog has one sheet: title, one line of explanation, then the form on the left and the picture on the right. Buttons are at the bottom, with the main button at the far right.
 - Leave 13 px between fields, 18 px between groups, and 22 px at the sides of the sheet.
 - Do not divide a sheet with lines or boxes.
@@ -134,6 +135,7 @@ B612 is a typeface made for cockpit screens. It stays clear at small sizes. Use 
 Depth comes from one soft shadow under a floating window. Nothing inside a window has a shadow.
 
 - **Camera window:** `0 1px 3px #0005, 0 12px 28px -4px #0007`.
+- **Edge line:** a 1 px `edge-line` inside the edge of the camera window. It separates a dark picture from a dark desktop.
 - **Dialog:** the desktop draws the frame and the shadow.
 - **Glass:** a 12 px blur of the picture, then the `glass` colour. No shine, no bright rim, no lens effect.
 
@@ -150,13 +152,16 @@ Depth comes from one soft shadow under a floating window. Nothing inside a windo
 Dark glass, 24 px high, with white text. Buttons in a tag are 28 px wide and get a lighter background on hover.
 
 ### Progress bar
-It lies on the lower edge of the picture: white for the finished part, `track` for the rest, and a 10 px orange tip with a 2 px dark line before it. It is 5 px high at rest and 11 px on hover.
+It lies on the lower edge of the picture: white for the finished part, `track` for the rest, and a 10 px orange tip with a 2 px dark line before it. It is 5 px high at rest and 11 px on hover. The tip is grey (`screen-soft`) when the print is paused or failed, because nothing happens now.
 
 ### Print head
-A small orange print head with a round fan and a pointed nozzle, 22 by 24 px, with a dark outline. It stands on the progress tip at rest and goes away on hover. It is the one playful detail, so do not add faces, movement or other characters. It is not on the picture when there is no connection.
+A small orange print head with a round fan and a pointed nozzle, 22 by 24 px, with a dark outline. It stands on the progress tip at rest and goes away on hover. It is the one playful detail, so do not add faces, movement or other characters. It is grey when the print is paused. It is not on the picture when the print failed, or when there is no print or no connection.
 
 ### Live light
-An orange square when the picture is live. A white outline when there is no connection.
+An orange square with a 1 px `outline` line around it when the picture is live. A white outline when there is no connection.
+
+### Failed print
+The state tag is solid `alert` red, with white text: "Failed at 58%".
 
 ### Failure message
 Solid red, 30 px high, with a white button in it. It is always visible until the user answers it or the failure ends.
@@ -184,6 +189,8 @@ One name for each thing, in the window, menus, notifications and website.
 |---|---|
 | Printing, Preparing, Paused, Finished, Idle | |
 | Failed | Error |
+| Connecting… | Detecting printer… |
+| Live (a picture, but no print data) | LIVE |
 | No connection | Offline |
 | Possible spaghetti, Possible detached part | Failure detected |
 | Not a failure | Dismiss |

@@ -7,7 +7,8 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../2026-12-25-design-system-overhaul/desktop.css">
 <link rel="stylesheet" href="../2026-12-25-design-system-overhaul/look.css">
-<link rel="stylesheet" href="camera.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/camera.css">
+<link rel="stylesheet" href="directions/round-1.css">
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto auto 1fr; background: #fff; color: #222; font: 13px/1.3 system-ui, sans-serif; }
@@ -42,9 +43,10 @@
 <main></main>
 <script type="module">
 import { OPTIONS } from "../2026-12-25-design-system-overhaul/desktop.js";
-import { CameraDesktop, Still, STATUSES, WHY, defaults } from "./camera.js";
+import { CameraDesktop, Still, STATUSES, WHY, defaults as shared } from "../2026-12-25-design-system-overhaul/camera.js";
 import round1 from "./directions/round-1.js";
 
+const defaults = { ...shared, finish: "clean", line: true };
 const looks = round1, main = document.querySelector("main"), nav = document.querySelector("nav"), set = document.querySelector(".set");
 const query = new URLSearchParams(location.search);
 const state = { ...defaults, ...JSON.parse(sessionStorage.vd2 || "{}") };
@@ -56,6 +58,7 @@ if (view !== "all" && !looks.some((l) => l.key === view)) view = "all";
 const label = (l) => l.name + (l.wildcard ? " (wildcard)" : "");
 const keep = (s) => { Object.assign(state, s, { dismissed: false }); sessionStorage.vd2 = JSON.stringify(state); panel(); };
 function panel() {
+  for (const d of desktops) Object.assign(d.el.dataset, { finish: state.finish, line: state.line ? "on" : "off" });
   for (const f of set.querySelectorAll("[name]")) if (f.type === "checkbox") f.checked = state[f.name]; else f.value = f.name === "width" ? [240, 320, 480, 960].reduce((a, b) => Math.abs(b - state.width) < Math.abs(a - state.width) ? b : a) : state[f.name];
   set.querySelector("[name=why]").disabled = state.status !== "offline";
 }
@@ -98,6 +101,7 @@ set.oninput = ({ target: f }) => {
   keep(change);
   if (["width", "theme"].includes(f.name) && desktops[0]?.still) return open();
   desktops.forEach((d) => { const mine = { ...change }; d.fixed?.forEach((k) => delete mine[k]); d.set(mine); });
+  panel();
 };
 addEventListener("resize", () => { const d = desktops[0]; if (d && !d.still) { d.keepIn(); d.place(); } });
 open();

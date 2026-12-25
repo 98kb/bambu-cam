@@ -7,6 +7,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="desktop.css">
 <link rel="stylesheet" href="look.css">
+<link rel="stylesheet" href="camera.css">
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; height: 100dvh; min-width: 1180px; display: grid; grid-template-rows: auto 1fr; background: #fff; color: #222; font: 13px/1.3 system-ui, sans-serif; }
@@ -22,16 +23,18 @@
 <div class="set">
   <label>Picture <select name="picture"></select></label>
   <label>Print <select name="status"></select></label>
+  <label>Reason <select name="why"></select></label>
   <label>Progress <input type="range" name="percent" min="1" max="99"></label>
   <label>Dialog <select name="step"></select></label>
   <label>Desktop <select name="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
-  <label>Window <select name="width"><option value="240">Smallest</option><option value="480">Medium</option><option value="800">Large</option></select></label>
+  <label>Window <select name="width"><option value="240">Smallest</option><option value="320">Small</option><option value="480">Medium</option><option value="960">Large</option></select></label>
   <label><input type="checkbox" name="light"> Chamber light</label>
   <label><input type="checkbox" name="keep"> Keep controls open</label>
 </div>
 <main></main>
 <script type="module">
-import { Desktop, OPTIONS, defaults } from "./desktop.js";
+import { OPTIONS } from "./desktop.js";
+import { CameraDesktop, STATUSES, WHY, defaults } from "./camera.js";
 import look from "./look.js";
 
 const state = { ...defaults, ...JSON.parse(sessionStorage.shared || "{}") };
@@ -39,16 +42,17 @@ const query = new URLSearchParams(location.search);
 for (const [k, v] of query) if (k in state) state[k] = typeof state[k] === "boolean" ? v === "1" : typeof state[k] === "number" ? +v : v;
 document.body.classList.toggle("bare", query.has("bare"));  // only the product, for a comparison with Qt
 const set = document.querySelector(".set");
-for (const key of ["picture", "status", "step"]) set.querySelector(`[name=${key}]`).innerHTML = Object.entries(OPTIONS[key]).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+for (const [key, all] of [["picture", OPTIONS.picture], ["status", STATUSES], ["why", WHY], ["step", OPTIONS.step]]) set.querySelector(`[name=${key}]`).innerHTML = Object.entries(all).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
 function panel(s) {
+  set.querySelector("[name=why]").disabled = s.status !== "offline";
   sessionStorage.shared = JSON.stringify({ ...s, dismissed: false });
-  for (const f of set.querySelectorAll("[name]")) if (f.type === "checkbox") f.checked = s[f.name]; else f.value = f.name === "width" ? [240, 480, 800].reduce((a, b) => Math.abs(b - s.width) < Math.abs(a - s.width) ? b : a) : s[f.name];
+  for (const f of set.querySelectorAll("[name]")) if (f.type === "checkbox") f.checked = s[f.name]; else f.value = f.name === "width" ? [240, 320, 480, 960].reduce((a, b) => Math.abs(b - s.width) < Math.abs(a - s.width) ? b : a) : s[f.name];
 }
 const el = document.createElement("div");
 document.querySelector("main").append(el);
-const desktop = new Desktop(el, look, state, panel);
+const desktop = new CameraDesktop(el, look, state, panel);
 panel(desktop.state);
-set.oninput = ({ target: f }) => desktop.set({ [f.name]: f.type === "checkbox" ? f.checked : ["percent", "width"].includes(f.name) ? +f.value : f.value });
+set.oninput = ({ target: f }) => f.name === "width" ? desktop.resize(+f.value, true) : desktop.set({ [f.name]: f.type === "checkbox" ? f.checked : ["percent", "width"].includes(f.name) ? +f.value : f.value });
 </script>
 </body>
 </html>

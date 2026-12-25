@@ -10,9 +10,8 @@
 .look-bambu :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .look-bambu .i { width: 16px; height: 16px; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
 .look-bambu .lamp { width: 7px; height: 7px; flex: none; background: var(--now); }
-.look-bambu[data-status=offline] .lamp { background: none; box-shadow: inset 0 0 0 1.5px #fff; }
 
-/* camera window */
+/* camera window: tags and buttons. camera.css has the rest. */
 .look-bambu .cam { border-radius: 6px; box-shadow: 0 1px 3px #0005, 0 12px 28px -4px #0007; font-size: 12px; line-height: 1; color: #fff; }
 .look-bambu .cam :focus-visible { outline-color: #fff; outline-offset: -2px; }
 .look-bambu .ui { overflow: hidden; }
@@ -21,30 +20,11 @@
 .look-bambu .cam .job { color: #ffffffd9; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
 
 .look-bambu .tag { position: absolute; height: 24px; padding: 0 9px; display: flex; align-items: center; gap: 8px; border-radius: 3px; background: var(--glass); backdrop-filter: blur(12px); }
-.look-bambu :is(.rest, .tl) { left: 8px; top: 8px; } .look-bambu .tl { max-width: calc(100% - 144px); }
-.look-bambu .tools { right: 8px; top: 8px; padding: 0; gap: 0; overflow: hidden; }
+.look-bambu .tools { padding: 0; gap: 0; overflow: hidden; }
 .look-bambu .tools button { width: 28px; height: 24px; display: grid; place-items: center; color: #ffffffd9; } .look-bambu .tools button:hover { background: #ffffff33; color: #fff; }
 .look-bambu .tools [aria-pressed=true] .body { fill: currentColor; }
-.look-bambu .bl { left: 8px; bottom: 19px; gap: 11px; } .look-bambu .br { right: 8px; bottom: 19px; gap: 4px; }
-.look-bambu .br .i { width: 13px; height: 13px; } .look-bambu .br .i-bed { margin-left: 7px; }
-.look-bambu .rest { transition: opacity .12s linear; } .look-bambu .open { opacity: 0; visibility: hidden; transition: opacity .12s linear, visibility .12s; }
 
-.look-bambu .scale { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--track); transition: height .14s ease-out; }
-.look-bambu .scale b { position: absolute; inset: 0 auto 0 0; width: calc(var(--pct) * 1%); min-width: 14px; background: #fff; }
-.look-bambu .scale b::after { content: ""; position: absolute; inset-block: 0; right: 0; width: 10px; background: var(--now); box-shadow: -2px 0 var(--outline); }
-.look-bambu .head { position: absolute; width: 22px; height: 24px; bottom: 1px; left: clamp(-1px, var(--pct) * 1% - 16px, 100% - 21px); fill: var(--now); transition: opacity .12s linear, translate .14s ease-out; }
-.look-bambu .head .edge { fill: var(--outline); stroke: var(--outline); stroke-width: 3; stroke-linejoin: round; } .look-bambu .head .fan { fill: var(--outline); }
-.look-bambu[data-status=finished] .scale b { width: 100%; } .look-bambu[data-status=finished] .head { left: calc(100% - 21px); }
-.look-bambu[data-status=offline] :is(.scale, .head, .br) { display: none; }
-
-.look-bambu .flag { display: none; position: absolute; left: 8px; bottom: 32px; height: 30px; align-items: center; gap: 14px; padding: 0 3px 0 11px; border-radius: 3px; background: var(--alert); color: var(--on-alert); font-weight: 700; white-space: nowrap; }
-.look-bambu[data-status=suspected] .flag { display: flex; }
 .look-bambu .dismiss { height: 24px; padding: 0 10px; border-radius: 2px; background: #fff; color: #8a0d06; font-weight: 700; } .look-bambu .dismiss:hover { background: #ffe1de; }
-
-.look-bambu .cam:is(:hover, :focus-within, .keep) :is(.rest, .head) { opacity: 0; } .look-bambu .cam:is(:hover, :focus-within, .keep) .head { translate: 0 6px; }
-.look-bambu .cam:is(:hover, :focus-within, .keep) .open { opacity: 1; visibility: visible; }
-.look-bambu .cam:is(:hover, :focus-within, .keep) .scale { height: 11px; } .look-bambu .cam:is(:hover, :focus-within, .keep) .flag { bottom: 49px; }
-@container (max-width: 400px) { .look-bambu .cam :is(.job, .br), .look-bambu .tools :is([data-do=pin], [data-do=size]) { display: none; } .look-bambu .flag { left: 6px; font-size: 11px; gap: 9px; } }
 
 /* dialog */
 .look-bambu .dialog { width: 580px; padding: 20px 22px 18px; border-radius: 6px; background: var(--sheet); color: var(--ink); box-shadow: 0 1px 3px #0005, 0 20px 48px -6px #0008; font-size: 13px; line-height: 1.5; }

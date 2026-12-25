@@ -1,8 +1,8 @@
-/* VD2, shared by all directions. Colours, tags and buttons come from the signed-off look. */
+/* The camera window, signed off in VD2: Four corners. Colours, tags and buttons come from look.css. */
 .cw .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .cw .cam { left: 0; top: 0; transition: none; } .cw .cam.glide { transition: width .22s ease-out, left .22s ease-out, top .22s ease-out; }
 .cw .cam::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
-.cw[data-line=on] .cam::after { box-shadow: inset 0 0 0 1px #ffffff2e; }
+.cw .cam::after { box-shadow: inset 0 0 0 1px #ffffff2e; }
 .cw .cam:focus-visible { outline: 0; } .cw .cam:focus-visible::after { box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px var(--outline); }
 .cw .cam button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; } .cw .cam :is(.dismiss, .fix):focus-visible { outline-color: var(--outline); }
 
@@ -10,9 +10,6 @@
 .cw .frame { background: var(--screen); }
 .cw[data-status=connecting] .frame :is(img, video) { visibility: hidden; }
 .cw[data-status=lost] .frame :is(img, video) { filter: grayscale(1) brightness(.55); }
-.cw .frame::before, .cw .frame::after { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
-.cw:is([data-finish=shade], [data-finish=grain]):not([data-status=offline], [data-status=connecting]) .frame::before { content: ""; background: linear-gradient(#0000 82%, #00000038), linear-gradient(#00000038, #0000 18%), radial-gradient(farthest-corner, #0000 45%, #00000070); }
-.cw[data-finish=grain]:not([data-status=offline], [data-status=connecting]) .frame::after { content: ""; opacity: .11; mix-blend-mode: overlay; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='1' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='128' height='128' filter='url(%23n)'/%3E%3C/svg%3E"); }
 
 /* at rest and open: hover, or keyboard focus */
 .cw .more { opacity: 0; } .cw .cam :is(.more, .shut) { transition: opacity .12s linear; }
@@ -25,7 +22,6 @@
 .cw .cam :is(.about, .model) { color: #ffffffd9; } .cw .cam :is(.about, .job) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
 .cw .cam .retry { font-family: "B612 Mono", monospace; letter-spacing: -.03em; }
 .cw .tag.nums { gap: 11px; } .cw .heat { display: inline-flex; align-items: center; gap: 4px; } .cw .heat + .heat { margin-left: 3px; } .cw .heat .i { width: 13px; height: 13px; } .cw .heat.hot .body { fill: currentColor; }
-@container (max-width: 400px) { .look-bambu.cw .cam .job { display: block; } .look-bambu.cw .tools :is([data-do=pin], [data-do=size]) { display: grid; } }  /* round 1 of the look hid two controls here */
 .cw .tools button[hidden] { display: none !important; }
 
 /* status */
@@ -57,40 +53,9 @@
 
 .note { position: absolute; z-index: 9; left: 24px; bottom: 24px; padding: 10px 14px !important; border-radius: 8px; background: #1f2426; color: #fff; font: 14px/1.4 system-ui, sans-serif; }
 
-/* 1. Four corners */
+/* four corners */
 .cw-corners .at-tl.more { max-width: calc(100% - 134px); } .cw-corners[data-data=no] .at-tl.more { max-width: calc(100% - 106px); }
 @container (max-width: 300px) { .cw-corners :is(.temps, .about) { display: none !important; } }
 @container (max-width: 400px) { .cw-corners .cam .about { font-size: 12px; } }
-
-/* 2. One card */
-.cw-card .card { height: auto; display: grid; gap: 0; padding: 4px 9px 5px; max-width: calc(100% - 16px); }
-.cw-card .card p { display: flex; align-items: center; gap: 8px; height: 19px; min-width: 0; } .cw-card .card p:not(:has([data-t]:not(:empty))) { display: none; }
-.cw-card .card .model { margin-left: auto; padding-left: 14px; } .cw-card .card .jobline { max-width: 230px; } .cw-card .card .temps { gap: 8px; }
-.cw-card .msg { top: 8px; bottom: auto; } .cw-card:is([data-status=suspected], [data-status=detached]) .at-tl { top: 44px; }
-@container (max-width: 300px) { .cw-card .jobline { display: none !important; }
-  .cw-card:is([data-status=suspected], [data-status=detached]) .at-tl { top: 66px; } .cw-card:is([data-status=suspected], [data-status=detached]) .card :is(p:first-child, .temps) { display: none; }
-  .cw-card:is([data-status=suspected], [data-status=detached]) .card { height: 24px; padding-block: 2px; } }
-
-/* 3. Frame (wildcard) */
-.cw-frame .ring { position: absolute; inset: 0; width: 100%; height: 100%; }
-.cw-frame .ring rect { x: 2.5px; y: 2.5px; width: calc(100% - 5px); height: calc(100% - 5px); rx: 4px; fill: none; stroke-width: 5px; }
-.cw-frame .ring .track { stroke: var(--track); stroke-width: 7px; } .cw-frame .ring .gap { stroke: var(--outline); stroke-dasharray: 1.25 100; stroke-dashoffset: calc(1.25 - var(--pct)); } .cw-frame .ring .done { stroke: #fff; stroke-dasharray: var(--pct) 100; } .cw-frame .ring .tip { stroke: var(--tip, var(--now)); stroke-dasharray: 1 100; stroke-dashoffset: calc(1 - var(--pct)); }
-.cw-frame[data-status=preparing] .ring :is(.done, .gap) { display: none; } .cw-frame[data-status=preparing] .ring .tip { stroke-dashoffset: 0; }
-.cw-frame .hd { left: 0; top: 0; bottom: auto; offset-path: inset(1px round 5px); offset-distance: calc(var(--pct) * 1%); offset-rotate: auto 180deg; offset-anchor: 50% 100%; }
-.cw-frame[data-status=preparing] .hd { offset-distance: 2.5%; } .cw-frame[data-status=finished] .hd { offset-distance: 97.5%; }
-.cw-frame:is([data-status=suspected], [data-status=detached]) .ring .done, .cw-frame:is([data-status=suspected], [data-status=detached]) .ring .track { stroke: var(--alert); stroke-dasharray: none; }
-.cw-frame:is([data-data=no], [data-status=idle]) .ring :is(.done, .gap, .tip) { display: none; } .cw-frame:is([data-status=silent], [data-status=idle]) .ring { display: none; }
-.cw-frame[data-status=lost] .ring .track { stroke: #fff; stroke-width: 2px; stroke-dasharray: .7 .7; }
-.cw-frame[data-status=connecting] .ring .done { display: block; stroke-dasharray: 12 88; animation: round 2.4s linear infinite; } @keyframes round { to { stroke-dashoffset: -100; } }
-.cw-frame .at-tc { left: 50%; top: 14px; translate: -50% 0; max-width: calc(100% - 28px); width: max-content; } .cw-frame .at-tc b.percent { margin-left: 3px; }
-.cw-frame .at-bc { left: 50%; bottom: 14px; translate: -50% 0; padding: 0 0 0 9px; gap: 9px; overflow: hidden; } .cw-frame .dock .tools { position: static; display: flex; } .cw-frame .dock .temps { display: flex; gap: 6px; }
-.cw-frame:is([data-data=no]) .dock { padding: 0; gap: 0; } .cw-frame:not([data-status=paused], [data-status=failed], [data-status=finished], [data-status=lost]) .say { display: none; }
-.cw-frame .msg { left: 50%; translate: -50% 0; bottom: 46px; width: max-content; }
-@container (max-width: 300px) { .cw-frame .at-tc .about, .cw-frame:is([data-status=printing], [data-status=suspected], [data-status=detached]) .at-tc .state { display: none; } .cw-frame .dock { padding-left: 7px; gap: 5px; } .cw-frame .dock .temps { gap: 3px; } .cw-frame .msg { bottom: 42px; } }
-@container (max-width: 440px) { .cw-frame .at-tc .about { display: none; } }
-@media (prefers-reduced-motion: reduce) { .cw-frame[data-status=connecting] .ring .done { stroke-dasharray: none; } }
-/* the smallest window with no picture: the words leave room for the buttons at the bottom */
-@container (max-width: 300px) { .cw:is(.cw-card, .cw-frame) .none { padding: 0 10px 34px; gap: 2px; } .cw-frame .at-bc { bottom: 8px; } .cw-card.cw .at-br { bottom: 19px; } .cw-card.cw:is([data-data=no], [data-status=idle]) .at-br { bottom: 6px; } .cw .fix { margin-top: 3px !important; height: 26px; } }
-/* after the contrast check of Four corners */
 .cw-corners:not([data-status=offline], [data-status=lost], [data-status=connecting]) .lamp { box-shadow: 0 0 0 1px var(--outline); }  /* orange on glass over a white print was 2.8:1 */
 .cw-corners[data-status=failed] { --tip: #a7b1b5; } .cw-corners[data-status=failed] .at-tl { background: var(--alert); } .cw-corners[data-status=failed] .at-tl .about { color: #fff; }  /* a red tip was 1.5:1 on the bar */

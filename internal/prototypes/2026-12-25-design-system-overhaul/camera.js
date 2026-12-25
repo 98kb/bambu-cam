@@ -1,6 +1,6 @@
-// VD2: the camera window with every state the app has. It extends the shared desktop.
+// The camera window, signed off in VD2, with every state the app has. It extends the desktop.
 // The app has two separate connections: the camera picture, and the print data.
-import { Desktop, defaults as shared } from "../2026-12-25-design-system-overhaul/desktop.js";
+import { Desktop, defaults as shared } from "./desktop.js";
 
 export const STATUSES = {
   printing: "Printing", preparing: "Preparing", paused: "Paused", finished: "Finished", failed: "Failed", idle: "Idle",
@@ -8,7 +8,7 @@ export const STATUSES = {
   silent: "Picture, no print data yet", connecting: "Connecting, no picture yet", lost: "Connection lost, last picture", offline: "No connection, no picture",
 };
 export const WHY = { answer: "Printer does not answer", code: "Access code rejected", cert: "Certificate changed" };
-export const defaults = { ...shared, picture: "bright", why: "answer", finish: "clean", line: true, width: 480 };
+export const defaults = { ...shared, why: "answer" };
 
 const REASONS = {
   answer: ["The printer does not answer.", "Check that it is on, and on the same network."],
@@ -56,9 +56,8 @@ export class CameraDesktop extends Desktop {
   render() {
     super.render();
     const s = this.state, w = this.words();
-    this.dialog.hidden = true;
-    this.el.querySelector(".second").hidden = true;
-    Object.assign(this.el.dataset, { finish: s.finish, line: s.line ? "on" : "off", why: s.why, data: w.data ? "yes" : "no" });
+    if (this.look.solo) this.dialog.hidden = this.el.querySelector(".second").hidden = true;  // the VD2 page has no dialog
+    Object.assign(this.el.dataset, { why: s.why, data: w.data ? "yes" : "no" });
     if (w.status === "preparing") this.el.style.setProperty("--pct", 0);
     if (w.status === "finished") this.el.style.setProperty("--pct", 100);
     this.cam.setAttribute("aria-label", ["Bambu Cam", w.state, w.timeleft && w.status !== "failed" ? w.timeleft : ""].filter(Boolean).join(", "));
@@ -90,7 +89,8 @@ export class CameraDesktop extends Desktop {
   size() { return { w: this.state.width, h: Math.round((this.state.width * 9) / 16) }; }
   place() {
     const { w, h } = this.size(), W = this.el.clientWidth, H = this.el.clientHeight;
-    this.pos ??= this.still ? { x: 28, y: 22 } : { x: W - w - 24, y: H - h - 24 };
+    // the app starts at the bottom right; beside a dialog, the window starts on the left
+    this.pos ??= this.still ? { x: 28, y: 22 } : this.look.solo ? { x: W - w - 24, y: H - h - 24 } : { x: W * 0.05, y: H * 0.24 };
     Object.assign(this.cam.style, { left: `${this.pos.x}px`, top: `${this.pos.y}px` });
   }
   resize(to, glide) {
@@ -163,7 +163,7 @@ export class CameraDesktop extends Desktop {
 
   act(what, b) {
     if (what === "size") return this.toggleSize();
-    if (what === "printer") return this.note("Printer settings opens here. Its look comes in VD3.");
+    if (what === "printer") return this.look.solo ? this.note("Printer settings opens here. Its look comes in VD3.") : super.act("settings");
     super.act(what, b);
     if (what === "show" || what === "dismiss") this.cam.focus();
     if (what === "close") this.el.querySelector("[data-do=show]").focus({ preventScroll: true });
