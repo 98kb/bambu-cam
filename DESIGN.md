@@ -86,7 +86,7 @@ components:
 
 # Design System: Bambu Cam
 
-These rules come from three sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, and the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
+These rules come from four sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, and the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
 
 ## Overview
 
@@ -113,7 +113,7 @@ Contrast is at least 4.5:1 for text, and 3:1 for icons and control edges, on bri
 
 One exception: the edge of the main button on a light dialog is 2.4:1. Its bold text is 7.2:1, and the text shows where the button is.
 
-**Dialogs follow the desktop.** They are light on a light desktop and dark on a dark one. The camera window does not change. The first run and the printer settings are in the camera window, so they are always dark. Other dialogs follow the desktop.
+**Dialogs follow the desktop.** They are light on a light desktop and dark on a dark one. The camera window does not change. The first run and all settings are in the camera window, so they are always dark. The remaining dialogs, such as the update windows, follow the desktop.
 
 ## Typography
 
@@ -130,6 +130,8 @@ B612 is a typeface made for cockpit screens. It stays clear at small sizes. Use 
 - In the camera window, each fact has a fixed corner. Top left: the state and the job. Top right: the buttons. Bottom left: the percent and the time left. Bottom right: the temperatures.
 - A dialog has one sheet: title, one line of explanation, then the form on the left and the picture on the right. Buttons are at the bottom, with the main button at the far right.
 - In the camera window, a form is 480 px wide. Labels are on the left of the fields, and the buttons are at the bottom, with the main button at the far right.
+- The settings are 480 by 348 px, in the place of the camera window. On the left are the small camera picture, the list of pages, **Printer settings…** and **Quit Bambu Cam**. On the right is one page. This page is small, so its fields are 28 px high.
+- The camera window has no right-click menu. A right-click, the Menu key or Shift+F10 opens the settings.
 - Leave 13 px between fields, 18 px between groups, and 22 px at the sides of the sheet.
 - Do not divide a sheet with lines or boxes.
 
@@ -172,7 +174,20 @@ Solid red, 30 px high, with a white button in it. It is always visible until the
 ### Buttons
 - **Main:** orange, 34 px high.
 - **Other:** text only, with a faint background on hover.
+- **Outlined:** a 1 px `edge` line, 26 px high in a row of settings. Use it for an action that belongs to one setting. Use it also when no answer is the recommended one, as in the question before pictures leave the network; there it is 34 px high, and the focus is on the answer that changes nothing.
 - **Not available:** `soft` text, never only a lower opacity.
+
+### Settings
+A filled part means that it is on, as in the icons. Settings never use orange for this.
+
+- **Check box:** 16 px square with 2 px corners and an `edge` line. When it is on, it is filled with `ink` and has a tick in the colour of the sheet.
+- **Choice row:** two to four short choices in one row, 28 px high. The chosen one is filled with `ink`.
+- **Page list:** the open page is filled with `ink`.
+- Each change works at once. Only a setup that must download or test something has a main button.
+- One line in `soft` text below a setting says what it does. The present state is in `ink`.
+
+### Tray menu
+The desktop draws it, so it has only words. It has **Show camera window** or **Hide camera window**, **Settings…**, **Printer settings…** and **Quit Bambu Cam**. What needs the user now is at the top, and only while it is true: **Not a failure**, **Try again now** and **Update to X…**.
 
 ### Fields
 34 px high with a 1 px `edge` line. With focus, the line is 2 px: orange on a dark sheet, `ink` on a light one.
@@ -197,6 +212,7 @@ One name for each thing, in the window, menus, notifications and website.
 | No connection | Offline |
 | Possible spaghetti, Possible detached part | Failure detected |
 | Not a failure | Dismiss |
+| Try again now | Reconnect |
 | 42 min left | -42m |
 | Chamber light | Lamp |
 | camera window | widget |
