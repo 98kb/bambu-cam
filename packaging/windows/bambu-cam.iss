@@ -28,6 +28,10 @@ Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 ; Files from an older version that this one no longer ships
 Type: filesandordirs; Name: "{app}\_internal"
 
+[UninstallDelete]
+; The detector that the print watcher downloaded
+Type: filesandordirs; Name: "{localappdata}\bambu-cam\detector"
+
 [Icons]
 Name: "{autoprograms}\Bambu Cam"; Filename: "{app}\bambu-cam.exe"
 

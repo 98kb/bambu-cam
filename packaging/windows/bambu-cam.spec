@@ -26,9 +26,18 @@ def wanted(dest):
     return folder not in KEEP_PLUGINS or name in KEEP_PLUGINS[folder]
 
 
+# The print watcher downloads onnxruntime and numpy after the install. They need these modules of
+# the standard library, which PyInstaller leaves out when the app does not import them itself.
+RUNTIME_MODULES = [
+    "__future__", "ast", "cmath", "collections.abc", "contextvars", "ctypes.util", "ctypes.wintypes", "datetime",
+    "decimal", "dis", "fractions", "importlib.machinery", "inspect", "linecache", "numbers", "opcode", "pickle",
+    "platform", "random", "secrets", "textwrap", "token", "tokenize", "typing", "uuid", "weakref",
+]
+
 a = Analysis(
     [os.path.join(ROOT, "bambu_cam.py")],
     datas=[(os.path.join(ROOT, "bambu_ca.pem"), "."), (ICON, "."), (VERSION_FILE, ".")],
+    hiddenimports=RUNTIME_MODULES,
     excludes=["tkinter", "unittest", "pydoc", "doctest", "lib2to3", "test"],
 )
 a.binaries = [b for b in a.binaries if wanted(b[0])]
