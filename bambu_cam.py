@@ -314,7 +314,7 @@ class Stream(QThread):
                 for jpg in source(connect, code, lambda: self._stop, self._set_closer):
                     if time.monotonic() - last < self.min_gap:
                         continue
-                    img = QImage.fromData(jpg, "JPG")
+                    img = decode(jpg)
                     if not img.isNull():
                         last = time.monotonic()
                         self.frame.emit(img, jpg)
@@ -609,23 +609,32 @@ RECENT = 2 * 60  # seconds of printing in the median that shows the working area
 SWITCH = 3 * 60  # seconds of printing in another working area until the reference moves there
 
 
-def small_gray(jpg):
-    """The JPEG as rows of gray bytes, TRACK_WIDTH wide, or None. libjpeg decodes it at a small size."""
+def decode(jpg, width=None):
+    """The JPEG as a QImage: null if it is damaged, or narrower than `width`. libjpeg scales it to `width`.
+
+    Use this in all threads, and not QImage.fromData or QPixmap.loadFromData. These wait for a lock of Qt
+    while they hold the lock of Python; a reader in another thread takes the two locks in the other order,
+    and the app stops for ever."""
     buffer = QBuffer()
     buffer.setData(QByteArray(jpg))
     buffer.open(QIODevice.ReadOnly)
     reader = QImageReader(buffer, b"JPG")
-    size = reader.size()
-    if not size.isValid() or size.width() < TRACK_WIDTH:
-        return None
-    w, h = TRACK_WIDTH, max(8, round(TRACK_WIDTH * size.height() / size.width()))
-    reader.setScaledSize(QSize(w, h))
-    image = reader.read()
+    if width:
+        size = reader.size()
+        if not size.isValid() or size.width() < width:
+            return QImage()
+        reader.setScaledSize(QSize(width, max(8, round(width * size.height() / size.width()))))
+    return reader.read()
+
+
+def small_gray(jpg):
+    """The JPEG as rows of gray bytes, TRACK_WIDTH wide, or None."""
+    image = decode(jpg, TRACK_WIDTH)
     if image.isNull():
         return None
     image = image.convertToFormat(QImage.Format_Grayscale8)
     data, line = bytes(image.constBits()), image.bytesPerLine()
-    return [data[y * line:y * line + w] for y in range(h)]
+    return [data[y * line:y * line + image.width()] for y in range(image.height())]
 
 
 def halved(rows):
@@ -1523,7 +1532,7 @@ class LocalDetector:
             import onnxruntime
             onnxruntime.disable_telemetry_events()  # the Windows build sends usage data by default
             self._session = onnxruntime.InferenceSession(str(self.model), providers=["CPUExecutionProvider"])
-        image = QImage.fromData(jpg, "JPG")
+        image = decode(jpg)
         if image.isNull():
             raise NoAnswer("the picture is damaged.")
         entry = self._session.get_inputs()[0]
@@ -1653,7 +1662,7 @@ def to_jpeg(image, quality):
 def moved(jpg, shift, cut):
     """The picture moved by `shift` (parts of its width) and zoomed so that a move of up to `cut`
     leaves no empty edge. The zoom is the same for each frame of a video, so its edges stay still."""
-    image = QImage.fromData(jpg, "JPG")
+    image = decode(jpg)
     if image.isNull():
         return jpg
     w, h = image.width(), image.height()
@@ -3866,8 +3875,8 @@ class App:
         """A desktop notification. A print alert shows a square from the middle of the picture, all
         others the app icon. `kind` tells what a click on it does: update or failed."""
         self.message = "alert" if alert else kind
-        picture = QPixmap()
-        if jpg and picture.loadFromData(jpg, "JPG"):
+        picture = QPixmap.fromImage(decode(jpg)) if jpg else QPixmap()
+        if not picture.isNull():
             side = min(picture.width(), picture.height())
             picture = picture.copy((picture.width() - side) // 2, (picture.height() - side) // 2, side, side)
         if self.tray:
@@ -4318,7 +4327,7 @@ class Probe(QThread):
         connect = lambda port: printer_tls(self.ip, port, trust, self._set_closer)
         try:
             for jpg in source(connect, self.code, lambda: self._stop, self._set_closer):
-                img = QImage.fromData(jpg, "JPG")
+                img = decode(jpg)
                 if not img.isNull():
                     self.done.emit("", "", img, model)
                     return

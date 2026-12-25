@@ -5,6 +5,7 @@ The saved video needs ffmpeg. It uses its own folders.
 
 Usage: uv run --no-project --with PySide6-Essentials==6.12.1 packaging/test_steady.py
 """
+import faulthandler
 import json
 import math
 import os
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -443,7 +445,25 @@ def test_notification():
     close(app)
 
 
-TESTS = [test_tracker, test_anchor, test_pick, test_window_halves, test_hidden_bed, test_working_area, test_thinning_and_load,
+def test_decode_threads():
+    """The camera, the bed tracker and the video work on pictures at the same time, and none blocks the others."""
+    jpg, end = bambu_cam.to_jpeg(QImage(W, H, QImage.Format_RGB888), 80), time.monotonic() + 3
+    jobs = (lambda: bambu_cam.decode(jpg), lambda: bambu_cam.small_gray(jpg), lambda: bambu_cam.moved(jpg, (0, 0), 0.02))
+
+    def repeat(job):
+        while time.monotonic() < end:
+            job()
+
+    faulthandler.dump_traceback_later(30, exit=True)  # a deadlock also stops this thread
+    threads = [threading.Thread(target=repeat, args=(job,)) for job in jobs]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    faulthandler.cancel_dump_traceback_later()
+
+
+TESTS = [test_decode_threads, test_tracker, test_anchor, test_pick, test_window_halves, test_hidden_bed, test_working_area, test_thinning_and_load,
          test_other_model, test_move, test_pick_video, test_not_steady,
          test_settings, test_next_print, test_notification]
 QAPP = bambu_cam.QApplication([])
