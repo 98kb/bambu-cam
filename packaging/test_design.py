@@ -79,10 +79,10 @@ def test_website():
     shared = dict(re.findall(r"--([\w-]+): (#\w+);", re.search(r":root \{(.*?)\n\}", css, re.S)[1]))
     values = {f"colors.{n if f'colors.{n}' in DESIGN else f'{n}-light'}": value for n, value in shared.items()}
     check(len(values) > 15 and not differences(values), "; ".join(differences(values)) or "no colours in style.css")
-    # the colours of the mat, the tape and a paper in the dark are in the text of DESIGN.md
-    text = (ROOT / "DESIGN.md").read_text(encoding="utf-8")
-    light, dark = (dict(re.findall(r"--([\w-]+): (#\w{6})", block)) for block in re.findall(r"^body(?:\[data-lamp=off\])? \{(.*?)\n\}", css, re.S | re.M)[:2])
-    missing = [c for c in (light["mat"], light["tape"], dark["mat"], dark["sheet"]) if f"`{c}`" not in text]
+    # the other colours are values of DESIGN.md too, or its text about the website has them
+    website = (ROOT / "DESIGN.md").read_text(encoding="utf-8").split("### Website")[1]
+    others = {(n, c) for n, c in re.findall(r"--([\w-]+): (#\w{6})", css.split("\n}", 1)[1]) if n not in ("hover", "focus", "rule", "line", "fine")}
+    missing = [f"{n}: {c}" for n, c in sorted(others) if c not in DESIGN.values() and f"`{c}`" not in website]
     check(not missing, f"DESIGN.md does not have {missing}")
 
 

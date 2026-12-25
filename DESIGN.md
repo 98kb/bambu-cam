@@ -212,8 +212,8 @@ The desktop draws them. The title is what happened, and the text is the name of 
 ### Website
 The website is the workbench itself. These rules are only for the website. All other rules in this file apply there too.
 
-- **Mat:** the page is a dark cutting mat, `#263035`, with a faint grid. When the chamber light in the demo goes off, it is `#0f1315`, and the papers go dark too, `#2a3033`.
-- **Papers:** each part of the text is on a `sheet-light` paper with a piece of tape, `#e8dcc0`. A paper is plain, lined or squared, and turned by less than 1 degree. It has a soft shadow, because it lies on the mat.
+- **Mat:** the page is a dark cutting mat, `#263035`, with a faint grid. When the chamber light in the demo goes off, it is `#0f1315`, and the papers go dark too, `#2a3033`, with a `#1b2023` well. Control edges are lighter than `edge-dark`, because the mat and the dark papers are lighter than a dark sheet: `#8b969b` on the mat, and `#7f8a8f` on a dark paper.
+- **Papers:** each part of the text is on a `sheet-light` paper with a piece of tape, `#e8dcc0`, or `#6f6a5c` in the dark. A paper is plain, lined or squared, and turned by less than 1 degree. It has a soft shadow, because it lies on the mat.
 - **Filament:** one orange strand runs from a spool, under the papers, to a nozzle. It moves only with the scroll.
 - **Printed footer:** the nozzle prints an orange block with layer lines and raised dark letters. It stands on a dark plate with the legal text. It stays orange when the light is off.
 - **Orange** is only for the filament, the printed footer and the main button. On the orange, the main button is dark (`on-now`), with white text.

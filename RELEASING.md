@@ -45,6 +45,8 @@ gh release edit v$V --draft=false --prerelease=false --latest
 
 GitHub ignores a pre-release for `latest`. Put untested parts in the notes instead.
 
+A pull request that changes the website or the README for this version waits until now, because a merge to `main` publishes it. Ask the owner to merge it as soon as the release is public.
+
 ## 4. Check the public links
 
 ```sh
