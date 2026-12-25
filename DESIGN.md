@@ -1,0 +1,207 @@
+---
+name: Bambu Cam
+description: A compact workbench look that shows more facts without getting in the way of the picture.
+colors:
+  now: "#ff7a1f"
+  now-hover: "#ff9147"
+  on-now: "#1f0e03"
+  alert: "#b3170e"
+  on-alert: "#ffffff"
+  glass: "#0c0f10b3"
+  track: "#0c0f10cc"
+  outline: "#0c0f10"
+  on-picture: "#ffffff"
+  on-picture-soft: "#ffffffd9"
+  screen: "#0a0c0d"
+  screen-soft: "#a7b1b5"
+  sheet-light: "#f4f6f6"
+  ink-light: "#14181a"
+  soft-light: "#545f64"
+  well-light: "#ffffff"
+  edge-light: "#7c878c"
+  sheet-dark: "#14181a"
+  ink-dark: "#eef1f2"
+  soft-dark: "#a7b1b5"
+  well-dark: "#0a0c0d"
+  edge-dark: "#6f7a7f"
+typography:
+  title:
+    fontFamily: "B612, sans-serif"
+    fontSize: "18px"
+    fontWeight: 700
+    lineHeight: 1.25
+  body:
+    fontFamily: "B612, sans-serif"
+    fontSize: "13px"
+    fontWeight: 400
+    lineHeight: 1.5
+  small:
+    fontFamily: "B612, sans-serif"
+    fontSize: "12px"
+    fontWeight: 400
+    lineHeight: 1.5
+  figures:
+    fontFamily: "B612 Mono, monospace"
+    fontSize: "12px"
+    fontWeight: 400
+    letterSpacing: "-0.03em"
+rounded:
+  inner: "2px"
+  control: "3px"
+  window: "6px"
+spacing:
+  inset: "8px"
+  tag: "9px"
+  field-gap: "13px"
+  section: "18px"
+  sheet: "22px"
+components:
+  tag:
+    backgroundColor: "{colors.glass}"
+    textColor: "{colors.on-picture}"
+    rounded: "{rounded.control}"
+    height: "24px"
+    padding: "0 9px"
+  button-main:
+    backgroundColor: "{colors.now}"
+    textColor: "{colors.on-now}"
+    rounded: "{rounded.control}"
+    height: "34px"
+    padding: "0 20px"
+  button-main-hover:
+    backgroundColor: "{colors.now-hover}"
+  field:
+    backgroundColor: "{colors.well-light}"
+    textColor: "{colors.ink-light}"
+    rounded: "{rounded.control}"
+    height: "34px"
+    padding: "0 10px"
+  alert:
+    backgroundColor: "{colors.alert}"
+    textColor: "{colors.on-alert}"
+    rounded: "{rounded.control}"
+    height: "30px"
+---
+
+# Design System: Bambu Cam
+
+These rules come from the VD1 sign-off: `internal/prototypes/2026-12-25-vd1-look/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
+
+## Overview
+
+Bambu Cam looks like a good tool on a workbench. It is compact and exact, and it stays out of the way.
+
+The picture is always the main thing. At rest, the camera window shows one small tag, a thin progress bar and a small print head. It shows the other facts only when the user points at it or moves the keyboard focus to it.
+
+- The camera picture fills its window. Controls lie on it, on dark glass.
+- The app and the website use the values in this file.
+- The layered camera icon and the orange stay.
+
+## Colors
+
+Neutral greys, one orange and one red.
+
+- **Orange (`now`)** means "this is happening now, or do this next": the live light, the progress tip, the print head and the main button. Use it for nothing else. There is one main button in a dialog.
+- **Red (`alert`)** is only for a possible failure or an error. Always put words with it.
+- **Glass, track and outline** lie on the camera picture. They are the same on a light and a dark desktop.
+- **Sheet, ink, soft, well and edge** are for dialogs. Use the light or the dark set.
+- Put dark text (`on-now`) on orange, never white: white does not have enough contrast.
+- Green has no role.
+
+Contrast is at least 4.5:1 for text, and 3:1 for icons and control edges, on bright and dark pictures. The glass alpha of 0.7 gives this for white text on a white print, so do not make the glass lighter.
+
+**Dialogs follow the desktop.** They are light on a light desktop and dark on a dark one. The camera window does not change.
+
+## Typography
+
+B612 is a typeface made for cockpit screens. It stays clear at small sizes. Use B612 for words, and B612 Mono for figures that change: percent, time and temperature.
+
+- Bold marks the title, the state, the percent, the main button and a red message. Everything else is regular.
+- The smallest size is 12 px. The failure message in the smallest camera window can use 11 px.
+- Do not set words in capitals.
+- Both fonts have the SIL Open Font License. Ship the licence with them.
+
+## Layout
+
+- Tags sit 8 px from the sides and the top of the picture.
+- Each fact has a fixed corner. The exact places in the camera window are settled in VD2.
+- A dialog has one sheet: title, one line of explanation, then the form on the left and the picture on the right. Buttons are at the bottom, with the main button at the far right.
+- Leave 13 px between fields, 18 px between groups, and 22 px at the sides of the sheet.
+- Do not divide a sheet with lines or boxes.
+
+## Elevation & Depth
+
+Depth comes from one soft shadow under a floating window. Nothing inside a window has a shadow.
+
+- **Camera window:** `0 1px 3px #0005, 0 12px 28px -4px #0007`.
+- **Dialog:** the desktop draws the frame and the shadow.
+- **Glass:** a 12 px blur of the picture, then the `glass` colour. No shine, no bright rim, no lens effect.
+
+## Shapes
+
+- Windows have 6 px corners, tags, fields and buttons 3 px, and a button inside a tag 2 px.
+- There are no pills and no circles. The live light is a 7 px square.
+- Icons are line drawings on a 24-unit grid, shown at 16 px (13 px beside a temperature), with a stroke of 1.5 units and square ends.
+- A filled icon means that the function is on.
+
+## Components
+
+### Tag
+Dark glass, 24 px high, with white text. Buttons in a tag are 28 px wide and get a lighter background on hover.
+
+### Progress bar
+It lies on the lower edge of the picture: white for the finished part, `track` for the rest, and a 10 px orange tip with a 2 px dark line before it. It is 5 px high at rest and 11 px on hover.
+
+### Print head
+A small orange print head with a round fan and a pointed nozzle, 22 by 24 px, with a dark outline. It stands on the progress tip at rest and goes away on hover. It is the one playful detail, so do not add faces, movement or other characters. It is not on the picture when there is no connection.
+
+### Live light
+An orange square when the picture is live. A white outline when there is no connection.
+
+### Failure message
+Solid red, 30 px high, with a white button in it. It is always visible until the user answers it or the failure ends.
+
+### Buttons
+- **Main:** orange, 34 px high.
+- **Other:** text only, with a faint background on hover.
+- **Not available:** `soft` text, never only a lower opacity.
+
+### Fields
+34 px high with a 1 px `edge` line. With focus, the line is 2 px: orange on a dark sheet, `ink` on a light one.
+
+### Focus
+A 2 px outline on each control that has the keyboard focus. On the picture it is white and inside the control.
+
+### Motion
+- Tags fade in 0.12 s. The progress bar changes height in 0.14 s.
+- Nothing moves on its own.
+- When the system asks for less motion, changes are immediate.
+
+### Words
+One name for each thing, in the window, menus, notifications and website.
+
+| Use | Not |
+|---|---|
+| Printing, Preparing, Paused, Finished, Idle | |
+| Failed | Error |
+| No connection | Offline |
+| Possible spaghetti, Possible detached part | Failure detected |
+| Not a failure | Dismiss |
+| 42 min left | -42m |
+| Chamber light | Lamp |
+| camera window | widget |
+
+Write plain, short sentences. A button names its action. An error says what went wrong, and what to do next.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** keep the middle of the picture clear.
+- **Do** show less at rest, and the full facts on hover or focus.
+- **Do** check each surface on a pale print and in a dark chamber.
+
+### Don't:
+- **Don't** use orange as decoration.
+- **Don't** put coloured or light glass on the picture.
+- **Don't** copy the look of Bambu Lab products or their app.
+- **Don't** add a colour, size or term that is not in this file. Propose a change to this file first.

@@ -1,20 +1,44 @@
 ---
 decision: VD1
 plan: internal/plans/2026-12-25-1856-feat-design-system-overhaul-plan.md
-outcome: open
+outcome: chosen
+chosen: corners
 ---
 
 # The look: sign-off
 
-Open. Shared prototype: `internal/prototypes/2026-12-25-design-system-overhaul/`.
+Signed off by the owner on 2026-12-25.
 
-## Rounds
+Chosen: **Corners**, a calm version of the Viewfinder. The owner chose the Viewfinder because it can carry more information in a compact, workbench style, on the condition that it does not feel cluttered or get in the way. Corners shows its facts in four small tags, and covers the least of the picture.
 
-- Round 1 (2026-12-25): Plain sentence, Viewfinder, Layers, and Lamp (the wildcard). Judged on the camera window and the "Connect your printer" dialog together.
-- Round 2 (2026-12-25): the owner likes the Viewfinder because it can carry more information in a compact, workbench style, but it must not feel cluttered or get in the way. Built three calmer versions of it (Two rails, One strip, Corners), and a switch between dialogs that follow the desktop and dialogs that are always dark.
-  - The owner likes Corners. The progress bar must thicken on hover, and its orange tip must be more visible, also at rest. Applied: the bar is 5 px at rest and 11 px on hover, with a 28 px orange tip.
-  - The owner found that tip too long, and asked for a cute glyph (not girly or kawaii) above it at rest. Applied: a 10 px tip with a small orange print head on it, which goes away on hover. The time tag moved to the top left, so the head never meets it.
+Dialogs follow the light or dark desktop. The camera window is always dark, because it lies on a picture.
+
+Shared prototype: `internal/prototypes/2026-12-25-design-system-overhaul/`, now with Corners.
+
+## Accepted parts
+
+The owner accepted each part: colour roles, type, glass, shape and spacing, icon style, motion, and the light and dark dialogs. The owner also asked for these:
+
+- The progress bar thickens on hover, and its orange tip is visible at rest.
+- A short tip (a first version of 28 px was too long), with a cute glyph on it at rest that is not girly or kawaii. It is a small print head.
+
+At sign-off, two values were rounded so that Qt and the website can both use them: text on the picture is 12 px (it was 11.5) and the camera window has 6 px corners (it was 5), the same as dialogs.
+
+## Rejected
+
+The owner named the direction they liked, and gave no separate reason against the others. The notes below say only what each one lacked against the owner's choice.
+
+- Round 1, **Plain sentence**: one sentence carries less information.
+- Round 1, **Layers**: at rest the bars do not say how much time is left.
+- Round 1, **Lamp** (the wildcard): its large figures take the most room on the picture.
+- Round 1, **Viewfinder** as first built: divider lines, tick marks and a LIVE label made it cluttered.
+- Round 2, **Two rails**: bars cover both edges of the picture.
+- Round 2, **One strip**: a two-line bar covers the bottom of the picture.
+
+## Qt match
+
+Open. R16 asks for a real Qt render that the owner accepts before VD2 starts.
 
 ## Proposed changes outside this directory
 
-- none
+- [accepted] DESIGN.md: new file with these rules.
