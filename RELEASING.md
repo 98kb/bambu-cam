@@ -60,4 +60,8 @@ gpgv --keyring ./bambu-cam.gpg InRelease && grep -q "$(sha256sum < Packages | cu
 
 Done when both files print `OK`, `gpgv` prints `Good signature`, and the last command prints a `SHA256` line. If one fails, the download is broken for users now: upload the correct file with `gh release upload v$V <file> --clobber`, and check again.
 
-The links need no change. The file sizes in MB are in `docs/index.html` and in `.github/readme/windows.png`. Update them when a size changes.
+The links need no change. The file sizes in MB are in these places. Update them when a size changes:
+
+- the installer: both **Download for Windows** buttons in `docs/index.html`;
+- the package: the steps for Debian and Ubuntu in `docs/index.html`;
+- the installer: `.github/readme/windows.png`. Change `SAYS` in `internal/prototypes/2026-12-25-design-system-overhaul/site.js`, open `website.html?button&system=windows` there over HTTP, and save a picture of the button at double size.

@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://bambu-cam.98kb.dev/"><img src="docs/og.jpg" width="100%" alt="Bambu Cam: a floating camera window that shows a 3D print in progress, with the headline Your print, always in view"></a>
+  <a href="https://bambu-cam.98kb.dev/"><img src="docs/og.jpg" width="100%" alt="Bambu Cam: a floating camera window that shows a 3D print in progress, with the headline Stop walking to the printer"></a>
 </p>
 
 <p align="center">
@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  A small live camera window for Bambu Lab printers. It floats on top of your other work.<br>
+  A small live camera window for Bambu Lab printers. It stays on top of whatever you are doing.<br>
   <a href="https://bambu-cam.98kb.dev/"><b>Try the demo</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#use">Use</a> ·
@@ -23,7 +23,7 @@
 
 - **Live camera.** The picture comes straight from the printer on your local network. You need no cloud account.
 - **Print status.** Point at the window to see the state, job, progress, time left, and nozzle and bed temperatures.
-- **Chamber light.** Switch the light on and off from the toolbar.
+- **Chamber light.** Switch the light on and off in the camera window.
 - **Automatic timelapse.** Get one video of each print. You start and stop nothing.
 - **Print alerts.** Get a desktop notification with a camera picture when a print finishes, fails, pauses or the printer goes silent.
 - **Print watcher (experimental).** A model looks at the camera picture during a print and alerts you to possible spaghetti.
@@ -74,16 +74,17 @@ Liveview*.
 
 | Action | Result |
 |---|---|
-| Drag | Move the widget |
-| Mouse wheel | Resize |
-| Double-click | Switch between medium and large |
-| Hover | Show the toolbar and printer status |
-| Right-click or tray icon | Full menu |
-| Esc | Hide to tray |
+| Drag, or the arrow keys | Move the camera window |
+| Mouse wheel, or + and − | Change the size |
+| Double-click | Make it large, and back |
+| Point at it, or press Tab | Show the print status and the buttons |
+| Right-click | Open the settings |
+| Tray icon | Show or hide the camera window, open the settings, quit |
+| Esc | Hide to tray, or go back from the settings |
 
 ### Timelapse
 
-Select a mode in the menu, under **Timelapse**:
+Select a mode in the settings, under **Timelapse**:
 
 | Mode | Video |
 |---|---|
@@ -92,7 +93,7 @@ Select a mode in the menu, under **Timelapse**:
 | Longer for longer prints | 12 seconds for each hour of printing |
 
 - **Keep the chamber light on.** The app does not switch it, and a dark chamber gives a dark video.
-- The app must run during the print. You can hide the widget: the tray icon shows a red dot until the video is saved.
+- The app must run during the print. You can hide the camera window: the top layer of the tray icon is orange until the video is saved.
 - Pauses are not in the video.
 - The videos are in the *Bambu Cam* folder in your *Videos* folder. The app never deletes them.
 - The computer stays awake while the printer prints. On desktops without a way to ask for this, such as COSMIC, turn off automatic suspend.
@@ -114,9 +115,9 @@ On the A1 and A1 mini the bed moves front to back, so the object shakes in a vid
 
 The app sends a desktop notification when a print finishes, fails or pauses, and when it gets nothing from the printer for 2 minutes during a print. When the printer talks again, a second notification gives its state.
 
-- Turn alerts on and off in the menu, under **Print alerts**. They are on by default.
-- Alerts also come while the widget is hidden to the tray. Without a tray, hiding the widget quits the app, so alerts come only while it is open.
-- Each alert names the print and its progress, and shows the newest camera picture where your desktop can show one. Click the alert to show the widget.
+- Turn alerts on and off in the settings, under **Alerts**. They are on by default.
+- Alerts also come while the camera window is hidden to the tray. Without a tray, hiding the window quits the app, so alerts come only while it is open.
+- Each alert names the print and its progress, and shows the newest camera picture where your desktop can show one. Click the alert to show the camera window.
 - A sleeping computer sends no alert. The app does not keep the computer awake for alerts.
 - A print that ended before the app started gives no alert.
 
@@ -125,31 +126,31 @@ The app sends a desktop notification when a print finishes, fails or pauses, and
 > [!WARNING]
 > The print watcher is experimental. It can miss a failure, and it can give false alarms. It does not pause or stop the print.
 
-A model checks the camera picture while the printer prints. When two checks in a row show a failure, you get a notification, and the camera window shows a message. It is off until you set it up in the menu, under **Print watcher settings…**. Choose one of these:
+A model checks the camera picture while the printer prints. When two checks in a row show a failure, you get a notification, and the camera window shows a message. It is off until you set it up in the settings, under **Alerts**. Choose one of these:
 
 | Choice | What it finds | Where the pictures go |
 |---|---|---|
-| Download a detector | Spaghetti | They stay on this computer. The detector of [Obico](https://github.com/TheSpaghettiDetective/obico-server) is a download of about 250 MB and needs about 450 MB of memory during a print |
-| Use my own model | Spaghetti and detached parts | To the server that you enter, for example [Ollama](https://ollama.com) on this computer, or a cloud service with the OpenAI chat API. The app asks you before it sends pictures to a server on the internet |
+| Obico detector | Spaghetti | They stay on this computer. The detector of [Obico](https://github.com/TheSpaghettiDetective/obico-server) is a download of about 250 MB and needs about 450 MB of memory during a print |
+| My own model | Spaghetti and detached parts | To the server that you enter, for example [Ollama](https://ollama.com) on this computer, or a cloud service with the OpenAI chat API. The app asks you before it sends pictures to a server on the internet |
 
-- **Not a failure**, in the message and in the menu, stops the checks for the rest of this print. Without it, the alert repeats every few minutes while the failure is visible.
-- Turn the watcher on and off in the menu, under **Print watcher (experimental)**. It works with **Print alerts** on or off.
+- **Not a failure**, in the message, in the tray menu and in the settings, stops the checks for the rest of this print. Without it, the alert repeats every few minutes while the failure is visible.
+- Turn the watcher on and off in the settings, under **Alerts**. It works with **Print alerts** on or off.
 - You get one message when the checks stop working, for example when the picture is too dark or the model does not answer.
-- The watcher stops while the computer sleeps. Without a tray, it works only while the widget is open.
+- The watcher stops while the computer sleeps. Without a tray, it works only while the camera window is open.
 - The detector needs the Windows or Debian package. A copy run from source needs Python 3.12.
 - To delete the detector, select **Remove** in the settings. The Windows uninstaller also deletes it.
 
 ### Updates
 
-The app asks GitHub for the latest release when it starts and then once a day. It is the only request the app makes to the internet on its own, and it sends no printer data and no data about you. To stop it, turn off **Check for updates automatically** in the menu. **Check for updates now** checks at once. A copy run from source does not check.
+The app asks GitHub for the latest release when it starts and then once a day. It is the only request the app makes to the internet on its own, and it sends no printer data and no data about you. To stop it, turn off **Check for updates automatically** in the settings, under **Bambu Cam**. **Check now** checks at once. A copy run from source does not check.
 
-- When a newer version exists, one notification tells you, and **Update to X…** stays at the top of the menu.
+- When a newer version exists, one notification tells you, and **Update to X…** stays at the top of the tray menu.
 - On Windows, **Update to X…** downloads the installer, checks it against the SHA-256 in the release notes, installs it and starts the new version. During a print, it asks whether to wait until the print ends, because the update ends the timelapse early.
 - On Linux, **Update to X…** shows the command that installs the update: `sudo apt update && sudo apt upgrade`.
 
 ## Configuration
 
-The setup window writes `~/.config/bambu-cam/config.toml`
+The app writes `~/.config/bambu-cam/config.toml`
 (on Windows, `%APPDATA%\bambu-cam\config.toml`):
 
 ```toml
@@ -159,21 +160,21 @@ model = "auto"   # auto | x1 | p1  (p1 also covers the A1 series)
 cert_sha256 = "…"  # the printer's TLS certificate, pinned at the first connection
 ```
 
-To change it later, use *Printer settings…* in the menu.
+To change it later, use *Printer settings…* in the settings or in the tray menu.
 
 The print watcher keeps its settings in `watcher.toml` in the same folder, with the key of your own model.
 
 The app sends the access code only to the printer with the pinned certificate.
-If the printer gets a new certificate (for example, after a reset), the widget
-shows *printer certificate changed*. Then use *Printer settings…* to connect
-again.
+If the printer gets a new certificate (for example, after a reset), the camera
+window shows *The printer's certificate has changed*. Then use *Printer settings…*
+to connect again.
 
 | Printer | Camera connection |
 |---|---|
 | X1, X1 Carbon, X1E | RTSPS on port 322 (needs `ffmpeg`) |
 | P1P, P1S, A1, A1 mini | JPEG stream on port 6000 |
 
-On Wayland the widget runs through XWayland, so it can stay on top and position
+On Wayland the camera window runs through XWayland, so it can stay on top and position
 itself. Set `QT_QPA_PLATFORM=wayland` to opt out.
 
 ## Build
@@ -204,4 +205,6 @@ are in the `licenses` folder of the installation.
 
 ## License
 
-[MIT](LICENSE). The website fonts in `docs/fonts` use the SIL Open Font License.
+[MIT](LICENSE). The B612 fonts in `fonts` and `docs/fonts` use the SIL Open Font License.
+
+Camera pictures: [Bambu Timelapse Dataset](https://huggingface.co/datasets/v2thegreat/bambu-timelapse-dataset) by Ali Abbas and contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cut, saved again, and with names blurred.
