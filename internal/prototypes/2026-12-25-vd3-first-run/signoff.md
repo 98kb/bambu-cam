@@ -69,5 +69,5 @@ For the rebuild:
 ## Proposed changes outside this directory
 
 - [accepted] DESIGN.md: the contrast exception for the main button on a light dialog (from VD1).
-- [open] DESIGN.md, Colors: "The first run and the printer settings are in the camera window, so they are always dark. Other dialogs follow the desktop."
-- [open] DESIGN.md, Layout: "In the camera window, a form is 480 px wide. Labels are on the left of the fields, and the buttons are at the bottom, with the main button at the far right."
+- [accepted] DESIGN.md, Colors: "The first run and the printer settings are in the camera window, so they are always dark. Other dialogs follow the desktop."
+- [accepted] DESIGN.md, Layout: "In the camera window, a form is 480 px wide. Labels are on the left of the fields, and the buttons are at the bottom, with the main button at the far right."

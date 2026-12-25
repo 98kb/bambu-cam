@@ -86,7 +86,7 @@ components:
 
 # Design System: Bambu Cam
 
-These rules come from two sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, and the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
+These rules come from three sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, and the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
 
 ## Overview
 
@@ -113,7 +113,7 @@ Contrast is at least 4.5:1 for text, and 3:1 for icons and control edges, on bri
 
 One exception: the edge of the main button on a light dialog is 2.4:1. Its bold text is 7.2:1, and the text shows where the button is.
 
-**Dialogs follow the desktop.** They are light on a light desktop and dark on a dark one. The camera window does not change.
+**Dialogs follow the desktop.** They are light on a light desktop and dark on a dark one. The camera window does not change. The first run and the printer settings are in the camera window, so they are always dark. Other dialogs follow the desktop.
 
 ## Typography
 
@@ -129,6 +129,7 @@ B612 is a typeface made for cockpit screens. It stays clear at small sizes. Use 
 - Tags sit 8 px from the sides and the top of the picture.
 - In the camera window, each fact has a fixed corner. Top left: the state and the job. Top right: the buttons. Bottom left: the percent and the time left. Bottom right: the temperatures.
 - A dialog has one sheet: title, one line of explanation, then the form on the left and the picture on the right. Buttons are at the bottom, with the main button at the far right.
+- In the camera window, a form is 480 px wide. Labels are on the left of the fields, and the buttons are at the bottom, with the main button at the far right.
 - Leave 13 px between fields, 18 px between groups, and 22 px at the sides of the sheet.
 - Do not divide a sheet with lines or boxes.
 
