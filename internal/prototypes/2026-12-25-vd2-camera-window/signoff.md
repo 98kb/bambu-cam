@@ -6,7 +6,7 @@ outcome: open
 
 # The camera window: record
 
-Open. The owner has not judged round 1 yet.
+Open. On 2026-12-25 the owner chose **Four corners**, with a clean picture and the edge line. The other surfaces wait for a verdict.
 
 Open `index.html` over HTTP, from the directory above this one.
 
@@ -20,4 +20,23 @@ All three have the same behaviour and the same choices for the picture finish an
 
 ## Verdicts
 
-None yet.
+| Surface | Verdict |
+|---|---|
+| Edge, shadow and picture texture | Accepted: edge line, clean picture |
+| Layout | Accepted: Four corners |
+| Status in all states | Waiting |
+| Toolbar | Waiting |
+| Printer label | Waiting |
+| Temperatures | Waiting |
+| Job progress | Waiting |
+| No-picture background | Waiting |
+| Failure message | Waiting |
+| Sizes | Waiting |
+| Move, resize, hide and keyboard use | Waiting |
+
+## Changes after the choice
+
+The contrast was calculated on a fully white and a fully black picture. Text is at least 5.8:1. Two parts were too weak on a white picture, and changed:
+
+- Live light: 2.8:1 on glass. It now has a 1 px dark outline.
+- Red progress tip of a failed print: 1.5:1 on the bar. The tip is now grey, and the status tag is red.
