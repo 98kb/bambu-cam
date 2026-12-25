@@ -153,15 +153,22 @@ if (!calm) {
 if (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) for (const link of $$("[data-system]")) link.classList.toggle("main", link.dataset.system === "linux");
 
 const copy = $(".copy");
+let copied;
 copy.hidden = false;
 copy.addEventListener("click", async () => {
   const code = $("#install-linux pre code");
   try { await navigator.clipboard.writeText(`${code.textContent}\n`); copy.textContent = "Copied"; } catch { getSelection().selectAllChildren(code); copy.textContent = "Press Ctrl+C"; }
-  setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+  clearTimeout(copied);
+  copied = setTimeout(() => { copy.textContent = "Copy"; }, 2000);
 });
 
+// the film plays while it is in view, and stays paused after the visitor pauses it
 const film = $(".film");
-if (!calm) new IntersectionObserver(([{ isIntersecting }]) => { film.playbackRate = 2.5; if (isIntersecting) film.play().catch(() => {}); else film.pause(); }, { threshold: 0.4 }).observe(film);
+let seen = false, plays = true;
+film.defaultPlaybackRate = film.playbackRate = 2.5;
+if (!calm) new IntersectionObserver(([{ isIntersecting }]) => {
+  if (isIntersecting) { seen = true; if (plays) film.play().catch(() => {}); } else if (seen) { plays = !film.paused; film.pause(); }
+}, { threshold: 0.4 }).observe(film);
 
 const tour = new IntersectionObserver((list) => { for (const { isIntersecting, target } of list) if (isIntersecting) tell(target.dataset.demo); }, { rootMargin: "-55% 0px -45%" });
 for (const section of $$("[data-demo]")) tour.observe(section);
@@ -205,4 +212,5 @@ function feed() {
 footer.addEventListener("focusin", () => { if (footer.matches(".waits")) scrollTo({ top: document.documentElement.scrollHeight }); });
 new ResizeObserver(lay).observe(mat);
 addEventListener("resize", lay);
-addEventListener("scroll", () => requestAnimationFrame(feed), { passive: true });
+let queued = 0;
+addEventListener("scroll", () => { queued ||= requestAnimationFrame(() => { queued = 0; feed(); }); }, { passive: true });

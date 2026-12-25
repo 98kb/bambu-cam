@@ -140,7 +140,6 @@ footer.waits { position: sticky; bottom: 0; }
 @supports (background-clip: text) {
   .block h2 { padding-bottom: .12em; color: transparent; background: repeating-linear-gradient(#4a2610 0 1px, #2c1508 3px 8px, #160901 12px) text; filter: drop-shadow(0 -1px 0 #ffb27a) drop-shadow(0 3px 0 #120702) drop-shadow(0 6px 5px #6b2b0099); }
 }
-@media (forced-colors: active) { .block h2 { color: CanvasText; background: none; filter: none; } }
 .block .get:not(.main) { background: var(--now); }
 .block .get:not(.main):hover { background: var(--now-hover); }
 .block .get.main { background: var(--on-now); color: #fff; }
@@ -255,3 +254,10 @@ footer.waits { position: sticky; bottom: 0; }
 @media (max-width: 959px) and (max-height: 500px) { .hold { position: relative; top: 0; } }
 @media (prefers-reduced-motion: no-preference) { body, .mat, .paper, .get, .top { transition: background-color .4s ease-out, color .3s ease-out; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, ::before, ::after { transition: none !important; } }
+@media (forced-colors: active) {   /* the system removes shadows and backgrounds, which draw the edges and the bar */
+  .block h2 { color: CanvasText; background: none; filter: none; }
+  .get, .copy, .star, .again, .tag, .message { border: 1px solid; }
+  .cam { outline: 1px solid; }
+  .cam:focus-visible { outline: 3px solid Highlight; }
+  .live, .bar, .bar i, .bar i::after { forced-color-adjust: none; }
+}
