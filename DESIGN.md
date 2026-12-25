@@ -111,6 +111,8 @@ Neutral greys, one orange and one red.
 
 Contrast is at least 4.5:1 for text, and 3:1 for icons and control edges, on bright and dark pictures. The glass alpha of 0.7 gives this for white text on a white print, so do not make the glass lighter.
 
+One exception: the edge of the main button on a light dialog is 2.4:1. Its bold text is 7.2:1, and the text shows where the button is.
+
 **Dialogs follow the desktop.** They are light on a light desktop and dark on a dark one. The camera window does not change.
 
 ## Typography

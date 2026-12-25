@@ -55,6 +55,9 @@
 
 /* four corners */
 .cw-corners .at-tl.more { max-width: calc(100% - 134px); } .cw-corners[data-data=no] .at-tl.more { max-width: calc(100% - 106px); }
+/* reopened in VD3: a printer at a new address needs its settings too */
+.cw-corners[data-status=offline] .fix { display: block; }
+@container (max-width: 300px) { .cw-corners .none .todo { display: none; } .cw-corners .none { gap: 2px; padding-top: 28px; } }
 @container (max-width: 300px) { .cw-corners :is(.temps, .about) { display: none !important; } }
 @container (max-width: 400px) { .cw-corners .cam .about { font-size: 12px; } }
 .cw-corners:not([data-status=offline], [data-status=lost], [data-status=connecting]) .lamp { box-shadow: 0 0 0 1px var(--outline); }  /* orange on glass over a white print was 2.8:1 */

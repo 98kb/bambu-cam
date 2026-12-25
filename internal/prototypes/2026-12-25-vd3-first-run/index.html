@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="../2026-12-25-design-system-overhaul/desktop.css">
 <link rel="stylesheet" href="../2026-12-25-design-system-overhaul/look.css">
 <link rel="stylesheet" href="../2026-12-25-design-system-overhaul/camera.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/setup.css">
 <link rel="stylesheet" href="directions/round-1.css">
 <style>
   * { box-sizing: border-box; }
@@ -41,7 +42,7 @@
 <main></main>
 <script type="module">
 import { defaults as shared } from "../2026-12-25-design-system-overhaul/camera.js";
-import { Setup, SetupDesktop, STATES, VISITS, FINDS, TESTS, defaults } from "./directions/setup.js";
+import { Setup, SetupDesktop, STATES, VISITS, FINDS, TESTS, defaults } from "../2026-12-25-design-system-overhaul/setup.js";
 import looks from "./directions/round-1.js";
 
 const main = document.querySelector("main"), nav = document.querySelector("nav"), set = document.querySelector(".set"), query = new URLSearchParams(location.search);

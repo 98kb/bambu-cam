@@ -1,8 +1,8 @@
-// How a person gets from the first start to the first picture. All directions share this behaviour.
-// It follows SetupDialog, Discovery and Probe in bambu_cam.py. A direction supplies only the markup:
-//   { key, name, idea, setup(h), window?, steps?, asks? }
-import { icon } from "../../2026-12-25-design-system-overhaul/desktop.js";
-import { CameraDesktop } from "../../2026-12-25-design-system-overhaul/camera.js";
+// The first run and the printer settings, signed off in VD3: they are in the camera window (look.window).
+// It follows SetupDialog, Discovery and Probe in bambu_cam.py. A look supplies only the markup, setup(h).
+// The VD3 page still shows two rejected directions with this file; only they use look.steps and look.asks.
+import { icon } from "./desktop.js";
+import { CameraDesktop } from "./camera.js";
 
 export const VISITS = { first: "First start", later: "Later, from the menu", code: "Later, access code rejected", cert: "Later, certificate changed" };
 export const FINDS = { one: "One printer, P1S", x1: "One printer, X1 Carbon", two: "Two printers", moved: "P1S at a new address", none: "No printer" };
@@ -13,7 +13,7 @@ export const defaults = { visit: "first", finds: "one", test: "picture", slicer:
 const CODE = "12345678", P1S = { name: "P1S", ip: "192.168.1.50" }, X1 = { name: "X1 Carbon", ip: "192.168.1.64" };
 const MINI = { name: "A1 mini", ip: "192.168.1.61" }, MOVED = { name: "P1S", ip: "192.168.1.73" };
 const NETWORK = { one: [P1S], x1: [X1], two: [P1S, MINI], moved: [MOVED], none: [] };
-const PICTURE = new URL("../../2026-12-25-design-system-overhaul/pictures/entry-level.jpg", import.meta.url).href;
+const PICTURE = new URL("pictures/entry-level.jpg", import.meta.url).href;
 const shown = (d) => `${d.name} · ${d.ip}`;
 const PATH = "On the printer screen: Settings → Network (WLAN) → Access Code.";
 
@@ -178,7 +178,7 @@ export class Setup {
     const other = n && !first && !m.found.some((d) => d.ip === this.ip());
     const find = m.need === "printer" ? "Choose a printer, or type its address."
       : !n && m.searching ? "Searching your network…"
-      : !n ? `No printer found. Check that it is on, or type its address.`
+      : !n ? (this.look.window ? "No printer found. Check that it is on, and on the same network. Or type its address." : "No printer found. Check that it is on, or type its address.")
       : steps ? (m.searching ? "Still searching…" : "")
       : other ? `Not at this address. The search found ${shown(m.found[0])}.`
       : n > 1 ? `${n} printers found. Check that this is the right one.` : "Found on your network.";
@@ -303,7 +303,7 @@ export class Setup {
   }
 }
 
-/** The desktop with the camera window, and the setup in the place of the VD1 dialog. */
+/** The desktop with the camera window, and the setup in the place of the VD1 dialog. The visit "none" opens no setup. */
 export class SetupDesktop extends CameraDesktop {
   constructor(el, look, state, world, onchange) {
     super(el, look, state, onchange);
@@ -313,7 +313,7 @@ export class SetupDesktop extends CameraDesktop {
     this.setup = new Setup(this.form, look, world, { close: () => this.shut(), done: (error, saved) => { this.saved = saved; this.finish(error); } });
     this.start = el.querySelector("[data-do=show]"); this.menu = el.querySelector("[data-do=settings]");
     this.drag();
-    this.begin(world.visit);
+    if (world.visit === "none") { this.form.hidden = this.start.hidden = true; this.menu.hidden = false; } else this.begin(world.visit);
   }
   /** The camera window as it is when the settings open. */
   begin(visit) {
@@ -331,12 +331,13 @@ export class SetupDesktop extends CameraDesktop {
       Object.assign(this.form.style, { left: `${this.pos.x}px`, top: `${this.pos.y}px` });
     }
     this.setup.start(visit, this.saved, this.state.status !== "offline" && this.state.status !== "connecting");
+    this.onchange(this.state);
   }
   shut() {
     this.form.hidden = true;
     if (this.setup.m.visit === "first") {         // Quit: no window and no tray icon stay
       this.start.textContent = "Start Bambu Cam"; this.start.hidden = false; this.start.focus({ preventScroll: true });
-      return;
+      return this.onchange(this.state);
     }
     this.leave();
   }
@@ -349,6 +350,7 @@ export class SetupDesktop extends CameraDesktop {
     this.cam.hidden = false; this.menu.hidden = false; this.start.hidden = true;
     if (this.was) { this.resize(this.was, true); this.was = null; }
     this.cam.focus({ preventScroll: true });
+    this.onchange(this.state);
   }
   act(what, b) {
     if (what === "settings" || what === "printer") return this.open(this.state.status === "offline" && this.state.why !== "answer" ? this.state.why : "later");

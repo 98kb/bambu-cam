@@ -56,3 +56,9 @@ controls, and motion.
 ## Proposed changes outside this directory
 
 - [accepted] DESIGN.md: new file with these rules.
+
+## Reopened from VD3
+
+On 2026-12-25 the VD3 contrast check showed that the edge of the orange main button is 2.4:1 on a light dialog, below the 3:1 rule. The owner accepted it, because the text on the button is 7.2:1. The look does not change.
+
+- [accepted] DESIGN.md: this exception to the contrast rule.

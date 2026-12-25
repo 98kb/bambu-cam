@@ -23,7 +23,7 @@ Shared prototype: `internal/prototypes/2026-12-25-design-system-overhaul/`, now 
 | Printer label | The model shows on hover, in the place of the job, when there is no job |
 | Temperatures | Bottom right on hover. A filled icon means heating. Not in windows of 300 px or less. |
 | Job progress | Percent and time left bottom left on hover, the job name top left. The job name is not in windows of 300 px or less. |
-| No-picture background | Dark, with the reason and the next step. **Printer settings…** shows when the code is rejected or the certificate has changed. After a lost connection, the last picture stays, in grey. |
+| No-picture background | Dark, with the reason and the next step. **Printer settings…** shows with each reason (changed on reopening, see below). After a lost connection, the last picture stays, in grey. |
 | Failure message | Red, bottom left, with **Not a failure**. It does not move on hover. At 300 px or less it has two lines. |
 | Sizes | 240 px is the smallest. The menu has 320, 480 and 960. |
 | Move, resize, hide and keyboard use | Drag, wheel and double-click. Arrows move by 20 px, or 1 px with Shift. + and − resize. Tab goes to the buttons. Esc hides. The window grows away from the nearest screen edge, and **Make smaller** puts it back if nobody moved it. |
@@ -35,6 +35,12 @@ Shared prototype: `internal/prototypes/2026-12-25-design-system-overhaul/`, now 
 ## Reversed rules
 
 None. The timelapse still shows only in the tray, and **Not a failure** stays in the window and the menus.
+
+## Reopened from VD3
+
+On 2026-12-25 VD3 showed a gap (R17). When the printer gets a new address, the window says "The printer does not answer", and it had no way to the settings except the right-click menu. The owner accepted **Printer settings…** in this message too. In windows of 300 px or less, the button takes the place of "Check that it is on, and on the same network." Checked in Chrome at seven widths from 240 to 960 px: no overlap.
+
+Only this message was reopened. The round 1 page shows the button in Four corners, not in the rejected directions.
 
 ## Rejected
 
