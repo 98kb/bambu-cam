@@ -55,6 +55,7 @@ jobs:
         run: build/windows/venv/Scripts/python.exe packaging/windows/test_tray.py
       - name: Compare the app with DESIGN.md, and test the window, the setup and the settings
         run: |
+          PATH="$PWD/build/windows/dist/bambu-cam:$PATH"
           for t in design window setup settings; do build/windows/venv/Scripts/python.exe packaging/test_$t.py; done
       - name: Take pictures of the app, which the owner judges before a release
         run: |
