@@ -18,7 +18,7 @@ export default {
     <section class="install" id="install" data-demo="install"><h2>Install it</h2>${STEPS.map(([k, t], i) => `<div class="step ${["plain", "graph", "lined", "plain"][i]}" id="install-${k}"><div class="paper-sheet"><i class="tape"></i><h3>${t}</h3>${install[k]}</div></div>`).join("")}</section></main><div class="press" aria-hidden="true"><i class="bead"></i>${NOZZLE}</div></div>${printed()}`,
   start(page) {
     const plan = page.querySelector(".blue"), mat = page.querySelector(".mat"), strand = page.querySelector(".strand"), paths = [...strand.children];
-    float(page, { column: () => (innerWidth < 1160 ? 400 : 520), big: 580, hero(W, H) {
+    const demo = float(page, { column: () => (innerWidth < 1160 ? 400 : 520), big: 580, hero(W, H) {
       const r = plan.getBoundingClientRect(), o = page.querySelector(".hold").getBoundingClientRect(), width = Math.min(440, r.width);
       return { x: Math.min(W - width - 24, r.right - width + 76), y: Math.min(H - (width * 9) / 16 - 20, Math.max(80, r.bottom - o.top - 96)), width };
     } });
@@ -45,6 +45,7 @@ export default {
       draw(run, length, Math.min(1, front / y));
       // the page rises from the footer, so the footer grows from the plate up, with the nozzle on its top edge
       const grown = calm ? 1 : Math.max(0, Math.min(1, (scrollY + innerHeight - mat.offsetTop - H) / foot.offsetHeight)), nx = 60 + (W * (narrow() ? 0.78 : 0.56) - 60) * grown, top = H - nozzle.clientHeight - 6;
+      if (grown > 0) demo.tell("install");   // the End key jumps past the install part
       nozzle.style.translate = `${nx - nozzle.clientWidth / 2}px 0`; bead.style.width = `${nx + 5}px`;
       tail.forEach((p) => p.setAttribute("d", `M${x} ${y} C${x + (nx - x) * 0.5 + 180} ${y} ${nx} ${top - 170} ${nx} ${top + 6}`));
       draw(tail, tail[1].getTotalLength(), Math.max(0, Math.min(1, (front - y) / (H - y - 60))));
