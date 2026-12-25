@@ -1,6 +1,6 @@
 // Your desktop: the page is a real screen with work on it. Each part of the tour is a window that you could have open, and the camera window is on top.
-import { NOTE, STEPS, header, downloads, install, footer, film, notice } from "../site.js";
-import { HEAD, LEAD, WORDS, say, float } from "../float.js";
+import { NOTE, STEPS, header, downloads, install, footer, film, notice } from "../../2026-12-25-design-system-overhaul/site.js";
+import { HEAD, LEAD, WORDS, say, float } from "../../2026-12-25-design-system-overhaul/float.js";
 
 const frame = (name, body) => `<p class="title" aria-hidden="true"><span>${name}</span><i></i><i></i><i></i></p><div class="in">${body}</div>`;
 const win = (key, kind, name, body) => `<section class="part ${kind}" data-demo="${key}"><div class="win">${frame(name, body)}</div></section>`;

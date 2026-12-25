@@ -1,6 +1,6 @@
 // Printed: the same page as in round 1, but the page itself is a print. Big words, orange layers, and the light of the room is the chamber light.
-import { NOTE, header, downloads, STEPS, install, footer, film, notice } from "../site.js";
-import { HEAD, LEAD, WORDS, say, float } from "../float.js";
+import { NOTE, header, downloads, STEPS, install, footer, film, notice } from "../../2026-12-25-design-system-overhaul/site.js";
+import { HEAD, LEAD, WORDS, say, float } from "../../2026-12-25-design-system-overhaul/float.js";
 
 const part = (key, more = "") => `<section class="part" data-demo="${key}"><h2>${WORDS[key][0]}</h2>${say(key)}${more}</section>`;
 export default {

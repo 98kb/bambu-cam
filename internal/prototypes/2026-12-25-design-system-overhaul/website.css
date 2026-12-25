@@ -26,7 +26,7 @@
 .way-bench .bead { position: absolute; left: 0; bottom: 0; height: 9px; border-radius: 0 5px 5px 0; background: linear-gradient(#ffb983, var(--now) 45%, #c4530a); }
 .floats footer.print { position: relative; z-index: 0; display: block; padding: 0; } .floats footer.waits { position: sticky; bottom: 0; }
 .print .block { --focus: #1f0e03; --edge: #1f0e03; --hover: #1f0e0324; display: grid; justify-items: start; gap: 34px; padding: 74px 380px 70px var(--side); color: var(--on-now);
-  background: linear-gradient(100deg, #ffffff24, #fff0 34%, #1f0e031c), repeating-linear-gradient(#ffffff3d 0 1px, #fff0 4px 8px, #1f0e031c 11px, #1f0e0336 12px), url(../textures/layers.webp) 50% 0 / 900px, var(--now); }
+  background: linear-gradient(100deg, #ffffff24, #fff0 34%, #1f0e031c), repeating-linear-gradient(#ffffff3d 0 1px, #fff0 4px 8px, #1f0e031a 11px, #1f0e0332 12px), url(textures/layers.webp) 50% 0 / 900px, var(--now); }
 .print h2 { max-width: 11ch; font-size: clamp(40px, 5.8vw, 84px); line-height: 1.02; letter-spacing: -.045em; color: #1f0e03; }
 @supports (background-clip: text) { .print h2 { padding-bottom: .12em; color: transparent; background: repeating-linear-gradient(#4a2610 0 1px, #2c1508 3px 8px, #160901 12px) text; filter: drop-shadow(0 -1px 0 #ffb27a) drop-shadow(0 3px 0 #120702) drop-shadow(0 6px 5px #6b2b0099); } } @media (forced-colors: active) { .print h2 { color: CanvasText; background: none; filter: none; } }
 .print .get:not(.main) { background: var(--now); } .print .get:not(.main):hover { background: var(--now-hover); }

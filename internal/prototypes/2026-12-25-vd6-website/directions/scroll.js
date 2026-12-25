@@ -1,5 +1,5 @@
 // One print: the first screen is the camera window itself, and scrolling prints the boat. At the end, the window is small, over the install steps.
-import { HEAD, LEAD, NOTE, TOUR, text, header, downloads, rows, footer, notice, SiteCamera, wire, narrow } from "../site.js";
+import { HEAD, LEAD, NOTE, TOUR, text, header, downloads, rows, footer, notice, SiteCamera, wire, narrow } from "../../2026-12-25-design-system-overhaul/site.js";
 
 const part = (key, title = TOUR[key][0], more = "", cls = "") => `<section class="part ${cls}" data-demo="${key}"><div class="pane"><h2>${title}</h2>${text(key)}${more}</div></section>`;
 const SMALL = ["size", "install"];

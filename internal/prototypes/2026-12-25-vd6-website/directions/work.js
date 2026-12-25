@@ -1,5 +1,5 @@
 // On top of your work: the page is the work, and the camera window floats over all of it, as in the app.
-import { HEAD, LEAD, NOTE, TOUR, text, header, downloads, rows, footer, film, notice, SiteCamera, wire, narrow } from "../site.js";
+import { HEAD, LEAD, NOTE, TOUR, text, header, downloads, rows, footer, film, notice, SiteCamera, wire, narrow } from "../../2026-12-25-design-system-overhaul/site.js";
 
 const part = (key, more = "") => `<section class="part" data-demo="${key}"><h2><i class="mark"></i>${TOUR[key][0]}</h2>${text(key)}${more}</section>`;
 const side = () => Math.max(40, (innerWidth - 1240) / 2), column = () => (innerWidth < 1160 ? 400 : 500);

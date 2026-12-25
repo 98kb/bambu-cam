@@ -5,7 +5,7 @@
 .way-layers.is-under .first > .demo { z-index: 0; } .way-layers .stack { position: relative; z-index: 1; }
 .way-layers .lens { align-self: stretch; } .way-layers .lens > .demo { width: 100%; height: 100%; }
 .way-layers .stack { display: grid; gap: 7px; align-content: center; }
-.way-layers .layer { interpolate-size: allow-keywords; border-radius: 4px; color: #14181a; --ink: #14181a; --edge: #1f0e03; --soft: var(--on-now); --hover: #1f0e031f; background: #eef1f2 url(../textures/layers.webp) 50% 0 / 900px; overflow: clip; }
+.way-layers .layer { interpolate-size: allow-keywords; border-radius: 4px; color: #14181a; --ink: #14181a; --edge: #1f0e03; --soft: var(--on-now); --hover: #1f0e031f; background: #eef1f2 url(../../2026-12-25-design-system-overhaul/textures/layers.webp) 50% 0 / 900px; overflow: clip; }
 .way-layers .layer::details-content { height: 0; overflow: clip; transition: height .26s ease-out, content-visibility .26s allow-discrete; } .way-layers .layer[open]::details-content { height: auto; }
 .way-layers .layer[open] { background-color: var(--now); color: var(--on-now); --ink: var(--on-now); }
 .way-layers summary { list-style: none; cursor: pointer; padding: 0 18px; min-height: 46px; display: flex; align-items: center; } .way-layers summary::-webkit-details-marker { display: none; }

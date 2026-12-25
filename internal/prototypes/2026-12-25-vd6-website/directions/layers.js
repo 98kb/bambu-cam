@@ -1,5 +1,5 @@
 // Layers (wildcard): the first screen is the app icon. The layers on the left are the tour, and the camera window is the lens. The open layer is orange.
-import { HEAD, LEAD, NOTE, TOUR, STEPS, text, header, downloads, install, footer, film, notice, system, SiteCamera, wire, narrow, calm } from "../site.js";
+import { HEAD, LEAD, NOTE, TOUR, STEPS, text, header, downloads, install, footer, film, notice, system, SiteCamera, wire, narrow, calm } from "../../2026-12-25-design-system-overhaul/site.js";
 
 const layer = (key, title, body, open, group = "tour") => `<details class="layer" name="${group}" data-layer="${key}" ${key === "linux" ? 'id="install-linux"' : ""} ${open ? "open" : ""}><summary>${title}</summary><div class="body">${body}</div></details>`;
 

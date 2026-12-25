@@ -1,4 +1,4 @@
-.way-desk { --wall: #ff7a1f; --on-wall: #1f0e03; background: var(--wall) url(../textures/layers.webp) 50% 0 / 960px; color: var(--on-wall); }
+.way-desk { --wall: #ff7a1f; --on-wall: #1f0e03; background: var(--wall) url(../../2026-12-25-design-system-overhaul/textures/layers.webp) 50% 0 / 960px; color: var(--on-wall); }
 .way-desk[data-lamp=off] { --wall: #14181a; --on-wall: #eef1f2; --sheet: #22282b; --ink: #eef1f2; --soft: #a7b1b5; --well: #0a0c0d; --edge: #6f7a7f; --hover: #ffffff1a; --focus: #fff; }
 .way-desk h1 { font-size: clamp(46px, 5.9vw, 84px); line-height: 1; }
 .way-desk .hero { max-width: 100%; align-items: start; } .way-desk .hero > :not(.behind) { max-width: 560px; }
@@ -30,7 +30,7 @@
 @media (max-width: 1159px) { .way-desk .part .win { width: 400px; } .way-desk .hero > :not(.behind) { max-width: 440px; } .way-desk .behind { width: calc(100% - 540px); } .way-desk .downloads { flex-direction: column; align-items: start; } }
 @media (max-width: 959px) {
   .way-desk .behind { display: none; } .way-desk .hero > :not(.behind) { max-width: none; } .way-desk .downloads { align-items: stretch; width: 100%; } .way-desk .part { min-height: 50vh; padding-block: 18px; align-content: start; } .way-desk .part .win { width: 100%; } .way-desk .in { padding: 18px; } .way-desk .draw .in { padding: 22px 18px; } .way-desk .under { padding: 16px 18px 20px; }
-  .way-desk .hold::before { content: ""; position: absolute; inset: -12px -16px -12px; background: var(--wall) url(../textures/layers.webp) 50% 0 / 960px; mask: linear-gradient(#000 calc(100% - 14px), #0000); }
+  .way-desk .hold::before { content: ""; position: absolute; inset: -12px -16px -12px; background: var(--wall) url(../../2026-12-25-design-system-overhaul/textures/layers.webp) 50% 0 / 960px; mask: linear-gradient(#000 calc(100% - 14px), #0000); }
   .way-desk .step:nth-of-type(2) .win, .way-desk .step.printers .win { margin-left: 0; width: 100%; } .way-desk .notice { margin: -20px 12px 0; } .way-desk .notice .toast { width: auto; }
 }
 .way-desk.is-under .part .win { position: relative; }

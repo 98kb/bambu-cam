@@ -1,8 +1,8 @@
-// What the three directions of VD6 share: the words, the links, and the demo. The demo is the camera window of the shared prototype, not a copy.
-import look from "../2026-12-25-design-system-overhaul/look.js";
-import { CameraDesktop, defaults } from "../2026-12-25-design-system-overhaul/camera.js";
-import { toast } from "../2026-12-25-design-system-overhaul/around.js";
-import { appIcon } from "../2026-12-25-design-system-overhaul/icons.js";
+// What the website is made of: the words, the links, and the demo. The demo is the camera window of the shared prototype, not a copy.
+import look from "./look.js";
+import { CameraDesktop, defaults } from "./camera.js";
+import { toast } from "./around.js";
+import { appIcon } from "./icons.js";
 
 const PICTURES = "../2026-12-25-design-system-overhaul/pictures/", FILM = `${PICTURES}entry-level.webm`;
 export const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -183,4 +183,3 @@ export function wire(root, tell) {
   root.querySelectorAll("[data-demo]").forEach((s) => tour.observe(s));
 }
 export const narrow = () => innerWidth < 960;
-export const texture = "textures/layers.webp";

@@ -86,7 +86,7 @@ components:
 
 # Design System: Bambu Cam
 
-These rules come from five sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`, and the desktop around the window, `internal/prototypes/2026-12-25-vd5-desktop/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
+These rules come from six sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`, the desktop around the window, `internal/prototypes/2026-12-25-vd5-desktop/signoff.md`, and the website, `internal/prototypes/2026-12-25-vd6-website/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
 
 ## Overview
 
@@ -102,7 +102,7 @@ The picture is always the main thing. At rest, the camera window shows one small
 
 Neutral greys, one orange and one red.
 
-- **Orange (`now`)** means "this is happening now, or do this next": the live light, the progress tip, the print head, the top layer of the app and tray icons, and the main button. Use it for nothing else. There is one main button on a page.
+- **Orange (`now`)** means "this is happening now, or do this next": the live light, the progress tip, the print head, the top layer of the app and tray icons, and the main button. Use it for nothing else. There is one main button on a page. The website has its own exceptions, under **Website**.
 - **Red (`alert`)** is only for a possible failure or an error. Always put words with it.
 - **Glass, track and outline** lie on the camera picture. They are the same on a light and a dark desktop.
 - **Sheet, ink, soft, well and edge** are for forms and settings. The app uses only the dark set. The light set is for the website.
@@ -209,6 +209,19 @@ The desktop draws them. The title is what happened, and the text is the name of 
 ### Fields
 34 px high with a 1 px `edge` line. With focus, the line is 2 px: orange on a dark sheet, `ink` on a light one.
 
+### Website
+The website is the workbench itself. These rules are only for the website. All other rules in this file apply there too.
+
+- **Mat:** the page is a dark cutting mat, `#263035`, with a faint grid. When the chamber light in the demo goes off, it is `#0f1315`, and the papers go dark too.
+- **Papers:** each part of the text is on a `sheet-light` paper with a piece of tape, `#e8dcc0`. A paper is plain, lined or squared, and turned by less than 1 degree. It has a soft shadow, because it lies on the mat.
+- **Filament:** one orange strand runs from a spool, under the papers, to a nozzle. It moves only with the scroll.
+- **Printed footer:** the nozzle prints an orange block with layer lines and raised dark letters. It stands on a dark plate with the legal text. It stays orange when the light is off.
+- **Orange** is only for the filament, the printed footer and the main button. On the orange, the main button is dark (`on-now`), with white text.
+- **Download buttons:** 56 px high, with a second line in 12 px for the system and the size. They are on the page twice, at the top and in the footer. The main one is for the system of the visitor.
+- **Text:** 16 px, and 18 px for the first paragraph. The page title is 44 to 80 px, a paper title 24 to 30 px, and the letters in the footer 40 to 84 px. The large printed letters have a contrast of at least 3:1.
+- **Demo:** the camera window of the app, with all its rules. It lies on top of the page and must not cover text.
+- **Pictures:** real prints with a licence, with the credit in the footer. Blur the name of the manufacturer.
+
 ### Focus
 A 2 px outline on each control that has the keyboard focus. On the picture it is white and inside the control.
 
@@ -247,7 +260,7 @@ Write plain, short sentences. A button names its action. An error says what went
 - **Do** check each surface on a pale print and in a dark chamber.
 
 ### Don't:
-- **Don't** use orange as decoration.
+- **Don't** use orange as decoration in the app.
 - **Don't** put coloured or light glass on the picture.
 - **Don't** copy the look of Bambu Lab products or their app.
 - **Don't** add a colour, size or term that is not in this file. Propose a change to this file first.

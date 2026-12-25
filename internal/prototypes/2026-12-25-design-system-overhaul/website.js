@@ -1,6 +1,6 @@
 // The workbench: a cutting mat with papers on it, and one strand of filament from the spool to the nozzle that prints the footer. It feeds as you scroll.
-import { NOTE, header, downloads, STEPS, install, printed, film, notice, calm, narrow } from "../site.js";
-import { HEAD, LEAD, WORDS, say, float } from "../float.js";
+import { NOTE, header, downloads, STEPS, install, printed, film, notice, calm, narrow } from "./site.js";
+import { HEAD, LEAD, WORDS, say, float } from "./float.js";
 
 export const BOAT = `<svg class="plan" viewBox="0 0 460 330" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M70 176c8 52 34 78 72 84h150c50-6 84-44 98-104l-86 20Z"/><path d="M150 176v-84h110v84M140 92h130v-14H140ZM196 78V48h26v30M168 110h26v34h-26ZM214 110h30v66M82 200h290"/><circle cx="330" cy="200" r="7"/></g>
   <g fill="none" stroke="currentColor" stroke-width="1"><path d="M70 270v34M390 166v138M70 296h320M78 292l-8 4 8 4M382 292l8 4-8 4M224 48h-190M66 260h-32M42 48v212M38 56l4-8 4 8M38 252l4 8 4-8"/></g><g fill="currentColor" font-family="B612 Mono" font-size="14"><text x="206" y="290">60.0</text><text transform="rotate(-90 36 154)" x="20" y="154">48.0</text></g></svg>`;

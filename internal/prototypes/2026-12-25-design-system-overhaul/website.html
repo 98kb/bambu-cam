@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bambu Cam: your 3D printer's camera, always in view</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="desktop.css">
+<link rel="stylesheet" href="look.css">
+<link rel="stylesheet" href="camera.css">
+<link rel="stylesheet" href="around.css">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="float.css">
+<link rel="stylesheet" href="website.css">
+<link rel="stylesheet" href="share.css">
+</head>
+<body class="site look-bambu way-bench floats" data-sheet="light">
+<div class="page-root" id="top"></div>
+<script type="module">
+// The website. ?share shows only the share image, and ?button only the README buttons, to save them as pictures.
+import website from "./website.js";
+import { share, readmeButtons, website as picture } from "./share.js";
+const query = new URLSearchParams(location.search), page = document.querySelector(".page-root");
+if (query.has("share") || query.has("button")) { document.body.className = ""; document.body.style.cssText = "margin:0;background:none"; page.remove(); if (query.has("share")) share(picture, document.body); else document.body.innerHTML = readmeButtons("bench"); }
+else { page.innerHTML = website.page(); website.start(page); }
+</script>
+</body>
+</html>
