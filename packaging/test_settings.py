@@ -312,7 +312,11 @@ def test_program_page():
     body = page.body.parentWidget()
     need = body.layout().totalHeightForWidth(body.width())  # a wrapped label's sizeHint guesses its width
     check(need <= body.height() + 1 and page.copy.height() == page.command.height() == 28,
-          f"the page does not fit: {need} > {body.height()}")
+          f"the page does not fit: {need} > {body.height()}, width {body.width()}, window {app.widget.size()}, "
+          f"screen dpr {app.widget.devicePixelRatio()}, font {bambu_cam.QApplication.font().pointSizeF()}; groups: "
+          + str([(w.width(), w.height(), w.heightForWidth(w.width()), [(type(c).__name__, c.width(), c.height())
+                  for c in w.children() if isinstance(c, bambu_cam.QWidget) and c.isVisibleTo(w)])
+                 for w in body.children() if isinstance(w, bambu_cam.QWidget) and w.isVisibleTo(body)]))
     bambu_cam.NIGHTLY_SOURCE.unlink()
     settings(app, "window")
     check(not [w for w in app.widget.page.findChildren(bambu_cam.QLabel) if w.text() == "Beta" and w.isVisible()],
