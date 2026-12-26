@@ -1,18 +1,24 @@
-// Direction C, the wildcard, A beta tag: one yellow tag, the same on every surface, like a sticker on a test print.
-// It departs from DESIGN.md: a new colour (yellow), and a tag beside a title.
+// Direction C, the wildcard, A beta tag: "Beta" on a piece of the website's masking tape, the same on every surface, like a label on a test print.
+// The tape colour is in DESIGN.md for the website papers only; C takes it into the app and the README, so it departs from DESIGN.md.
+// Hierarchy: the name leads. The tag is smaller, regular weight and low in saturation, so it reads after the name, not before it.
 import { onProgram, afterBrand } from "../common.js";
 
-export const meta = { key: "c", name: "A beta tag", wildcard: true, line: "The same yellow “Beta” tag on every surface, beside the name. A new colour, so it departs from DESIGN.md. Release title: “Bambu Cam 1.15.0 (Beta)”." };
+export const meta = { key: "c", name: "A beta tag", wildcard: true, line: "“Beta” on a piece of the website’s masking tape, after the name on every surface. Smaller and quieter than the name. The tape goes outside the website, so it departs from DESIGN.md. Release title: “Bambu Cam 1.15.0 beta”." };
 
 const TAG = '<span class="beta-tag">Beta</span>';
-/** The badge of the README: an SVG file in the repository, so GitHub shows it with no outside service. */
-export const BADGE = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="58" height="26" viewBox="0 0 58 26"><rect width="58" height="26" rx="3" fill="#ffd23f"/><text x="29" y="17.5" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="13" font-weight="700" fill="#1f0e03">Beta</text></svg>');
+/** The README badge: a committed SVG file (.github/readme/beta.svg), so GitHub shows it with no outside service. GitHub cannot load B612 into an image, so its letters fall back to Verdana. */
+export const BADGE = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 40 20"><rect width="40" height="20" rx="2" fill="#e8dcc0"/><text x="20" y="14" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11.5" fill="#14181a">Beta</text></svg>');
 export const label = {
   app: (look) => onProgram(look, (html) => html.replace(/(<h2 id="panel-\d+" tabindex="-1">)Bambu Cam<\/h2>/, `$1Bambu Cam ${TAG}</h2>`)),
   site: (doc) => afterBrand(doc, TAG),
-  readme: (md) => md.replace('<p align="center">\n  A small live camera window', `<p align="center"><img src="${BADGE}" height="26" alt="Beta"></p>\n\n<p align="center">\n  A small live camera window`),
+  // the tag qualifies the one line that says what the app is, so it sits at the start of that line
+  readme: (md) => md.replace('<p align="center">\n  A small live camera window', `<p align="center">\n  <img src="${BADGE}" height="20" alt="Beta" align="top">&nbsp; A small live camera window`),
   css: {
-    site: ".top .brand .beta-tag { margin-left: -2px; height: 24px; padding: 0 8px; display: inline-flex; align-items: center; border-radius: 3px; background: #ffd23f; color: #1f0e03; font-size: 13px; font-weight: 700; }",
+    // tape on the mat; with the chamber light off the tape goes dark, as on the papers, and the letters go light
+    site: `.top .brand .beta-tag { margin-left: -2px; height: 20px; padding: 0 6px; display: inline-flex; align-items: center; border-radius: 2px; background: var(--tape); color: #14181a; font-size: 12px; font-weight: 400; rotate: -1deg; }
+      body[data-lamp=off] .top .brand .beta-tag { color: #eef1f2; }`,
   },
 };
-export const appCss = ".panel-inside h2 .beta-tag { height: 20px; margin-left: 4px; padding: 0 7px; display: inline-flex; align-items: center; vertical-align: 3px; border-radius: 3px; background: #ffd23f; color: #1f0e03; font-size: 12px; font-weight: 700; }";
+// in the app the tape lies flat: the app is exact, and only the website papers are turned
+export const appCss = `.panel-inside h2:has(.beta-tag) { display: flex; align-items: center; gap: 8px; }
+  .panel-inside h2 .beta-tag { height: 18px; padding: 0 6px; display: inline-flex; align-items: center; border-radius: 2px; background: #e8dcc0; color: #14181a; font-size: 12px; font-weight: 400; line-height: 1; }`;
