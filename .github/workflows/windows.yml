@@ -9,6 +9,7 @@ on:
       - DESIGN.md
       - docs/style.css
       - build-windows.sh
+      - skills/**
       - packaging/**
       - .github/workflows/windows.yml
   workflow_dispatch:
@@ -86,6 +87,10 @@ jobs:
         run: build/windows/venv/Scripts/python.exe packaging/test_agent.py
       - name: Serve MCP from the built app, which has no console
         run: build/windows/venv/Scripts/python.exe packaging/test_agent.py build/windows/dist/bambu-cam/bambu-cam.exe --mcp
+      - name: Slice and open with the design-to-print helper
+        run: build/windows/venv/Scripts/python.exe packaging/test_skill.py
+      - name: The app folder has the design-to-print skill
+        run: test -f build/windows/dist/bambu-cam/skills/design-to-print/SKILL.md && test -f build/windows/dist/bambu-cam/skills/design-to-print/slicer.py
       - name: Send print alerts
         run: build/windows/venv/Scripts/python.exe packaging/test_alerts.py
       - name: Watch a print

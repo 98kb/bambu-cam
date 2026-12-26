@@ -10,9 +10,9 @@ const clamp = (low, n, high) => Math.max(low, Math.min(high, n));
 const hold = $(".hold"), cam = $("#cam"), again = $(".again"), video = $("video", cam), still = $("img", cam);
 const GROW = "M14 4.5h5.5V10M19.5 4.5l-6 6M10 19.5H4.5V14M4.5 19.5l6-6", SHRINK = "M13.5 5v5.5H19M13.5 10.5l6-6M10.5 19v-5.5H5M10.5 13.5l-6 6";
 const SMALL = 240, START = 42;
-const SHOWS = { details: { keep: true }, light: { keep: true, light: false }, alerts: { failing: true, percent: 58 } };
+const SHOWS = { details: { keep: true }, light: { keep: true, light: false, point: true }, alerts: { failing: true, percent: 58 } };
 
-const state = { light: true, pin: true, keep: false, failing: false, dismissed: false, percent: START };
+const state = { light: true, pin: true, keep: false, point: false, failing: false, dismissed: false, percent: START };
 let part = "hero", moved = false, box = { x: 0, y: 0, width: 480 }, home = null;
 
 const height = (width) => Math.round((width * 9) / 16);
@@ -26,6 +26,7 @@ function render() {
   cam.setAttribute("aria-label", `Demo of the camera window: Printing, ${left}`);
   cam.style.setProperty("--percent", percent);
   cam.classList.toggle("keep", state.keep);
+  cam.classList.toggle("point", state.point);
   cam.classList.toggle("docked", narrow());
   cam.classList.toggle("loose", !narrow() && !large);
   $(".message", cam).hidden = !failing || state.dismissed;
@@ -97,12 +98,12 @@ function tell(next) {
   if (next === part) return;
   part = next;
   if (narrow()) moved = false;
-  Object.assign(state, { light: true, keep: false, failing: false, dismissed: false }, video.readyState && !calm ? {} : { percent: START }, SHOWS[part]);
+  Object.assign(state, { light: true, keep: false, point: false, failing: false, dismissed: false }, video.readyState && !calm ? {} : { percent: START }, SHOWS[part]);
   if (moved) render(); else settle(true);
 }
 
 const ACTS = {
-  light() { state.light = !state.light; render(); },
+  light() { state.light = !state.light; state.point = false; render(); },
   pin() { state.pin = !state.pin; render(); },
   size: toggleSize,
   hide() { cam.hidden = true; again.hidden = false; again.focus({ preventScroll: true }); },

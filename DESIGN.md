@@ -87,7 +87,7 @@ components:
 
 # Design System: Bambu Cam
 
-These rules come from nine sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`, the desktop around the window, `internal/prototypes/2026-12-25-vd5-desktop/signoff.md`, the website, `internal/prototypes/2026-12-25-vd6-website/signoff.md`, the agent connection, `internal/prototypes/2026-12-26-vd1-agent-connection/signoff.md`, the beta label, `internal/prototypes/2026-12-26-vd1-beta-label/signoff.md`, and the updates setting, `internal/prototypes/2026-12-26-vd2-updates-setting/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
+These rules come from ten sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`, the desktop around the window, `internal/prototypes/2026-12-25-vd5-desktop/signoff.md`, the website, `internal/prototypes/2026-12-25-vd6-website/signoff.md`, the agent connection, `internal/prototypes/2026-12-26-vd1-agent-connection/signoff.md`, the beta label, `internal/prototypes/2026-12-26-vd1-beta-label/signoff.md`, the updates setting, `internal/prototypes/2026-12-26-vd2-updates-setting/signoff.md`, and the bulb on the website, `internal/prototypes/2026-12-27-vd1-bulb/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
 
 ## Overview
 
@@ -237,10 +237,10 @@ The website is the workbench itself. These rules are only for the website. All o
 - **Papers:** each part of the text is on a `sheet-light` paper with a piece of tape, `#e8dcc0`, or `#6f6a5c` in the dark. A paper is plain, lined or squared, and turned by less than 1 degree. It has a soft shadow, because it lies on the mat.
 - **Filament:** one orange strand runs from a spool, under the papers, to a nozzle. It moves only with the scroll.
 - **Printed footer:** the nozzle prints an orange block with layer lines and raised dark letters. It stands on a dark plate with the legal text. It stays orange when the light is off.
-- **Orange** is only for the filament, the printed footer and the main button. On the orange, the main button is dark (`on-now`), with white text.
+- **Orange** is only for the filament, the printed footer and the main button. The demo uses it as the app does, and for the light in the bulb. On the orange, the main button is dark (`on-now`), with white text.
 - **Download buttons:** 56 px high, with a second line in 12 px for the system and the size. They are on the page twice, at the top and in the footer. The main one is for the system of the visitor.
 - **Text:** 16 px, and 18 px for the first paragraph (17 px on a phone). The header and the button labels are 15 px. The commands, **Copy** and the footer are 14 px. The page title is 44 to 80 px, **Install it** 34 to 58 px, a paper title 24 to 30 px, and the letters in the footer 40 to 84 px. The large printed letters have a contrast of at least 3:1.
-- **Demo:** the camera window of the app, with all its rules. It lies on top of the page and must not cover text.
+- **Demo:** the camera window of the app, with all its rules. It lies on top of the page and must not cover text. In the part about the chamber light, orange light pulses in the bulb icon, because the visitor must use it next. It fades in and out in 1 s, until the visitor uses it or goes to another part. It is brightest in the middle of the bulb and never goes past the white outline. The icon keeps its size.
 - **Pictures:** real prints with a licence, with the credit in the footer. Blur the name of the manufacturer.
 
 ### Focus
@@ -248,8 +248,8 @@ A 2 px outline on each control that has the keyboard focus. On the picture it is
 
 ### Motion
 - Tags fade in 0.12 s. The progress bar changes height in 0.14 s.
-- Nothing moves on its own.
-- When the system asks for less motion, changes are immediate.
+- Nothing moves on its own. The one exception is the bulb icon in the demo on the website.
+- When the system asks for less motion, changes are immediate. The bulb icon in the demo then stays lit.
 
 ### Words
 One name for each thing, in the window, menus, notifications and website.
