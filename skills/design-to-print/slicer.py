@@ -10,6 +10,7 @@ a plain sentence for the user that says what went wrong and what to do next.
 It uses only the Python standard library. It never talks to the printer.
 """
 import argparse
+import functools
 import json
 import os
 import shutil
@@ -20,19 +21,24 @@ from pathlib import Path
 
 KINDS = ("machine", "process", "filament")
 FLATPAK = "com.bambulab.BambuStudio"
-PLATES = ("Cool Plate", "Engineering Plate", "High Temp Plate", "Textured PEI Plate")
 PLATE_NUMBERS = {"1": "Cool Plate", "2": "Engineering Plate", "3": "High Temp Plate", "4": "Textured PEI Plate"}
+PLATES = tuple(PLATE_NUMBERS.values())
 WORK = ".design-to-print"  # the folder of merged presets, next to the sliced file, while the CLI slices
 OPEN_WAIT = 5  # seconds that a starting Bambu Studio has to fail before the file counts as open
 LAST_USED = "You used this set last in Bambu Studio."
 FIRST_MATCH = "The set that you used last does not suit this printer, so this is the first match by name."
+NO_PROGRAM = ("The command bambu-studio is not found. If you use the Bambu Studio AppImage, "
+              "put a link to it named bambu-studio in a folder on your PATH, then try again.")
 NO_STUDIO = ("Bambu Studio is not found on this computer. Install it from bambulab.com, "
              "open it once and sign in, then try again.")
 SLICE_PROBLEMS = {
     -50: "The model is too big for the plate. Make it smaller in Bambu Studio, or choose a printer with a bigger plate.",
     -52: "Part of the model is outside the plate. Move or turn it in Bambu Studio, so that all of it is on the plate.",
     -61: "The filament does not suit the {plate}. Choose another plate type or another filament.",
-    -5: "The profiles do not suit this printer. Choose profiles for this printer.",
+    -5: "Bambu Studio could not read the chosen profiles. Open them in Bambu Studio, save them again, and try again.",
+    -15: "The profiles do not suit this printer. Choose profiles for this printer.",
+    -16: "The profiles do not suit this printer. Choose profiles for this printer.",
+    -17: "The profiles do not suit this printer. Choose profiles for this printer.",
 }
 
 
@@ -53,25 +59,32 @@ class Studio:
         found = [(path, flatpak) for path, flatpak in found if (path / "system").is_dir()]
         if not found:
             raise Problem(NO_STUDIO)
-        self.config, self.flatpak = found[0]
-        self.presets = {kind: {} for kind in KINDS}  # name -> (data, is a user preset)
-        for kind in KINDS:
-            for path in sorted((self.config / "system").glob(f"*/{kind}/**/*.json")):
-                self._add(kind, path, False)
-            for path in sorted((self.config / "user").glob(f"*/{kind}/*.json")):
-                self._add(kind, path, True)
+        # A config folder that has its program wins, for a computer with two installs.
+        self.config, self.flatpak = next((f for f in found if self._command(f[1])), found[0])
 
-    def _add(self, kind, path, user):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
-        if isinstance(data, dict):
-            self.presets[kind][data.get("name") or path.stem] = (data, user)
+    @functools.cached_property
+    def presets(self):
+        """For each kind, name -> (data, is a user preset). Read only when a command needs them."""
+        presets = {kind: {} for kind in KINDS}
+        for kind in KINDS:
+            for user, paths in ((False, (self.config / "system").glob(f"*/{kind}/**/*.json")),
+                                (True, (self.config / "user").glob(f"*/{kind}/*.json"))):
+                for path in sorted(paths):
+                    try:
+                        data = json.loads(path.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        continue
+                    if isinstance(data, dict):
+                        presets[kind][data.get("name") or path.stem] = (data, user)
+        return presets
 
     def command(self):
         """The command that starts Bambu Studio, or None."""
-        if self.flatpak:
+        return self._command(self.flatpak)
+
+    @staticmethod
+    def _command(flatpak):
+        if flatpak:
             return ["flatpak", "run", FLATPAK] if shutil.which("flatpak") else None
         program = shutil.which("bambu-studio")
         if not program and sys.platform == "win32":
@@ -102,8 +115,10 @@ class Studio:
             name = self.presets[kind][name][0].get("inherits")
         return names
 
-    def choices(self, kind, fits):
-        """The presets that the user can choose and that fit: user presets, or system presets when no user preset fits."""
+    def choices(self, kind, fits, last=None):
+        """The presets that the user can choose and that fit: user presets, or system presets when no user preset fits.
+
+        The preset that the user used last is also a choice when it fits, so that it can be the suggestion."""
         found = {True: [], False: []}
         for name, (data, user) in self.presets[kind].items():
             if user or data.get("instantiation") == "true":
@@ -112,21 +127,30 @@ class Studio:
                         found[user].append(name)
                 except Problem:
                     continue
-        return sorted(found[True] or found[False])
+        names = found[True] or found[False]
+        if last in found[True] + found[False] and last not in names:
+            names.append(last)
+        return sorted(names)
 
 
 def profiles(studio, printer, machine):
-    printers = studio.choices("machine", lambda p: p.get("printer_model") == f"Bambu Lab {printer}") if printer else []
-    if not printers:
-        printers = studio.choices("machine", lambda p: True)
     try:
         conf = json.loads((studio.config / "BambuStudio.conf").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         conf = {}
     last = conf.get("presets") or {}
     last_filament = (last.get("filaments") or [None])[0]
-    chosen = machine or (last.get("machine") if last.get("machine") in printers else printers[0] if printers else None)
-    if chosen is None:
+    model = f"Bambu Lab {printer}"
+    printers = studio.choices("machine", lambda p: p.get("printer_model") == model, last.get("machine")) if printer else []
+    if not printers:
+        printers = studio.choices("machine", lambda p: True, last.get("machine"))
+    if machine:
+        chosen = machine
+    elif last.get("machine") in printers:
+        chosen = last.get("machine")
+    elif printers:
+        chosen = printers[0]
+    else:
         raise Problem(NO_STUDIO)
     names = set(studio.chain("machine", chosen))
 
@@ -134,18 +158,15 @@ def profiles(studio, printer, machine):
         listed = preset.get("compatible_printers") or []
         return not listed or bool(names & set(listed))
 
-    processes, filaments = studio.choices("process", fits), studio.choices("filament", fits)
+    processes = studio.choices("process", fits, last.get("process"))
+    filaments = studio.choices("filament", fits, last_filament)
     # The plate that the user used last goes with the printer that they used last.
     plate = PLATE_NUMBERS.get(str((conf.get("app") or {}).get("curr_bed_type"))) if chosen == last.get("machine") else None
-    picks = {"printer": (chosen, [chosen] if machine else printers, last.get("machine")),
-             "process": (None, processes, last.get("process")),
-             "filament": (None, filaments, last_filament)}
-    suggestion, all_last = {}, bool(plate)
-    for slot, (value, options, used) in picks.items():
-        if value is None:
-            value = used if used in options else (options[0] if options else None)
-        suggestion[slot] = value
-        all_last = all_last and value == used
+    suggestion = {"printer": chosen}
+    all_last = bool(plate) and chosen == last.get("machine")
+    for slot, options, used in (("process", processes, last.get("process")), ("filament", filaments, last_filament)):
+        suggestion[slot] = used if used in options else (options[0] if options else None)
+        all_last = all_last and suggestion[slot] == used
     suggestion["plate"] = plate or studio.merged("machine", chosen).get("default_bed_type") or "Textured PEI Plate"
     suggestion["reason"] = LAST_USED if all_last else FIRST_MATCH
     return {"printers": printers, "processes": processes, "filaments": filaments, "plates": list(PLATES),
@@ -175,7 +196,7 @@ def slice_model(studio, model, machine, process, filament, plate):
         raise Problem("Bambu Studio cannot read files outside your home folder. Move the model into your home folder.")
     command = studio.command()
     if command is None:
-        raise Problem(NO_STUDIO)
+        raise Problem(NO_STUDIO if studio.flatpak or sys.platform == "win32" else NO_PROGRAM)
     merged = {kind: studio.merged(kind, name) for kind, name in zip(KINDS, (machine, process, filament))}
     name = unique_name(model)
     work = model.parent / WORK
@@ -196,7 +217,7 @@ def slice_model(studio, model, machine, process, filament, plate):
         code = result.get("return_code")
         if code == 0 and (work / f"{name}.3mf").is_file():
             file = model.parent / f"{name}.3mf"
-            shutil.move(str(work / f"{name}.3mf"), str(file))
+            shutil.move(work / f"{name}.3mf", file)
             return {"file": str(file), "name": name}
         if code in SLICE_PROBLEMS:
             raise Problem(SLICE_PROBLEMS[code].format(plate=plate))

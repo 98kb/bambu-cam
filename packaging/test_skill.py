@@ -218,6 +218,22 @@ def test_suggestion():
         box.close()
 
 
+def test_suggestion_last_used_system_set():
+    """User presets do not hide the system set that the user used last."""
+    box = a1_box()
+    try:
+        box.preset("process", "Fine @A1", user=True, inherits="0.20mm Standard @BBL A1")
+        box.preset("filament", "My PLA", user=True, inherits="Bambu PLA Basic @BBL A1")
+        box.conf("Bambu Lab A1 0.4 nozzle", "0.20mm Standard @BBL A1", "Bambu PLA Basic @BBL A1", "4")
+        found = box.run("profiles", "--printer", "A1")
+        assert found["processes"] == ["0.20mm Standard @BBL A1", "Fine @A1"], found
+        assert found["filaments"] == ["Bambu PLA Basic @BBL A1", "My PLA"], found
+        assert found["suggestion"]["process"] == "0.20mm Standard @BBL A1", found
+        assert found["suggestion"]["reason"] == "You used this set last in Bambu Studio.", found
+    finally:
+        box.close()
+
+
 def test_profile_problems():
     box = Box()
     try:
@@ -249,17 +265,22 @@ def test_slice():
     box = a1_box()
     try:
         model = box.model()
-        answer = slice_a1(box, model)
-        name = answer["name"]
-        assert name.startswith("Bracket ") and len(name) == len("Bracket 1226-1430"), answer
-        assert answer["file"] == str(box.models / f"{name}.3mf") and Path(answer["file"]).exists(), answer
+        for _ in range(3):  # the name has the minute in it: try again when the minute changes during the slices
+            for old in box.models.glob("*.3mf"):
+                old.unlink()
+            box.log.write_text("")
+            answers = [slice_a1(box, model)["name"] for _ in range(3)]
+            if answers[2].startswith(answers[0]):
+                break
+        name = answers[0]
+        assert name.startswith("Bracket ") and len(name) == len("Bracket 1226-1430"), answers
+        assert answers[1:] == [f"{name}-2", f"{name}-3"], answers
+        assert (box.models / f"{name}.3mf").exists(), name
         args = box.calls()[0]
         assert args[args.index("--curr-bed-type") + 1] == "Textured PEI Plate", args
         assert "--min-save" not in args and args[-1] == str(model), args
+        assert args[args.index("--arrange") + 1] == "1", args
         assert args[args.index("--export-3mf") + 1] == f"{name}.3mf", args
-        second = slice_a1(box, model)
-        assert second["name"] == f"{name}-2", second
-        assert slice_a1(box, model)["name"] == f"{name}-3"
     finally:
         box.close()
 
@@ -280,7 +301,7 @@ def test_slice_problems():
     try:
         model = box.model()
         cases = {"-50": "too big for the plate", "-52": "outside the plate", "-61": "does not suit the Textured PEI Plate",
-                 "-5": "do not suit this printer", "-99": "Odd problem"}
+                 "-5": "could not read the chosen profiles", "-16": "do not suit this printer", "-99": "Odd problem"}
         for code, words in cases.items():
             answer = slice_a1(box, model, FAKE_CODE=code)
             assert words in answer["problem"] and "file" not in answer, (code, answer)
@@ -288,6 +309,9 @@ def test_slice_problems():
         assert "could not slice" in answer["problem"], answer
         assert not list(box.models.glob("*.3mf")), "a failed slice leaves a file"
         assert not (box.models / ".design-to-print").exists(), "the work folder stays"
+        if not WINDOWS:  # a native Linux config with no bambu-studio command, as with the AppImage
+            os.remove(box.bin / "bambu-studio")
+            assert "AppImage" in slice_a1(box, model)["problem"]
     finally:
         box.close()
 
@@ -331,7 +355,7 @@ def test_open():
 
 
 TESTS = [test_merged_files, test_match_printer, test_user_printer_preset,
-         test_unknown_printer, test_suggestion, test_profile_problems, test_slice, test_slice_3mf,
+         test_unknown_printer, test_suggestion, test_suggestion_last_used_system_set, test_profile_problems, test_slice, test_slice_3mf,
          test_slice_problems, test_flatpak_outside_home, test_open]
 
 
