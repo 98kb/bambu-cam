@@ -5530,12 +5530,7 @@ class ProgramPane(Pane):
             self.command.setFont(font("figures"))
             self.copy = Button("Copy", "command", self.copy_command)
             self.copy.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-            self.command_row = QWidget()
-            line = QHBoxLayout(self.command_row)
-            line.setContentsMargins(0, 0, 0, 0)
-            line.setSpacing(6)
-            line.addWidget(self.command, 1)
-            line.addWidget(self.copy)
+            self.command_row = beside(self.command, self.copy)
             self.need = None
             self.group(Words("Updates"), self.channel, self.channel_words, self.command_words, self.command_row)
         self.add_done()
@@ -5575,8 +5570,11 @@ class ProgramPane(Pane):
         channel = app.channel
         self.channel.select(channel)
         source = not app.installs and nightly_source()
-        need = None if app.installs else "add" if channel == "nightly" and not source else (
-            "remove" if channel == "stable" and source else None)
+        need = None
+        if not app.installs and channel == "nightly" and not source:
+            need = "add"
+        elif channel == "stable" and source:
+            need = "remove"
         if need != self.need:
             self.need = need
             self.copy.setText("Copy")
@@ -5588,9 +5586,11 @@ class ProgramPane(Pane):
             self.command.setAccessibleName(name)
         else:
             self.command_words.say("")
-            state = ("The nightly apt source is in use." if source and channel == "nightly" else
-                     f"You keep {u.version} until a newer stable release is out." if channel == "stable" and nightly(u.version)
-                     else "")
+            state = ""
+            if source and channel == "nightly":
+                state = "The nightly apt source is in use."
+            elif channel == "stable" and nightly(u.version):
+                state = f"You keep {u.version} until a newer stable release is out."
             self.channel_words.say(self.CHANNEL_HELP[channel], state)
         self.channel_words.setVisible(not need)
         self.command_row.setVisible(bool(need))

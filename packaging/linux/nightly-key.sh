@@ -18,7 +18,6 @@ trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT
 gpg --batch --quiet --passphrase '' --quick-gen-key "Bambu Cam Nightly" ed25519 sign never
 KEY="$(gpg --list-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')"
 
-# Only a workflow on main can read the secret.
 gh api -X PUT "repos/$REPO/environments/nightly" -F 'deployment_branch_policy[protected_branches]=false' \
   -F 'deployment_branch_policy[custom_branch_policies]=true' > /dev/null
 POLICIES="repos/$REPO/environments/nightly/deployment-branch-policies"
