@@ -32,6 +32,8 @@ Not tested: a real phone, Qt, and a real terminal.
 
 ## Proposed changes outside this directory
 
-- [pending] DESIGN.md, Layout: an exception to "the Linux command is on the update page". The command that adds or removes the nightly apt source is under the **Updates** choice, on the Bambu Cam page.
-- [pending] DESIGN.md, Components, Settings: a command under a setting. A 28 px read-only field in B612 Mono, with an outlined **Copy** of the same height, in place of the line under the setting.
-- [pending] DESIGN.md, Words: **Updates**, **Stable**, **Nightly** (the setting), and "nightly apt source".
+The owner answered "accept all changes" on 2026-12-27. None of them is made yet.
+
+- [accepted] DESIGN.md, Layout: an exception to "the Linux command is on the update page". The command that adds or removes the nightly apt source is under the **Updates** choice, on the Bambu Cam page.
+- [accepted] DESIGN.md, Components, Settings: a command under a setting. A 28 px read-only field in B612 Mono, with an outlined **Copy** of the same height, in place of the line under the setting.
+- [accepted] DESIGN.md, Words: **Updates**, **Stable**, **Nightly** (the setting), and "nightly apt source".
