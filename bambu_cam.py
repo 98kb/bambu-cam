@@ -19,6 +19,8 @@ Timelapse: with a mode set in the settings, each print gives a video in the Vide
 On the A1 and A1 mini, Steady bed picks (or moves) frames so that the bed stays still.
 Print watcher: a downloaded detector, or a model that the user connects, checks the camera
 picture during a print (watcher.toml, next to config.toml).
+Agent connection: with it on in the settings, `bambu-cam --mcp` is a read-only MCP server for an AI
+agent on this computer, such as Claude Code. It reaches the running app over a user-only local socket.
 Only one instance runs; launching again shows the window, or restarts it after an update.
 Updates: a release build asks GitHub for the latest release at the start and once a day
 (the settings turn this off); on Windows the app installs it, on Linux apt does.
@@ -756,14 +758,26 @@ class AgentLink:
         return json.loads(line)
 
 
+def std_pipe(stream, number, mode):
+    """The binary stdin or stdout. The Windows build has no console, so Python can leave them None,
+    although the agent gave the process its pipes."""
+    if stream is not None:
+        return stream.buffer
+    import msvcrt
+    get = ctypes.windll.kernel32.GetStdHandle
+    get.restype = ctypes.c_void_p
+    return os.fdopen(msvcrt.open_osfhandle(get(-10 - number), 0), mode)
+
+
 def relay_mcp():
     """`bambu-cam --mcp`: an MCP server on stdin and stdout, for an agent on this computer."""
     QCoreApplication(sys.argv)
     link = AgentLink(agent_socket_name())
     lines = queue.Queue()
+    stdin, stdout = std_pipe(sys.stdin, 0, "rb"), std_pipe(sys.stdout, 1, "wb")
 
     def read():
-        for line in sys.stdin.buffer:
+        for line in stdin:
             lines.put(line)
         lines.put(None)
 
@@ -784,8 +798,8 @@ def relay_mcp():
         except ValueError:
             reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Not JSON."}}
         if reply is not None:
-            sys.stdout.buffer.write(json.dumps(reply, ensure_ascii=False).encode() + b"\n")
-            sys.stdout.buffer.flush()
+            stdout.write(json.dumps(reply, ensure_ascii=False).encode() + b"\n")
+            stdout.flush()
 
 
 class AgentServer(QLocalServer):
