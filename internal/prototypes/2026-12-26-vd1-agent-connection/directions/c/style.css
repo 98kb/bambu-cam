@@ -1,0 +1,20 @@
+/* Direction C, the wildcard. New: the colour agent #5bc0eb, a 3 px frame, and a mark on the tray icon. */
+.desktop { --agent: #5bc0eb; --on-agent: #04202b; }
+.cw .agent-frame { display: none; position: absolute; inset: 0; z-index: 1; border-radius: 6px; pointer-events: none; box-shadow: inset 0 0 0 3px var(--agent), inset 0 0 0 4px var(--outline); }
+.cw:is([data-agent=status], [data-agent=pictures]) .agent-frame { display: block; }
+/* the eye: pictures are on. Bottom right is empty at rest. */
+.cw .agent-eye { display: none; position: absolute; z-index: 1; right: 0; bottom: 5px; width: 22px; height: 18px; place-items: center; border-radius: 3px 0 0 0; background: var(--agent); color: var(--on-agent); transition: opacity .12s linear; }
+.cw .agent-eye .i { width: 14px; height: 14px; stroke-width: 2; }
+.cw[data-agent=pictures] .agent-eye { display: grid; }
+.cw[data-agent=pictures]:is([data-data=no], [data-status=idle]) .agent-eye { bottom: 0; border-radius: 3px 0 6px 0; }
+.cw .cam:is(:hover, :focus-visible, :has(:focus-visible), .keep) .agent-eye { opacity: 0; }
+/* the tray icon gets a mark */
+.desktop:is([data-agent=status], [data-agent=pictures]) .shell .tray::after { content: ""; position: absolute; right: 3px; bottom: 4px; width: 6px; height: 6px; background: var(--agent); box-shadow: 0 0 0 1.5px var(--outline); }
+/* the question */
+.panel-inside .page:has(.agent-ask) > .actions { display: none; }
+.panel-inside .page:has(.agent-ask) > .body { flex: 1; display: flex; flex-direction: column; }
+.panel-inside .agent-ask { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.panel-inside .agent-ask h3 { font-size: 13px; font-weight: 700; }
+.panel-inside .agent-ask .split { display: grid; grid-template-columns: 1fr 116px; gap: 12px; }
+.panel-inside .agent-ask .actions { margin-top: auto; }
+.panel-inside .agent-ask .actions .edge { height: 34px; padding: 0 14px; font-size: 13px; }

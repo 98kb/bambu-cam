@@ -1,0 +1,8 @@
+/* Direction A. Values from DESIGN.md: icons 16 px, line 1.5, white on glass. */
+.cw .cam .agent { display: none; align-items: center; gap: 3px; flex: none; margin-right: -2px; color: #ffffffd9; }
+.cw:is([data-agent=status], [data-agent=pictures]) .cam .agent { display: inline-flex; }
+.cw .cam .agent .i { width: 14px; height: 14px; }
+/* with no picture the state tag goes, so the sign keeps a tag of its own */
+.cw .ui .tag.agent-dock { display: none; padding: 0 6px; }
+.cw:is([data-agent=status], [data-agent=pictures]):is([data-status=offline], [data-status=connecting]) .ui .tag.agent-dock { display: flex; }
+.cw-corners .at-tl.more { max-width: calc(100% - 134px); }

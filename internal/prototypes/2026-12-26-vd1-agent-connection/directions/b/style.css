@@ -1,0 +1,17 @@
+/* Direction B. A tag and a toolbar button, as in DESIGN.md. */
+.cw .ui .tag.agent-rest { display: none; padding: 0 6px; }
+.cw:is([data-agent=status], [data-agent=pictures]) .ui .tag.agent-rest { display: flex; }
+.cw .cam .agent { display: inline-flex; align-items: center; gap: 3px; color: #ffffffd9; }
+.cw .cam .agent .i, .cw .cam .agent-open .i { width: 14px; height: 14px; }
+.cw .tools .agent-open { display: none; width: auto !important; padding: 0 7px; gap: 3px; grid-auto-flow: column; }
+.cw:is([data-agent=status], [data-agent=pictures]) .tools .agent-open { display: grid; }
+.cw-corners:is([data-agent=status], [data-agent=pictures]) .at-tl.more { max-width: calc(100% - 164px); }
+.cw-corners[data-agent=pictures] .at-tl.more { max-width: calc(100% - 181px); }
+.cw:is([data-agent=status], [data-agent=pictures]):is([data-status=offline], [data-status=connecting]) .ui .tag.agent-rest { display: flex; }
+/* 300 px or less: the button goes to the bottom-right corner, where the temperatures are not shown */
+.cw .ui .tag.agent-small { display: none !important; }
+@container (max-width: 300px) {
+  .cw:is([data-agent=status], [data-agent=pictures]) .ui .tag.agent-small { display: flex !important; }
+  .cw .tag.tools.at-tr .agent-open { display: none !important; }
+  .cw-corners:is([data-agent=status], [data-agent=pictures]) .at-tl.more { max-width: calc(100% - 134px); }
+}
