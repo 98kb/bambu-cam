@@ -2159,6 +2159,11 @@ RELEASES_URL = "https://api.github.com/repos/98kb/bambu-cam/releases/latest"
 NIGHTLY_URL = "https://api.github.com/repos/98kb/bambu-cam/releases/tags/nightly"  # one rolling pre-release
 NIGHTLY_SOURCE = Path("/etc/apt/sources.list.d/bambu-cam-nightly.list")  # the app only reads it
 CHANNELS = (("Stable", "stable"), ("Nightly", "nightly"))
+NIGHTLY_KEY = "/etc/apt/keyrings/bambu-cam-nightly.gpg"
+NIGHTLY_ADD = (f"sudo wget -qO {NIGHTLY_KEY} https://bambu-cam.98kb.dev/bambu-cam-nightly.gpg"
+               f' && echo "deb [arch=amd64 signed-by={NIGHTLY_KEY}] https://github.com/98kb/bambu-cam/releases/download/nightly /"'
+               f" | sudo tee {NIGHTLY_SOURCE} && sudo apt update && sudo apt upgrade")
+NIGHTLY_REMOVE = f"sudo rm {NIGHTLY_SOURCE} {NIGHTLY_KEY} && sudo apt update"
 RELEASES_PAGE = "https://github.com/98kb/bambu-cam/releases"
 INSTALLER = "bambu-cam-setup.exe"  # the name in every release (RELEASING.md)
 APT_COMMAND = "sudo apt update && sudo apt upgrade"
@@ -2403,7 +2408,7 @@ def run_installer(path):
 
 COLORS = {
     "now": "#ff7a1f", "now-hover": "#ff9147", "on-now": "#1f0e03", "alert": "#b3170e", "on-alert": "#ffffff",
-    "glass": "#0c0f10b3", "track": "#0c0f10cc", "outline": "#0c0f10", "edge-line": "#ffffff2e",
+    "tape": "#e8dcc0", "ink-light": "#14181a", "glass": "#0c0f10b3", "track": "#0c0f10cc", "outline": "#0c0f10", "edge-line": "#ffffff2e",
     "on-picture": "#ffffff", "on-picture-soft": "#ffffffd9", "screen": "#0a0c0d", "screen-soft": "#a7b1b5",
     "sheet-dark": "#14181a", "ink-dark": "#eef1f2", "soft-dark": "#a7b1b5", "well-dark": "#0a0c0d", "edge-dark": "#6f7a7f",
 }
@@ -2670,6 +2675,7 @@ class Button(Clickable, QPushButton):
         "plain": (BUTTON_HEIGHT, 12, "body", False, "ink-dark", None, None),
         "answer": (BUTTON_HEIGHT, 14, "body", False, "ink-dark", None, None),  # with an outline
         "side": (26, 9, "small", False, "ink-dark", None, None),  # with an outline
+        "command": (28, 9, "small", False, "ink-dark", None, None),  # with an outline, beside a command field
         "row": (28, 9, "small", False, "ink-dark", None, None),
         "white": (24, 10, "small", True, "alert", "on-alert", "on-picture-soft"),
         "tool": (TAG_HEIGHT, 6, "small", False, "on-picture-soft", None, None),
@@ -2711,7 +2717,7 @@ class Button(Clickable, QPushButton):
             fill, ink = color("ink-dark"), "sheet-dark"
         if fill:
             p.fillPath(rounded(r, ROUNDED["inner" if self.kind == "white" else "control"]), fill)
-        if self.kind in ("side", "answer"):
+        if self.kind in ("side", "answer", "command"):
             draw_outline(p, r, ROUNDED["control"], "edge-dark")
         p.setFont(self.font())
         p.setPen(color(ink))
@@ -2912,6 +2918,32 @@ class Words(QLabel):
         self.setAccessibleName(text)
         if self.parentWidget() or not text:  # alone, it would open as a window
             self.setVisible(bool(text))
+
+
+class StateWords(Words):
+    """A soft line about a setting, then the present state in ink."""
+
+    def __init__(self):
+        super().__init__("", "small", "soft-dark")
+
+    def say(self, text, state=""):
+        if (text, state) == self.said:
+            return
+        self.said = (text, state)
+        more = f' <span style="color:{COLORS["ink-dark"]}">{html.escape(state)}</span>' if state else ""
+        self.setText(f'<p style="line-height:{self.percent}%">{html.escape(text)}{more}</p>')
+        self.setAccessibleName(f"{text} {state}".strip())
+        self.setVisible(True)
+
+
+def beta_tag():
+    """"Beta" on a piece of tape, after the name: quieter than the name, and flat in the app."""
+    tag = QLabel("Beta")
+    tag.setFont(font("small", False))
+    tag.setFixedHeight(18)
+    tag.setStyleSheet(f"background: {COLORS['tape']}; color: {COLORS['ink-light']}; border-radius: {ROUNDED['inner']}px;"
+                      " padding: 0 6px;")
+    return tag
 
 
 def red_words():
@@ -3814,6 +3846,8 @@ class CamWidget(QWidget):
         if e.type() == QEvent.ToolTip and self.agent_place.contains(QPointF(e.pos())):
             QToolTip.showText(e.globalPos(), agent_sign_words(self.agents, self.agent_pictures), self)
             return True
+        if e.type() == QEvent.WindowActivate and isinstance(self.page, SettingsPage):
+            self.page.refresh()  # the user can come back from a terminal, after a command of the settings
         # also comes here from a control with the focus, before that control gets the key
         if e.type() == QEvent.ShortcutOverride and e.key() in (Qt.Key_Tab, Qt.Key_Backtab):
             uses(self, True)
@@ -5253,7 +5287,7 @@ class Pane(QWidget):
     """The right side of the settings: a heading, a body and the buttons at the bottom."""
     back = "Done"
 
-    def __init__(self, page, title):
+    def __init__(self, page, title, tag=None):
         super().__init__()
         self.page, self.app = page, page.app
         lay = column(self)
@@ -5271,7 +5305,16 @@ class Pane(QWidget):
         self.actions = QHBoxLayout()
         self.actions.setSpacing(6)
         self.actions.addStretch(1)
-        for part in (self.heading, self.strips, body):
+        title_row = self.heading
+        if tag:  # after the title, 8 px away, centred on it
+            title_row = QWidget()
+            row = QHBoxLayout(title_row)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(8)
+            row.addWidget(self.heading)
+            row.addWidget(tag, 0, Qt.AlignVCenter)
+            row.addStretch(1)
+        for part in (title_row, self.strips, body):
             top.addWidget(part)
         lay.addWidget(upper)
         lay.addStretch(1)
@@ -5458,8 +5501,15 @@ class AgentPane(Pane):
 
 
 class ProgramPane(Pane):
+    CHANNEL_HELP = {"stable": "Tested releases only.",
+                    "nightly": "A new build each night that the code changed. It is not tested."}
+    COMMANDS = {  # Linux: the app shows the command and never changes the apt sources itself
+        "add": ("Run this once, so that apt gets nightly builds:", NIGHTLY_ADD, "Add the nightly apt source"),
+        "remove": ("Run this once, so that apt stops nightly builds:", NIGHTLY_REMOVE, "Remove the nightly apt source"),
+    }
+
     def __init__(self, page):
-        super().__init__(page, "Bambu Cam")
+        super().__init__(page, "Bambu Cam", beta_tag())
         self.login = CheckBox("Start at login", set_autostart)
         self.group(self.login, indented("Bambu Cam opens when you log in to this computer."), gap=0)
         if self.app.updates:  # a run from source has no version to compare
@@ -5473,7 +5523,26 @@ class ProgramPane(Pane):
             row.addWidget(self.update_button)
             row.addStretch(1)
             self.body.addLayout(row)
+            self.channel = Choice("Updates", CHANNELS, self.app.set_channel)
+            self.channel_words = StateWords()
+            self.command_words = Words("", "small", "soft-dark")
+            self.command = QLineEdit(readOnly=True)
+            self.command.setFont(font("figures"))
+            self.copy = Button("Copy", "command", self.copy_command)
+            self.copy.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            self.command_row = QWidget()
+            line = QHBoxLayout(self.command_row)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(6)
+            line.addWidget(self.command, 1)
+            line.addWidget(self.copy)
+            self.need = None
+            self.group(Words("Updates"), self.channel, self.channel_words, self.command_words, self.command_row)
         self.add_done()
+
+    def copy_command(self):
+        QApplication.clipboard().setText(self.command.text())
+        self.copy.setText("Copied")
 
     def needs(self):
         update = [n for n in self.app.needs() if n[0] == "update"] if self.app.checked != "new" else []
@@ -5499,6 +5568,32 @@ class ProgramPane(Pane):
         if words:
             self.update_button.setText(words[0])
             self.update_button.setEnabled(words[1])
+        self.refresh_channel()
+
+    def refresh_channel(self):
+        app, u = self.app, self.app.updates
+        channel = app.channel
+        self.channel.select(channel)
+        source = not app.installs and nightly_source()
+        need = None if app.installs else "add" if channel == "nightly" and not source else (
+            "remove" if channel == "stable" and source else None)
+        if need != self.need:
+            self.need = need
+            self.copy.setText("Copy")
+        if need:
+            lead, command, name = self.COMMANDS[need]
+            self.command_words.say(lead)
+            self.command.setText(command)
+            self.command.setCursorPosition(0)
+            self.command.setAccessibleName(name)
+        else:
+            self.command_words.say("")
+            state = ("The nightly apt source is in use." if source and channel == "nightly" else
+                     f"You keep {u.version} until a newer stable release is out." if channel == "stable" and nightly(u.version)
+                     else "")
+            self.channel_words.say(self.CHANNEL_HELP[channel], state)
+        self.channel_words.setVisible(not need)
+        self.command_row.setVisible(bool(need))
 
 
 def indented(text, ink="soft-dark"):

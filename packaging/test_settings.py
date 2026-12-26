@@ -262,7 +262,66 @@ def test_mouse():
     stop(app)
 
 
-TESTS = [test_open_and_close, test_keyboard, test_mouse, test_window_page, test_timelapse_page, test_agent_page, test_agent_sign, test_needs, test_without_tray, test_tray_icons]
+def test_program_page():
+    """The beta tag and Updates: Stable / Nightly, with the command for the nightly apt source on Linux."""
+    real = bambu_cam.app_version, bambu_cam.RELEASES_URL, bambu_cam.NIGHTLY_URL
+    bambu_cam.app_version = lambda folder=None: "1.14.0"
+    bambu_cam.RELEASES_URL = bambu_cam.NIGHTLY_URL = "http://127.0.0.1:9/no-server"  # a check fails at once
+    bambu_cam.NIGHTLY_SOURCE = tl.TMP / "bambu-cam-nightly.list"
+    bambu_cam.QSettings("bambu-cam", "widget").remove("update/channel")
+    app = start()
+    app.installs = True  # Windows
+    page = settings(app, "program")
+    tags = [w for w in app.widget.page.findChildren(bambu_cam.QLabel) if w.text() == "Beta" and w.isVisibleTo(page)]
+    check(len(tags) == 1 and tags[0].height() == 18, f"the beta tag: {[t.height() for t in tags]}")
+    check(tl.options(page.channel) == {"Stable": (True, True), "Nightly": (True, False)}, f"{tl.options(page.channel)}")
+    check(page.channel_words.said == ("Tested releases only.", ""), f"stable: {page.channel_words.said}")
+    page.channel.options["nightly"].click()
+    check(app.channel == "nightly" and bambu_cam.QSettings("bambu-cam", "widget").value("update/channel") == "nightly",
+          "the choice is not saved")
+    check(page.channel_words.said == ("A new build each night that the code changed. It is not tested.", ""),
+          f"nightly: {page.channel_words.said}")
+    page.channel.options["stable"].click()
+    app.updates.version = "1.14.0+nightly.20261228"
+    app.refresh()
+    check(page.channel_words.said == ("Tested releases only.",
+                                      "You keep 1.14.0+nightly.20261228 until a newer stable release is out."),
+          f"on a nightly build: {page.channel_words.said}")
+    check(not page.command.isVisible(), "a command on Windows")
+
+    app.installs = False  # Linux
+    page.channel.options["nightly"].click()
+    check(page.command.isVisible() and page.command.text() == bambu_cam.NIGHTLY_ADD
+          and page.command_words.said == "Run this once, so that apt gets nightly builds:"
+          and not page.channel_words.isVisible(), "no add command")
+    check(page.command.accessibleName() == "Add the nightly apt source", page.command.accessibleName())
+    page.copy.click()
+    check(bambu_cam.QApplication.clipboard().text() == bambu_cam.NIGHTLY_ADD and page.copy.text() == "Copied",
+          "Copy does not copy the add command")
+    check(not tl.no_keyboard(app.widget.page), f"controls without keyboard or name: {tl.no_keyboard(app.widget.page)}")
+    bambu_cam.NIGHTLY_SOURCE.write_text("deb …\n")  # the user ran the command in a terminal
+    tl.QAPP.sendEvent(app.widget, bambu_cam.QEvent(bambu_cam.QEvent.WindowActivate))
+    check(not page.command.isVisible() and page.channel_words.said == (
+        "A new build each night that the code changed. It is not tested.", "The nightly apt source is in use."),
+        f"with the source: {page.channel_words.said}")
+    page.channel.options["stable"].click()
+    check(page.command.isVisible() and page.command.text() == bambu_cam.NIGHTLY_REMOVE
+          and page.command_words.said == "Run this once, so that apt stops nightly builds:"
+          and page.copy.text() == "Copy" and page.command.accessibleName() == "Remove the nightly apt source",
+          "no remove command")
+    body = page.body.parentWidget()
+    check(body.sizeHint().height() <= body.height() + 1 and page.copy.height() == page.command.height() == 28,
+          f"the page does not fit: {body.sizeHint().height()} > {body.height()}")
+    bambu_cam.NIGHTLY_SOURCE.unlink()
+    settings(app, "window")
+    check(not [w for w in app.widget.page.findChildren(bambu_cam.QLabel) if w.text() == "Beta" and w.isVisible()],
+          "the beta tag on another page")
+    stop(app)
+    bambu_cam.QSettings("bambu-cam", "widget").remove("update/channel")
+    bambu_cam.app_version, bambu_cam.RELEASES_URL, bambu_cam.NIGHTLY_URL = real
+
+
+TESTS = [test_open_and_close, test_keyboard, test_mouse, test_window_page, test_timelapse_page, test_agent_page, test_program_page, test_agent_sign, test_needs, test_without_tray, test_tray_icons]
 
 
 def main():
