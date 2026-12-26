@@ -76,6 +76,8 @@ def test_alerts():
     check(got["pictures"] == "off" and not images(answer("print_alerts", log=log)), "pictures off: no image")
     newer = facts(answer("print_alerts", {"after": first + 3}, log=log))
     check([a["number"] - first for a in newer["alerts"]] == [4], f"after 3: {newer}")
+    none = facts(answer("print_alerts", {"after": first + 4}, log=log))
+    check(none["alerts"] == [] and none["latest"] == first + 4, f"no newer alert: the latest number still comes: {none}")
     check(newer["alerts"][0]["title"] == "Paused at 4%" and newer["alerts"][0]["text"] == "Benchy"
           and newer["alerts"][0]["time"].startswith("2025-12-2"), f"alert fields: {newer}")
     on = answer("print_alerts", {"after": first + 3}, log=log, pictures=True)
@@ -114,8 +116,11 @@ def test_read_only():
     names = {t["name"] for t in bambu_cam.AGENT_TOOLS}
     check(names == {"print_status", "print_alerts", "timelapses", "camera_picture"}, f"tools: {names}")
     check(all(t["annotations"]["readOnlyHint"] for t in bambu_cam.AGENT_TOOLS), "each tool is read-only")
-    every = json.dumps([answer(t, pictures=True) for t in names])
-    check(not any(s in every for s in SECRETS), "no address, access code or serial")
+    known = {**PRINTING, "ip": SECRETS[0], "access_code": SECRETS[1], "sn": SECRETS[2], "dev_id": SECRETS[2]}
+    log = bambu_cam.AgentLog()
+    log.add("Finished", "Benchy", JPG, 1767000000)
+    every = json.dumps([answer(t, pictures=True, report=known, log=log) for t in names])
+    check("Benchy" in every and not any(s in every for s in SECRETS), "no address, access code or serial")
     print("OK: read-only")
 
 
@@ -276,6 +281,33 @@ def relay_and_app():
     print("OK: relay and app")
 
 
+def app_view():
+    """What the app gives an agent: only current facts and a picture from a live camera, and a new picture for
+    an alert also while no agent is connected and Print alerts is off."""
+    app = start()
+    w = app.widget
+    app.set_alerts(False)
+    app.set_agent(True)
+    app.set_agent_pictures(True)
+    check(not w.keep_camera, "no session, no print: the camera can close")
+    w.printer, w.data = dict(PRINTING), False
+    check(app.agent_view().report is None, "the printer link is lost: no old facts")
+    w.data = True
+    check(app.agent_view().report == PRINTING, "a current report")
+    app.on_report({**PRINTING, "gcode_state": "RUNNING"})
+    check(w.keep_camera and w.stream is not None, "a print: the camera stays open, so an agent alert has a new picture")
+    app.jpg = JPG
+    w.link = "lost"
+    check(app.agent_view().jpg is None, "the camera is not live: no old picture")
+    w.link = "live"
+    check(app.agent_view().jpg == JPG, "a live camera: the newest picture")
+    app.on_report({**PRINTING, "gcode_state": "FINISH"})
+    check(not w.keep_camera, "the print ended: the camera can close")
+    app.set_agent(False)
+    stop(app)
+    print("OK: app view")
+
+
 if __name__ == "__main__":
     if sys.argv[1:]:
         relay_without_app(sys.argv[1:])
@@ -288,3 +320,4 @@ if __name__ == "__main__":
     test_mcp()
     relay_without_app([sys.executable, str(APP), "--mcp"])
     relay_and_app()
+    app_view()

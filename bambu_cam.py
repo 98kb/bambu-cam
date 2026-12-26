@@ -582,7 +582,8 @@ AGENT_TOOLS = [
     {"name": "print_alerts", "title": "Print alerts",
      "description": "The print alerts that Bambu Cam found (finished, failed, paused, the printer went silent, a "
                     "possible failure that the print watcher saw), oldest first, with their number and time. Give "
-                    "`after`, the number of the last alert you saw, to get only newer ones. Bambu Cam keeps the "
+                    "`after`, the number of the last alert you saw, to get only newer ones. `latest` is the number "
+                    "of the newest alert so far, also when the list is empty. Bambu Cam keeps the "
                     "last 50. Ask again from time to time: Bambu Cam does not send them by itself. With camera "
                     "pictures on, an alert includes its picture.",
      "inputSchema": {"type": "object", "properties": {"after": {"type": "integer", "minimum": 0}},
@@ -678,7 +679,7 @@ def agent_answer(tool, args, view):
         content = [text_content({"alerts": [{"number": a.number, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z",
                                                                                       time.localtime(a.time)),
                                              "title": a.title, "text": a.text} for a in alerts],
-                                 **pictures_state(view)})]
+                                 "latest": view.log.count, **pictures_state(view)})]
         for a in alerts:
             if view.pictures and a.jpg:
                 content += [text_content(f"The picture of alert {a.number}:"), image_content(a.jpg)]
@@ -4250,7 +4251,9 @@ class App:
         updating = self.installs and self.updates is not None and self.updates.state != "none"  # needs the print state
         agent = self.agent_on and not self.quitting
         seen = agent and self.agent_pictures and self.agent_sessions > 0  # an agent can ask for the newest picture
-        self.widget.keep(camera=is_open or (alerts and self.alerts.active) or (watching and self.watch.active) or seen,
+        told = agent and self.agent_pictures and self.agent_alerts.active  # so an agent alert has a new picture
+        self.widget.keep(camera=is_open or (alerts and self.alerts.active) or (watching and self.watch.active)
+                         or seen or told,
                          status=(self.timelapse.mode != "off" or alerts or watching or updating or agent)
                          and not self.quitting)
         if not (watching and self.watch.active):
