@@ -6,5 +6,7 @@ outcome: open
 
 # Beta label: sign-off
 
-Open. The prototyper builds the directions in this directory. The prototype
-game is `internal/prototypes/2026-12-26-release-channels-game/`.
+Open. Round 1 has three directions in `directions/`: a (With the name), b (Say
+what it means) and c (A beta tag, the wildcard). Open `index.html` over HTTP,
+from `internal/prototypes/`. The prototype game is
+`internal/prototypes/2026-12-26-release-channels-game/`.
