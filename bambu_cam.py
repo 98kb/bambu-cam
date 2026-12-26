@@ -45,6 +45,7 @@ import math
 import operator
 import os
 import platform
+import queue
 import re
 import select
 import shutil
@@ -64,8 +65,8 @@ import zipfile
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import (QBuffer, QByteArray, QEvent, QIODevice, QMargins, QPoint, QPointF, QRect, QRectF,
-                            QSettings, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
+from PySide6.QtCore import (QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QMargins, QPoint, QPointF,
+                            QRect, QRectF, QSettings, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl,
                             QVariantAnimation, Signal)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import (QColor, QContextMenuEvent, QDesktopServices, QFont, QFontDatabase,
@@ -74,7 +75,7 @@ from PySide6.QtGui import (QColor, QContextMenuEvent, QDesktopServices, QFont, Q
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QFrame, QGraphicsBlurEffect,
                                QGraphicsPixmapItem, QGraphicsScene, QGridLayout, QHBoxLayout, QLabel,
                                QLineEdit, QMenu, QProgressBar, QPushButton, QRadioButton, QSizePolicy,
-                               QSystemTrayIcon, QVBoxLayout, QWidget)
+                               QSystemTrayIcon, QToolTip, QVBoxLayout, QWidget)
 
 WINDOWS = sys.platform == "win32"
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
@@ -550,6 +551,310 @@ def print_facts(report):
     return Facts(code, state, glance, (printing and report.get("subtask_name")) or report.get("_model", ""),
                  f"{percent}%" if printing and code != "FINISH" else "", "done" if code == "FAILED" else left,
                  percent if printing else None)
+
+
+# ---------- agent connection ----------
+# An agent on this computer, such as Claude Code, starts `bambu-cam --mcp`: an MCP server on its stdin
+# and stdout. That relay forwards each tool call to the running app over a local socket that only
+# this user can open, and the app answers. Nothing here can change the printer or the settings.
+
+AGENT_HISTORY = 50  # alerts that an agent can read back
+AGENT_LINE = 64 * 1024  # most bytes of one request from a relay
+AGENT_RETRY = 5  # seconds between two tries of the relay to reach the app
+AGENT_WAIT = 10  # seconds that the relay waits for an answer of the app
+AGENT_OFF = ("Bambu Cam is not running, or its agent connection is off. Ask the user to open Bambu Cam "
+             "and turn on Settings → Agent → Agent connection.")
+PICTURES_OFF = ("Camera pictures is off, so agents get no pictures. The user can turn it on in Bambu Cam: "
+                "Settings → Agent → Camera pictures.")
+PRINTER_GONE = "The printer is not connected. Bambu Cam has no current facts about the print."
+NO_PICTURE = "There is no camera picture now: the camera is not connected."
+VIDEO_NAME = re.compile(r"(.*) (\d{4}-\d{2}-\d{2})(?: \(\d+\))?\.mp4")  # as move_video names them
+MCP_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")  # the newest first
+NO_ARGUMENTS = {"type": "object", "properties": {}, "additionalProperties": False}
+AGENT_TOOLS = [
+    {"name": "print_status", "title": "Print status",
+     "description": "How the print is going now: the printer model, its state, the job name, the progress, the "
+                    "time left, and the nozzle and bed temperatures in °C. When the printer is not connected, it "
+                    "says so and gives no old facts.",
+     "inputSchema": NO_ARGUMENTS},
+    {"name": "print_alerts", "title": "Print alerts",
+     "description": "The print alerts that Bambu Cam found (finished, failed, paused, the printer went silent, a "
+                    "possible failure that the print watcher saw), oldest first, with their number and time. Give "
+                    "`after`, the number of the last alert you saw, to get only newer ones. Bambu Cam keeps the "
+                    "last 50. Ask again from time to time: Bambu Cam does not send them by itself. With camera "
+                    "pictures on, an alert includes its picture.",
+     "inputSchema": {"type": "object", "properties": {"after": {"type": "integer", "minimum": 0}},
+                     "additionalProperties": False}},
+    {"name": "timelapses", "title": "Timelapses",
+     "description": "The timelapse videos that Bambu Cam saved, newest first, with the print name and date. The "
+                    "path of each video is included only while camera pictures are on.",
+     "inputSchema": NO_ARGUMENTS},
+    {"name": "camera_picture", "title": "Camera picture",
+     "description": "The newest camera picture of the printer, as a JPEG, while camera pictures are on.",
+     "inputSchema": NO_ARGUMENTS},
+]
+for _tool in AGENT_TOOLS:
+    _tool["annotations"] = {"readOnlyHint": True, "openWorldHint": False}
+MCP_INSTRUCTIONS = ("Bambu Cam shows a Bambu Lab 3D printer. These tools only read: no tool can start, pause or "
+                    "stop a print, switch the light or change a setting. The user does every printer action. "
+                    "When something goes wrong, tell the user.")
+
+
+class AgentLog:
+    """The last alerts for agents. Each one has a number, so an agent asks only for newer ones."""
+    Alert = collections.namedtuple("Alert", "number time title text jpg")
+
+    def __init__(self, size=AGENT_HISTORY):
+        self.alerts = collections.deque(maxlen=size)
+        self.count = 0
+
+    def add(self, title, text, jpg, when):
+        self.count += 1
+        self.alerts.append(self.Alert(self.count, when, title, text, jpg))
+
+    def after(self, number):
+        return [a for a in self.alerts if a.number > number]
+
+    def clear(self):
+        self.alerts.clear()
+
+
+AgentView = collections.namedtuple("AgentView", "report pictures jpg log videos")
+"""What an agent can read now: the printer report while it is current, else None; whether camera
+pictures are on; the newest camera picture while the camera is connected; the alerts; the videos folder."""
+
+
+def agent_status(report):
+    if report is None:
+        return {"connected": False, "text": PRINTER_GONE}
+    f = print_facts(report)
+    out = {"connected": True, "printer": report.get("_model", ""), "state": f.state}
+    if f.bar is not None:
+        out.update(job=report.get("subtask_name") or "", progress=f"{f.bar}%")
+        if f.left and f.code != "FAILED":
+            out["time_left"] = f.left
+    for kind in ("nozzle", "bed"):
+        now = report.get(f"{kind}_temper")
+        if isinstance(now, (int, float)):
+            out[kind] = {"now": round(now), "target": round(report.get(f"{kind}_target_temper") or 0)}
+    return out
+
+
+def agent_timelapses(folder, pictures):
+    try:
+        videos = sorted(folder.glob("*.mp4"), key=lambda v: v.stat().st_mtime, reverse=True)
+    except OSError:
+        videos = []
+    out = []
+    for video in videos:
+        name = VIDEO_NAME.fullmatch(video.name)
+        if name:
+            out.append({"print": name[1], "date": name[2], **({"path": str(video)} if pictures else {})})
+    return out
+
+
+def text_content(value):
+    return {"type": "text", "text": value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}
+
+
+def image_content(jpg):
+    return {"type": "image", "data": base64.b64encode(jpg).decode(), "mimeType": "image/jpeg"}
+
+
+def agent_answer(tool, args, view):
+    """The answer to one tool call, as MCP content."""
+    pictures = "on" if view.pictures else "off"
+    if tool == "print_status":
+        return {"content": [text_content(agent_status(view.report))]}
+    if tool == "print_alerts":
+        after = args.get("after") if isinstance(args, dict) else 0
+        alerts = view.log.after(after if isinstance(after, int) and not isinstance(after, bool) else 0)
+        content = [text_content({"alerts": [{"number": a.number, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z",
+                                                                                      time.localtime(a.time)),
+                                             "title": a.title, "text": a.text} for a in alerts],
+                                 "pictures": pictures, **({} if view.pictures else {"note": PICTURES_OFF})})]
+        for a in alerts:
+            if view.pictures and a.jpg:
+                content += [text_content(f"The picture of alert {a.number}:"), image_content(a.jpg)]
+        return {"content": content}
+    if tool == "timelapses":
+        return {"content": [text_content({"timelapses": agent_timelapses(view.videos, view.pictures),
+                                          "pictures": pictures, **({} if view.pictures else {"note": PICTURES_OFF})})]}
+    if tool == "camera_picture":
+        if not view.pictures:
+            return {"content": [text_content(PICTURES_OFF)]}
+        return {"content": [image_content(view.jpg) if view.jpg else text_content(NO_PICTURE)]}
+    return {"content": [text_content(f"There is no tool named {tool!r}. The agent connection can only read.")],
+            "isError": True}
+
+
+def mcp_reply(message, call):
+    """The answer of the relay to one MCP message, or None for a notification. `call(name, arguments)`
+    asks the app."""
+    if not isinstance(message, dict):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Send one message at a time."}}
+    if "id" not in message:
+        return None
+    method, params = message.get("method"), message.get("params")
+    params = params if isinstance(params, dict) else {}
+    if method == "initialize":
+        asked = params.get("protocolVersion")
+        result = {"protocolVersion": asked if asked in MCP_VERSIONS else MCP_VERSIONS[0],
+                  "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "bambu-cam", "title": "Bambu Cam", "version": app_version() or "source"},
+                  "instructions": MCP_INSTRUCTIONS}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": AGENT_TOOLS}
+    elif method == "tools/call":
+        arguments = params.get("arguments")
+        result = call(str(params.get("name")), arguments if isinstance(arguments, dict) else {})
+    else:
+        return {"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32601, "message": f"No method {method!r}."}}
+    return {"jsonrpc": "2.0", "id": message["id"], "result": result}
+
+
+def agent_socket_name():
+    """Only this user can open it: a private directory, or on Windows a pipe with an ACL for this user."""
+    return f"bambu-cam-agent-{getpass.getuser()}" if WINDOWS else str(runtime_dir() / "bambu-cam-agent.sock")
+
+
+class AgentLink:
+    """The relay's connection to the app. While it is open, the app counts one agent session."""
+
+    def __init__(self, name):
+        self.name, self.socket, self.got = name, None, b""
+
+    def connected(self):
+        """Keep the connection, or try to open it again."""
+        if self.socket is not None:
+            self.socket.waitForReadyRead(0)  # notices a connection that the app closed
+            if self.socket.state() == QLocalSocket.ConnectedState:
+                return True
+            self.socket = None
+        socket = QLocalSocket()
+        socket.connectToServer(self.name)
+        if socket.waitForConnected(500):
+            self.socket, self.got = socket, b""
+            return True
+        return False
+
+    def call(self, name, arguments):
+        if not self.connected():
+            return {"content": [text_content(AGENT_OFF)]}
+        self.socket.write(json.dumps({"tool": name, "args": arguments}).encode() + b"\n")
+        end = time.monotonic() + AGENT_WAIT
+        while b"\n" not in self.got:
+            left = end - time.monotonic()
+            if left <= 0 or not self.socket.waitForReadyRead(int(left * 1000)):
+                self.socket.abort()
+                self.socket = None
+                return {"content": [text_content(AGENT_OFF)]}
+            self.got += bytes(self.socket.readAll())
+        line, self.got = self.got.split(b"\n", 1)
+        return json.loads(line)
+
+
+def relay_mcp():
+    """`bambu-cam --mcp`: an MCP server on stdin and stdout, for an agent on this computer."""
+    QCoreApplication(sys.argv)
+    link = AgentLink(agent_socket_name())
+    lines = queue.Queue()
+
+    def read():
+        for line in sys.stdin.buffer:
+            lines.put(line)
+        lines.put(None)
+
+    threading.Thread(target=read, daemon=True).start()
+    link.connected()
+    while True:
+        try:
+            line = lines.get(timeout=AGENT_RETRY)
+        except queue.Empty:
+            link.connected()  # so the sign shows also when Bambu Cam starts after the agent
+            continue
+        if line is None:
+            return
+        if not line.strip():
+            continue
+        try:
+            reply = mcp_reply(json.loads(line), link.call)
+        except ValueError:
+            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Not JSON."}}
+        if reply is not None:
+            sys.stdout.buffer.write(json.dumps(reply, ensure_ascii=False).encode() + b"\n")
+            sys.stdout.buffer.flush()
+
+
+class AgentServer(QLocalServer):
+    """The app's side: one connection for each relay, one JSON line for each request and answer."""
+    sessions = Signal(int)
+
+    def __init__(self, answer):
+        super().__init__()
+        self.answer = answer  # (tool, arguments) -> MCP content
+        self.links = {}  # each open connection, with the bytes of its next request
+        self.setSocketOptions(QLocalServer.UserAccessOption)
+        self.newConnection.connect(self._take)
+
+    def start(self):
+        if self.isListening():
+            return
+        QLocalServer.removeServer(agent_socket_name())  # left by a run that was killed
+        if not self.listen(agent_socket_name()):
+            print(f"bambu-cam: agent socket: {self.errorString()}", file=sys.stderr)
+
+    def stop(self):
+        self.close()
+        links, self.links = self.links, {}
+        for link in links:
+            link.abort()
+            link.deleteLater()
+        if links:
+            self.sessions.emit(0)
+
+    def _take(self):
+        while self.hasPendingConnections():
+            link = self.nextPendingConnection()
+            self.links[link] = b""
+            link.readyRead.connect(lambda link=link: self._read(link))
+            link.disconnected.connect(lambda link=link: self._drop(link))
+        self.sessions.emit(len(self.links))
+
+    def _read(self, link):
+        if link not in self.links:
+            return
+        got = self.links[link] + bytes(link.readAll())
+        while b"\n" in got:
+            line, got = got.split(b"\n", 1)
+            try:
+                request = json.loads(line)
+                reply = self.answer(str(request["tool"]), request.get("args") or {})
+            except (ValueError, KeyError, TypeError, AttributeError):
+                reply = {"content": [text_content("Bambu Cam did not understand the request.")], "isError": True}
+            link.write(json.dumps(reply, ensure_ascii=False).encode() + b"\n")
+        if len(got) > AGENT_LINE:
+            link.abort()
+            return
+        self.links[link] = got
+
+    def _drop(self, link):
+        if self.links.pop(link, None) is not None:
+            link.deleteLater()
+            self.sessions.emit(len(self.links))
+
+
+def agents_words(n):
+    """For the tray tooltip."""
+    return "Agent connected" if n == 1 else f"{n} agents connected"
+
+
+def agent_sign_words(n, pictures):
+    """The name and tooltip of the sign. "Connected" means that a session keeps the connection open."""
+    return f"{'An agent is' if n == 1 else f'{n} agents are'} connected" + (
+        ". It can see the camera pictures" if pictures else "")
 
 
 # ---------- timelapse ----------
@@ -2066,6 +2371,7 @@ ICONS = {  # (SVG path, whether it fills when the function is on), on a 24-unit 
     "eye": (("M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z", False),
             ("M9.2 12a2.8 2.8 0 1 1 5.6 0a2.8 2.8 0 1 1-5.6 0", False)),
     "down": (("M6 9.5l6 6 6-6", False),),
+    "prompt": (("M4.5 7 9.5 12l-5 5M12 17.5h7.5", False),),  # a program on this computer: the agent sign
 }
 HEAD_EDGE = "M6 2h10a2 2 0 0 1 2 2v9h-3v2l-3 5h-2l-3-5v-2H4V4a2 2 0 0 1 2-2Z"
 HEAD = "M6 2h10a2 2 0 0 1 2 2v8H4V4a2 2 0 0 1 2-2ZM7 13.5h8V15l-3 5h-2l-3-5Z"
@@ -2224,20 +2530,24 @@ def draw_lamp(p, x, y, live):
 
 def draw_tag(p, x, y, items, blur=None, right=False, room=math.inf, back=None):
     """A tag on the picture. `items` are ("lamp", live), ("icon", name, on) and ("text", words, font,
-    colour name, gap before it). When there is no room, the last text ends with three dots."""
+    colour name, gap before it). When there is no room, the last text ends with three dots.
+    Returns the rectangle of the tag."""
     widths = []
     for i, (kind, *rest) in enumerate(items):
         gap = 0 if i == 0 else rest[3] if kind == "text" else 7
         widths.append(gap + {"lamp": 7, "icon": 13}.get(kind, 0) + (
             math.ceil(QFontMetricsF(rest[1]).horizontalAdvance(rest[0])) if kind == "text" else 0))
     over = 2 * TAG_PAD + sum(widths) - room
-    if over > 0:
-        kind, words, f, ink, gap = items[-1]
-        widths[-1] -= over
-        items = [*items[:-1], (kind, QFontMetricsF(f).elidedText(words, Qt.ElideRight, widths[-1] - gap), f, ink, gap)]
+    last = max((i for i, item in enumerate(items) if item[0] == "text"), default=None)
+    if over > 0 and last is not None:
+        kind, words, f, ink, gap = items[last]
+        widths[last] -= over
+        items = [*items[:last], (kind, QFontMetricsF(f).elidedText(words, Qt.ElideRight, widths[last] - gap), f, ink, gap),
+                 *items[last + 1:]]
     w = 2 * TAG_PAD + sum(widths)
     x -= w if right else 0
-    path = rounded(QRectF(x, y, w, TAG_HEIGHT), ROUNDED["control"])
+    tag = QRectF(x, y, w, TAG_HEIGHT)
+    path = rounded(tag, ROUNDED["control"])
     if blur is not None and back is None:
         p.save()
         p.setClipPath(path, Qt.IntersectClip)
@@ -2257,6 +2567,7 @@ def draw_tag(p, x, y, items, blur=None, right=False, room=math.inf, back=None):
             p.setPen(color(ink))
             p.drawText(QRectF(x + gap, y, width - gap + 2, TAG_HEIGHT), Qt.AlignVCenter | Qt.AlignLeft, words)
         x += width
+    return tag
 
 
 def less_motion():
@@ -2394,9 +2705,11 @@ class CheckBox(Clickable, QCheckBox):
             p.fillPath(rounded(box, ROUNDED["inner"]), color("ink-dark"))
             p.setPen(QPen(color("sheet-dark"), 2, Qt.SolidLine, Qt.SquareCap, Qt.MiterJoin))
             p.drawPolyline([box.topLeft() + QPointF(*at) for at in ((4, 8.3), (6.8, 11), (12, 5.3))])
-        else:
+        elif self.isEnabled():
             p.fillPath(rounded(box, ROUNDED["inner"]), color("well-dark"))
             draw_outline(p, box, ROUNDED["inner"], "edge-dark")
+        else:  # not available: a soft edge and soft words
+            draw_outline(p, box, ROUNDED["inner"], "soft-dark")
         p.setPen(color("ink-dark" if self.isEnabled() else "soft-dark"))
         p.setFont(self.font())
         p.drawText(QRectF(self.rect()).adjusted(24, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.text())
@@ -2752,6 +3065,8 @@ class CamWidget(QWidget):
         self.next_try = 0.0  # when the next try starts, while the connection is lost
         self.trying = True
         self.failure = ""  # the message of the print watcher
+        self.agents, self.agent_pictures = 0, False  # agent sessions, and whether they can see pictures
+        self.agent_place = QRectF()  # where the agent sign is, for its tooltip
 
         self.shadow = None
         self.image = self.cover = self.blur = None
@@ -3111,6 +3426,16 @@ class CamWidget(QWidget):
         self.failure = text
         self.sync()
 
+    def set_agent(self, n, pictures):
+        self.agents, self.agent_pictures = n, pictures
+        self.sync()
+
+    def agent_items(self):
+        """The agent sign, as items of a tag: none while no agent is connected."""
+        if not self.agents:
+            return []
+        return [("icon", "prompt", False), *([("icon", "eye", False)] if self.agent_pictures else [])]
+
     def set_close_words(self, name):
         self.close_button.say(name, "Esc")
 
@@ -3129,7 +3454,8 @@ class CamWidget(QWidget):
         self.fix_button.setVisible(camera and self.link == "lost" and self.image is None)
         state = self.state_words()[0]
         left = facts.left if facts and self.link == "live" and facts.code != "FAILED" else ""
-        self.setAccessibleName(", ".join(filter(None, ("Bambu Cam", state, left))))
+        agent = agent_sign_words(self.agents, self.agent_pictures) if self.agents else ""
+        self.setAccessibleName(", ".join(filter(None, ("Bambu Cam", state, left, agent))))
         waiting = self.link == "lost" and self.isVisible()
         if waiting != self.second.isActive():
             self.second.start() if waiting else self.second.stop()
@@ -3234,6 +3560,7 @@ class CamWidget(QWidget):
         p.translate(MARGIN.left(), MARGIN.top())
         frame = rounded(self.crect(), ROUNDED["window"])
         if self.page:
+            self.agent_place = QRectF()
             p.fillPath(frame, color("sheet-dark"))
         else:
             p.fillPath(frame, color("screen"))
@@ -3256,22 +3583,31 @@ class CamWidget(QWidget):
         figures, percent = font("figures"), font("figures", True)
         state, glance = self.state_words()
         live, narrow = self.link == "live", w <= NARROW
-        empty = self.image is None
+        empty, sign = self.image is None, self.agent_items()
+        tags = []
         if empty:
             self._paint_nothing(p)
+            if sign:  # the state tag is not there, so the sign has its own
+                tags.append(draw_tag(p, INSET, INSET, sign, self.blur))
         else:
             failed = live and facts and facts.code == "FAILED"
             back, soft = (color("alert"), "on-alert") if failed else (None, "on-picture-soft")
             p.setOpacity(1 - ui)
             if ui < 1:
-                draw_tag(p, INSET, INSET, [("lamp", live), ("text", glance, figures, "on-picture", 8)], self.blur, back=back)
+                tags.append(draw_tag(p, INSET, INSET, [("lamp", live), ("text", glance, figures, "on-picture", 8), *sign],
+                                     self.blur, back=back))
             p.setOpacity(ui)
             about = facts.about if live and facts and not narrow else ""
             if ui:
-                draw_tag(p, INSET, INSET,
-                         [("lamp", live), ("text", state, bold, "on-picture", 8),
-                          *([("text", about, small, soft, 8)] if about else [])],
-                         self.blur, room=w - 28 * len(self._tools()) - 22, back=back)
+                tags.append(draw_tag(p, INSET, INSET,
+                                     [("lamp", live), ("text", state, bold, "on-picture", 8),
+                                      *([("text", about, small, soft, 8)] if about else []), *sign],
+                                     self.blur, room=w - 28 * len(self._tools()) - 22, back=back))
+        self.agent_place = QRectF()
+        if sign:  # the sign is at the end of the tag that shows most
+            tag, wide = tags[-1] if ui > 0.5 else tags[0], 20 * len(sign) - 7 + TAG_PAD
+            self.agent_place = QRectF(tag.right() - wide, tag.top(), wide, tag.height()).translated(
+                MARGIN.left(), MARGIN.top())
         p.setOpacity(ui)
         if ui:  # the glass under the buttons
             wide = 28 * len(self._tools())
@@ -3408,6 +3744,9 @@ class CamWidget(QWidget):
             self.set_width(self.cw() * (1.1 if e.angleDelta().y() > 0 else 1 / 1.1))
 
     def event(self, e):
+        if e.type() == QEvent.ToolTip and self.agent_place.contains(QPointF(e.pos())):
+            QToolTip.showText(e.globalPos(), agent_sign_words(self.agents, self.agent_pictures), self)
+            return True
         # also comes here from a control with the focus, before that control gets the key
         if e.type() == QEvent.ShortcutOverride and e.key() in (Qt.Key_Tab, Qt.Key_Backtab):
             uses(self, True)
@@ -3600,7 +3939,7 @@ class App:
         self.alerts = Alerts(lambda title, text, jpg: self.notify(title, text, jpg, alert=True))
         clean_detectors()
         self.watcher = load_watcher()
-        self.watch = Watch(lambda title, text, jpg: self.notify(title, text, jpg, alert=True), 0)
+        self.watch = Watch(self.on_watch_alert, 0)
         self.source = None  # the model that checks; only during a print, because it can need much memory
         self.checking = None  # the check that runs
         self.message = None  # the kind of the last notification: alert, update, failed or None
@@ -3608,6 +3947,16 @@ class App:
         settings = self.widget.settings
         self.alerting = settings.value("alerts", True, type=bool)
         self.watching = settings.value("watcher", False, type=bool) and make_source(self.watcher) is not None
+        self.agent_on = settings.value("agent", False, type=bool)
+        self.agent_pictures = self.agent_on and settings.value("agent/pictures", False, type=bool)
+        self.agent_sessions = 0
+        self.agent_log = AgentLog()
+        self.agent_alerts = Alerts(lambda title, text, jpg: self.agent_log.add(title, text, jpg, time.time()))
+        self.jpg = None  # the newest camera picture
+        self.agent = AgentServer(lambda tool, args: agent_answer(tool, args, self.agent_view()))
+        self.agent.sessions.connect(self.on_agent_sessions)
+        if self.agent_on:
+            self.agent.start()
         self.reset_interval()
         version = app_version()  # None for a run from source: no checks
         self.updates = Updates(version, settings.value("update/notified", "", type=str)) if version else None
@@ -3690,16 +4039,23 @@ class App:
             return "lost"
         return "timelapse" if self.capturing else "hidden" if self.state == "unused" else "live"
 
+    def tray_words(self):
+        """The tooltip of the tray icon. While an agent is connected, it says so; the drawing stays."""
+        return " · ".join(["Bambu Cam", TRAY_WORDS[self.sign()],
+                           *([agents_words(self.agent_sessions)] if self.agent_sessions else [])])
+
     def show_sign(self):
         if self.tray:
             self.tray.setIcon(tray_icon(self.sign(), self.light_bar))
-            self.tray.setToolTip(f"Bambu Cam · {TRAY_WORDS[self.sign()]}")
+            self.tray.setToolTip(self.tray_words())
 
     # --- timelapse, print alerts and print watcher ---
 
     def on_frame(self, jpg):
+        self.jpg = jpg
         self.timelapse.frame(jpg, time.monotonic())
         self.alerts.frame(jpg)
+        self.agent_alerts.frame(jpg)
         if self.watching:
             self.watch.frame(jpg, time.monotonic())
             self.check_picture()
@@ -3712,6 +4068,8 @@ class App:
         self.timelapse.report(report, now)
         if self.alerting:
             self.alerts.report(report, now)
+        if self.agent_on:
+            self.agent_alerts.report(report, now)
         if self.watching:
             self.watch.report(report, now)
         self.follow()
@@ -3719,6 +4077,8 @@ class App:
     def on_contact(self):
         if self.alerting:
             self.alerts.contact(time.monotonic())
+        if self.agent_on:
+            self.agent_alerts.contact(time.monotonic())
         if self.watching:
             self.watch.contact(time.monotonic())
 
@@ -3731,6 +4091,8 @@ class App:
         self.timelapse.tick(now)
         if self.alerting:
             self.alerts.tick(now)
+        if self.agent_on:
+            self.agent_alerts.tick(now)
         if self.watching:
             self.watch.contact_alerts = self.alerting and self.alerts.active
             self.watch.tick(now)
@@ -3751,6 +4113,44 @@ class App:
         self.alerting = on
         self.alerts.forget()
         self.follow()
+
+    def on_watch_alert(self, title, text, jpg):
+        self.notify(title, text, jpg, alert=True)
+        if self.agent_on:
+            self.agent_log.add(title, text, jpg, time.time())
+
+    # --- agent connection ---
+
+    def set_agent(self, on):
+        """The connection for agents on this computer. Off also turns the pictures off and ends each session."""
+        self.widget.settings.setValue("agent", on)
+        self.agent_on = on
+        if on:
+            self.agent.start()
+        else:
+            self.set_agent_pictures(False)
+            self.agent.stop()
+            self.agent_alerts.forget()
+            self.agent_log.clear()
+        self.follow()
+
+    def set_agent_pictures(self, on):
+        on = on and self.agent_on
+        self.widget.settings.setValue("agent/pictures", on)
+        self.agent_pictures = on
+        self.widget.set_agent(self.agent_sessions, on)
+        self.follow()
+
+    def on_agent_sessions(self, n):
+        self.agent_sessions = n
+        self.widget.set_agent(n, self.agent_pictures)
+        self.show_sign()
+        self.follow()
+
+    def agent_view(self):
+        w = self.widget
+        return AgentView(w.printer if w.data else None, self.agent_pictures,
+                         self.jpg if w.stream is not None and w.link == "live" else None, self.agent_log, videos_folder())
 
     def check_picture(self):
         """Start the check that is due. One runs at a time."""
@@ -3825,8 +4225,11 @@ class App:
         alerts = self.alerting and not self.quitting
         watching = self.watching and not self.quitting
         updating = self.installs and self.updates is not None and self.updates.state != "none"  # needs the print state
-        self.widget.keep(camera=is_open or (alerts and self.alerts.active) or (watching and self.watch.active),
-                         status=(self.timelapse.mode != "off" or alerts or watching or updating) and not self.quitting)
+        agent = self.agent_on and not self.quitting
+        seen = agent and self.agent_pictures and self.agent_sessions > 0  # an agent can ask for the newest picture
+        self.widget.keep(camera=is_open or (alerts and self.alerts.active) or (watching and self.watch.active) or seen,
+                         status=(self.timelapse.mode != "off" or alerts or watching or updating or agent)
+                         and not self.quitting)
         if not (watching and self.watch.active):
             self.drop_source()
         failure = FAILURES.get(self.watch.failure, "")
@@ -4093,12 +4496,14 @@ class App:
         self.widget.hide()
         self.timelapse.finish()
         self.alerts.forget()
+        self.agent_alerts.forget()
         self.watch.forget()
         self.follow()
 
     def shutdown(self):
         """The end of the process, also at a logout. Frames that are not saved wait for the next start."""
         self.widget.close_page()  # it can have threads of its own
+        self.agent.stop()
         self.awake.set(False)
         self.drop_source()
         for thread in [*RETIRED, *filter(None, [self.checking])]:
@@ -4150,6 +4555,7 @@ class App:
             self.timelapse.finish()
         if cfg != old:
             self.alerts.forget()
+            self.agent_alerts.forget()
             self.watch.forget()
         self.widget.set_printer(cfg, image)
         self.widget.close_page()
@@ -4933,6 +5339,42 @@ class AlertsPane(Pane):
         self.watcher_words.say(words)
 
 
+class AgentPane(Pane):
+    def __init__(self, page):
+        super().__init__(page, "Agent")
+        self.connection = CheckBox("Agent connection", self.set_agent)
+        self.state = indented("", ink="ink-dark")
+        self.group(self.connection, indented("Agents on this computer, such as Claude Code, can read the print status, "
+                                             "alerts and timelapses. They cannot change anything."), self.state, gap=0)
+        self.pictures = CheckBox("Camera pictures", self.set_pictures)
+        self.pictures_words = indented("")
+        self.group(self.pictures, self.pictures_words, gap=0)
+        self.group(Words("What an agent reads goes to its AI provider, so it leaves this computer. Pictures go only "
+                         "with Camera pictures on. Read-only is only for this connection. The agent's own permissions "
+                         "decide what else it can open, such as the settings file with the access code.",
+                         "small", "soft-dark"))
+        self.add_done()
+
+    def set_agent(self, on):
+        self.app.set_agent(on)
+        self.refresh()
+
+    def set_pictures(self, on):
+        self.app.set_agent_pictures(on)
+        self.refresh()
+
+    def refresh(self):
+        super().refresh()
+        a, n = self.app, self.app.agent_sessions
+        self.connection.setChecked(a.agent_on)
+        self.state.say("Off." if not a.agent_on else "On. No agent is connected." if not n
+                       else f"On. {agent_sign_words(n, False)}.")
+        self.pictures.setEnabled(a.agent_on)
+        self.pictures.setChecked(a.agent_pictures)
+        self.pictures_words.say("Agents can also see the camera picture and the timelapse videos." if a.agent_on
+                                else "Turn on the agent connection first.")
+
+
 class ProgramPane(Pane):
     def __init__(self, page):
         super().__init__(page, "Bambu Cam")
@@ -5346,7 +5788,7 @@ class WatcherPane(Pane):
 class SettingsPage(Page):
     """The settings: the camera picture and the list of pages on the left, one page on the right."""
     PANES = {"window": ("Window", WindowPane), "timelapse": ("Timelapse", TimelapsePane),
-             "alerts": ("Alerts", AlertsPane), "program": ("Bambu Cam", ProgramPane)}
+             "alerts": ("Alerts", AlertsPane), "agent": ("Agent", AgentPane), "program": ("Bambu Cam", ProgramPane)}
     VIEWS = {"watcher": ("alerts", WatcherPane), "update": ("program", UpdatePane)}
 
     def __init__(self, app):
@@ -5448,6 +5890,9 @@ def script_stamp():
 
 
 def main():
+    if sys.argv[1:] == ["--mcp"]:
+        relay_mcp()
+        return
     started_from = script_stamp()
     prefer_xwayland(os.environ)
     qapp = QApplication(sys.argv)
