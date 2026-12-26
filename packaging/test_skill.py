@@ -70,7 +70,7 @@ class Box:
                         PATH=str(self.bin) + os.pathsep + os.environ["PATH"], FAKE_LOG=str(self.log),
                         ProgramFiles=str(self.dir / "none"))
         self.models = self.home / "models"
-        self.models.mkdir()
+        self.models.mkdir(parents=True)  # on Windows the config is not in the home folder, so home is new here
 
     def preset(self, kind, name, user=False, folder="", **keys):
         base = self.config / ("user/1234" if user else "system/BBL") / kind / folder
