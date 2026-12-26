@@ -60,7 +60,8 @@ jobs:
       - name: Take pictures of the app, which the owner judges before a release
         run: |
           for r in camera_window first_run settings; do
-            EVIDENCE_OUT="dist/pictures/$r" build/windows/venv/Scripts/python.exe packaging/evidence/$r.py
+            echo "$r"
+            EVIDENCE_OUT="dist/pictures/$r" build/windows/venv/Scripts/python.exe -X faulthandler packaging/evidence/$r.py
           done
       - name: Upload the pictures of the app
         if: ${{ !cancelled() }}
