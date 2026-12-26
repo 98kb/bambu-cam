@@ -1,0 +1,82 @@
+/* Orange means "now": the live light, the progress mark, the main action. */
+.bench { --now: #ff7a1f; --glass: #0c0f10b3; --mono: "B612 Mono", monospace; --sheet: #14181a; --ink: #eef1f2; --soft: #a7b1b5; --well: #0a0c0d; --edge: #6f7a7f; --hover: #ffffff1a; --focus: #ff7a1f; font-family: B612, sans-serif; }
+.bench[data-sheet=light] { --sheet: #f4f6f6; --ink: #14181a; --soft: #545f64; --well: #fff; --edge: #7c878c; --hover: #14181a14; --focus: #14181a; }
+.bench :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bench .i { width: 16px; height: 16px; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
+
+.bench .cam { border-radius: 5px; box-shadow: 0 1px 3px #0005, 0 12px 28px -4px #0007; font-size: 11.5px; line-height: 1; color: #fff; }
+.bench .cam :focus-visible { outline-color: #fff; outline-offset: -2px; }
+.bench .ui { overflow: hidden; }
+.bench .lamp { width: 7px; height: 7px; flex: none; background: var(--now); }
+.bench[data-status=offline] .lamp { background: none; box-shadow: inset 0 0 0 1.5px #fff; }
+.bench .cam b { font-weight: 700; } .bench .cam :is(.state, .job, .percent, .timeleft, .glance) { white-space: nowrap; flex: none; }
+.bench .cam :is(.percent, .timeleft, .glance, .nozzle, .bed) { font-family: var(--mono); letter-spacing: -.03em; }
+.bench .cam .job { color: #ffffffd9; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
+.bench .cam span:empty, .bench .cam b[data-t]:empty { display: none; }
+.bench .heat { display: flex; align-items: center; gap: 4px; flex: none; } .bench .heat .i { width: 13px; height: 13px; } .bench .heat .i-bed { margin-left: 7px; }
+.bench .tools { display: flex; flex: none; } .bench .tools button { width: 28px; height: 28px; display: grid; place-items: center; color: #ffffffd9; }
+.bench .tools button:hover { background: #ffffff33; color: #fff; }
+.bench .tools [data-do=light][aria-pressed=true] .body, .bench .tools [data-do=pin][aria-pressed=true] .body { fill: currentColor; }
+
+/* the scale lies on the edge of the picture */
+.bench .scale { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: #0c0f10b3; }
+.bench .scale b { position: absolute; inset: 0 auto 0 0; width: calc(var(--pct) * 1%); background: #ffffffd9; border-right: 5px solid var(--now); }
+.bench[data-status=finished] .scale b { width: 100%; } .bench[data-status=offline] .scale { display: none; }
+
+.bench .tag { position: absolute; height: 24px; padding: 0 9px; display: flex; align-items: center; gap: 8px; border-radius: 3px; background: var(--glass); backdrop-filter: blur(12px); }
+.bench .rest { left: 8px; bottom: 11px; transition: opacity .12s linear; }
+.bench .open { opacity: 0; visibility: hidden; transition: opacity .12s linear, visibility .12s; }
+.bench .cam:is(:hover, :focus-within, .keep) .open { opacity: 1; visibility: visible; } .bench .cam:is(:hover, :focus-within, .keep) .rest { opacity: 0; }
+.bench .rail { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 9px; background: var(--glass); backdrop-filter: blur(12px); }
+.bench .gap { flex: 1; }
+
+.look-rails .top { top: 0; height: 28px; padding-left: 10px; } .look-rails .top .tools { margin-left: auto; }
+.look-rails .foot { bottom: 3px; height: 26px; padding: 0 10px; gap: 14px; }
+.look-strip .foot { bottom: 3px; height: 46px; padding: 0 8px 0 11px; align-items: center; } .look-strip .foot > .lamp { align-self: flex-start; margin-top: 12px; }
+.look-strip .lines { flex: 1; min-width: 0; display: grid; gap: 3px; } .look-strip .lines p { display: flex; align-items: center; gap: 11px; min-width: 0; height: 17px; }
+.look-corners .tl { left: 8px; top: 8px; max-width: calc(100% - 144px); } .look-corners .tag.tools { right: 8px; top: 8px; padding: 0; gap: 0; overflow: hidden; } .look-corners .tag.tools button { height: 24px; }
+.look-corners .bl { left: 8px; bottom: 11px; gap: 11px; } .look-corners .br { right: 8px; bottom: 11px; }
+
+.bench .flag { display: none; position: absolute; left: 8px; bottom: 41px; height: 30px; align-items: center; gap: 14px; padding: 0 3px 0 11px; border-radius: 3px; background: #b3170e; color: #fff; font-weight: 700; white-space: nowrap; }
+.bench[data-status=suspected] .flag { display: flex; } .bench.look-strip .cam:is(:hover, :focus-within, .keep) .flag { bottom: 56px; }
+.bench .dismiss { height: 24px; padding: 0 10px; border-radius: 2px; background: #fff; color: #8a0d06; font-weight: 700; } .bench .dismiss:hover { background: #ffe1de; }
+@container (max-width: 400px) {
+  .bench .cam .job, .bench .tools :is([data-do=pin], [data-do=size]) { display: none; }
+  .look-strip .lines p { gap: 7px; } .look-strip .lines .state { display: none; } .bench .flag { left: 6px; font-size: 11px; gap: 9px; } .bench .cam { font-size: 11px; }
+}
+
+.bench .dialog { width: 580px; padding: 20px 22px 18px; border-radius: 6px; background: var(--sheet); color: var(--ink); box-shadow: 0 1px 3px #0005, 0 20px 48px -6px #0008; font-size: 13px; line-height: 1.5; }
+.bench[data-sheet=dark] .dialog { box-shadow: inset 0 0 0 1px #ffffff1f, 0 20px 48px -6px #0008; }
+.bench h2 { font-size: 18px; font-weight: 700; line-height: 1.25; } .bench .sub { color: var(--soft); margin: 3px 0 18px; }
+.bench .split { display: grid; grid-template-columns: 1fr 236px; gap: 22px; }
+.bench label { display: block; margin-bottom: 4px; } .bench .code { margin-top: 13px; }
+.bench .well { height: 34px; border-radius: 3px; background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); } .bench .well:focus-within { box-shadow: inset 0 0 0 2px var(--focus); }
+.bench .well input { padding: 0 10px; } .bench ::placeholder { color: var(--soft); opacity: 1; }
+.bench .well button { width: 34px; height: 34px; display: grid; place-items: center; color: var(--soft); } .bench .well button:hover { color: var(--ink); }
+.bench .hint { font-size: 12px; color: var(--soft); margin-top: 7px; }
+.bench .preview { border-radius: 3px; background: #0a0c0d; display: grid; place-items: center; min-height: 172px; } .bench .preview img { position: absolute; inset: 0; }
+.bench .preview p { padding: 0 24px; text-align: center; color: #a7b1b5; position: relative; }
+.bench[data-step=wrong] .preview p { margin: 0 14px; padding: 7px 11px; border-radius: 3px; background: #b3170e; color: #fff; font-weight: 700; }
+.bench[data-step=done] .preview p { position: absolute; left: 8px; bottom: 8px; height: 24px; display: flex; align-items: center; gap: 8px; padding: 0 9px; border-radius: 3px; background: var(--glass); backdrop-filter: blur(12px); color: #fff; font-size: 11.5px; }
+.bench[data-step=done] .preview p::before { content: ""; width: 7px; height: 7px; background: var(--now); }
+.bench .actions { display: flex; gap: 8px; margin-top: 18px; } .bench .actions i { flex: 1; }
+.bench .actions button { height: 34px; padding: 0 14px; border-radius: 3px; } .bench .actions button:hover { background: var(--hover); } .bench .rescan { margin-left: -14px; }
+.bench .actions button:disabled { color: var(--soft); background: none; }
+.bench .actions .connect { background: var(--now); color: #1f0e03; font-weight: 700; padding: 0 20px; } .bench .actions .connect:hover { background: #ff9147; } .bench .actions .connect:disabled { background: var(--hover); color: var(--soft); }
+.bench .list { background: var(--sheet); border-radius: 3px; padding: 3px; box-shadow: 0 0 0 1px var(--edge), 0 10px 24px #0005; } .bench .list button { padding: 8px 7px; border-radius: 2px; } .bench .list button:hover { background: var(--hover); }
+.bench[data-status=offline] :is(.heat, .br) { display: none; }
+@container (max-width: 400px) { .look-rails .heat, .look-corners .br { display: none; } }
+
+/* Corners, after the owner's notes: a short orange tip with a small print head on it at rest, and a
+   scale that thickens on hover. The time sits at the top, so the head never meets it. */
+.look-corners .scale { height: 5px; background: #0c0f10cc; transition: height .14s ease-out; }
+.look-corners .scale b { border: 0; background: #fff; min-width: 14px; }
+.look-corners .scale b::after { content: ""; position: absolute; inset-block: 0; right: 0; width: 10px; background: var(--now); box-shadow: -2px 0 #0c0f10; }
+.look-corners .head { position: absolute; width: 22px; height: 24px; bottom: 1px; left: clamp(-1px, var(--pct) * 1% - 16px, 100% - 21px); fill: var(--now); transition: opacity .12s linear, translate .14s ease-out; }
+.look-corners .head .edge { fill: #0c0f10; stroke: #0c0f10; stroke-width: 3; stroke-linejoin: round; } .look-corners .head .fan { fill: #0c0f10; }
+.look-corners[data-status=finished] .head { left: calc(100% - 21px); } .look-corners[data-status=offline] .head { display: none; }
+.look-corners .rest { bottom: auto; top: 8px; }
+.look-corners .cam:is(:hover, :focus-within, .keep) .scale { height: 11px; }
+.look-corners .cam:is(:hover, :focus-within, .keep) .head { opacity: 0; translate: 0 6px; }
+.look-corners :is(.bl, .br) { bottom: 19px; }
+.look-corners .flag { bottom: 32px; } .look-corners .cam:is(:hover, :focus-within, .keep) .flag { bottom: 49px; }

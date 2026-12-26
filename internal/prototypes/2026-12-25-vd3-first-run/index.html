@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VD3: first run and connection</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/desktop.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/look.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/camera.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/setup.css">
+<link rel="stylesheet" href="directions/round-1.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto auto 1fr; background: #fff; color: #222; font: 13px/1.3 system-ui, sans-serif; }
+  nav, .set { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; }
+  nav button, .set button { font: 600 14px system-ui, sans-serif; padding: 8px 14px; border: 0; border-radius: 6px; background: none; color: #222; cursor: pointer; } .set button { font-size: 13px; padding: 5px 10px; box-shadow: inset 0 0 0 1px #767676; }
+  nav button[aria-pressed=true] { background: #222; color: #fff; } nav button:disabled { color: #767676; cursor: default; } nav .sep { width: 1px; height: 20px; margin: 0 8px; background: #bbb; }
+  .set { gap: 8px 14px; padding-top: 0; padding-right: 270px; border-bottom: 1px solid #ccc; }
+  .set label { display: flex; align-items: center; gap: 6px; } .set select { font: inherit; padding: 4px; }
+  body > :is(nav, .set) :focus-visible { outline: 2px solid #1a5fd0; outline-offset: 1px; }
+  main { min-height: 0; overflow: auto; position: relative; } main:has(.one) { overflow: hidden; } main > .one, main > .one > .desktop { height: 100%; }
+  .page { min-height: 100%; background: #b9c4c9; padding: 14px 26px 40px; } .page.dark { background: #20282c; color: #eef1f2; }
+  .page h2.idea { font: 600 16px/1.4 system-ui, sans-serif; margin: 14px 0 0; } .page h2 span { font-weight: 400; } .page h3.group { font: 600 15px system-ui, sans-serif; margin: 26px 0 0; }
+  .compare { display: flex; flex-wrap: wrap; gap: 0 30px; align-items: flex-start; } .compare section { width: min-content; } .compare h2.idea { min-height: 4.2em; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px 34px; align-items: flex-start; } .cell .cap { margin: 10px 0 8px; font: 13px system-ui, sans-serif; }
+  .cell .desktop { overflow: visible; background: none; container-type: normal; } .cell .setup { position: relative; inset: auto; margin: 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<nav aria-label="Direction"></nav>
+<div class="set">
+  <label data-for="try">Start <select name="visit"></select></label>
+  <label data-for="try">Search finds <select name="finds"></select></label>
+  <label data-for="try"><input type="checkbox" name="slicer"> Bambu Studio has the code</label>
+  <label data-for="try">Connection test gives <select name="test"></select></label>
+  <button type="button" data-for="try" data-restart>Start again</button>
+  <label data-for="all">State <select name="pick"></select></label>
+  <label>Desktop <select name="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+</div>
+<main></main>
+<script type="module">
+import { defaults as shared } from "../2026-12-25-design-system-overhaul/camera.js";
+import { Setup, SetupDesktop, STATES, VISITS, FINDS, TESTS, defaults } from "../2026-12-25-design-system-overhaul/setup.js";
+import looks from "./directions/round-1.js";
+
+const main = document.querySelector("main"), nav = document.querySelector("nav"), set = document.querySelector(".set"), query = new URLSearchParams(location.search);
+const state = { ...defaults, theme: "light", pick: "One printer found", ...JSON.parse(sessionStorage.vd3 || "{}") };
+for (const [k, v] of query) if (k in state) state[k] = typeof state[k] === "boolean" ? v === "1" : v;
+const options = (key, all) => { set.querySelector(`[name=${key}]`).innerHTML = Object.entries(all).map(([k, v]) => `<option value="${k}">${v}</option>`).join(""); };
+options("visit", VISITS); options("finds", FINDS); options("test", TESTS);
+set.querySelector("[name=pick]").innerHTML = STATES.map(([g, all]) => `<optgroup label="${g}">${all.map(([n]) => `<option>${n}</option>`).join("")}</optgroup>`).join("");
+let desktop = null, view = query.get("look") || sessionStorage.vd3look || "all", states = query.has("states") || sessionStorage.vd3states === "1";
+if (view !== "all" && !looks.some((l) => l.key === view)) view = "all";
+const label = (l) => l.name + (l.wildcard ? " (wildcard)" : "");
+
+function still(row, look, model, caption) {
+  const cell = Object.assign(document.createElement("div"), { className: "cell" }), el = document.createElement("div"), form = document.createElement("form");
+  el.className = "desktop look-bambu"; el.dataset.sheet = el.dataset.theme = state.theme;
+  cell.append(Object.assign(document.createElement("p"), { className: "cap", textContent: caption }), el); el.append(form); row.append(cell);
+  new Setup(form, look, state, { model, frozen: true });
+}
+function group(page, title, kind, variant) {
+  const box = document.createElement("section"), row = Object.assign(document.createElement("div"), { className: "row" });
+  box.innerHTML = `<${kind} class="${kind === "h2" ? "idea" : "group"}">${title}</${kind}>`; box.dataset.ceVariant = variant; box.append(row); page.append(box);
+  return row;
+}
+function open() {
+  Object.assign(sessionStorage, { vd3look: view, vd3states: states ? "1" : "0", vd3: JSON.stringify(state) });
+  desktop?.end(); desktop = null; main.replaceChildren();
+  const all = view === "all";
+  nav.innerHTML = [["all", "Compare"], ...looks.map((l) => [l.key, label(l)])].map(([k, n]) => `<button aria-pressed="${k === view}" data-look="${k}">${n}</button>`).join("")
+    + `<span class="sep"></span><button data-states="0" aria-pressed="${!states && !all}" ${all ? "disabled" : ""}>Try it</button><button data-states="1" aria-pressed="${states && !all}" ${all ? "disabled" : ""}>All states</button>`;
+  set.querySelectorAll("[data-for]").forEach((n) => { n.hidden = n.dataset.for === "all" ? !all : all || states; });
+  for (const f of set.querySelectorAll("[name]")) if (f.type === "checkbox") f.checked = state[f.name]; else f.value = state[f.name];
+  const look = looks.find((l) => l.key === view);
+  if (look && !states) {
+    const box = Object.assign(document.createElement("div"), { className: "one" }), el = document.createElement("div");
+    box.dataset.ceVariant = view; box.append(el); main.append(box);
+    desktop = new SetupDesktop(el, look, { ...shared, theme: state.theme }, state);
+    window.desktop = desktop;
+    return;
+  }
+  const page = Object.assign(document.createElement("div"), { className: `page ${state.theme}${look ? "" : " compare"}` });
+  main.append(page);
+  if (look) for (const [g, list] of STATES) { const row = group(page, g, "h3", `${view}: ${g}`); for (const [n, m] of list) still(row, look, m, n); }
+  else for (const l of looks) still(group(page, `${label(l)}. <span>${l.idea}</span>`, "h2", l.key), l, STATES.flatMap(([, s]) => s).find(([n]) => n === state.pick)[1], state.pick);
+}
+nav.onclick = ({ target: t }) => { if (t.dataset.look) view = t.dataset.look; else if (t.dataset.states) states = t.dataset.states === "1"; else return; open(); };
+set.oninput = ({ target: f }) => {
+  state[f.name] = f.type === "checkbox" ? f.checked : f.value;
+  if (f.name !== "theme" || !desktop) return open();
+  sessionStorage.vd3 = JSON.stringify(state); desktop.set({ theme: f.value });
+};
+set.onclick = ({ target: t }) => { if ("restart" in t.dataset) open(); };
+addEventListener("resize", () => { if (desktop) { desktop.keepIn(); desktop.place(); } });
+open();
+</script>
+</body>
+</html>

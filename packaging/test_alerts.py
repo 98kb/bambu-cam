@@ -48,7 +48,8 @@ class Print:
         self.say(state, **fields)
 
     def texts(self):
-        return [text for _, text, _ in self.sent]
+        """The titles: what happened."""
+        return [title for title, *_ in self.sent]
 
 
 def test_events():
@@ -69,7 +70,7 @@ def test_events():
     p.say("FAILED")
     p.run(10 * MINUTE)
     check(p.texts() == ["Paused at 40%", "Paused at 40%", "Failed at 63%"], f"pause, resume, pause: {p.texts()}")
-    check(all(title == "Benchy.3mf" for title, _, _ in p.sent), "the alert does not name the print")
+    check(all(text == "Benchy.3mf" for _, text, _ in p.sent), "the alert does not name the print")
 
     p = Print()
     p.say("PREPARE")
@@ -77,13 +78,13 @@ def test_events():
     p.rules.frame(b"jpg 1")
     p.rules.frame(b"jpg 2")
     p.say("FINISH", mc_percent=100)
-    check(p.sent == [("Benchy.3mf", "Finished at 100%", b"jpg 2")], f"finished: {p.sent}")
+    check(p.sent == [("Finished", "Benchy.3mf", b"jpg 2")], f"finished: {p.sent}")
 
     p = Print()
     p.report["subtask_name"] = ""
     p.say("RUNNING")
     p.say("FAILED")
-    check(p.sent == [("Print", "Failed at 0%", None)], f"a print without a name or a frame: {p.sent}")
+    check(p.sent == [("Failed at 0%", "Print", None)], f"a print without a name or a frame: {p.sent}")
 
     p = Print()
     p.say("IDLE")
@@ -97,12 +98,11 @@ def test_silence():
     p.say("RUNNING", mc_percent=63)
     p.rules.frame(b"before")
     p.run(3 * MINUTE, status=False)
-    check(p.sent == [("Benchy.3mf", "Lost contact at 63%", b"before")], f"3 minutes of silence: {p.sent}")
+    check(p.sent == [("No connection since 63%", "Benchy.3mf", b"before")], f"3 minutes of silence: {p.sent}")
     p.reconnect("RUNNING", subtask_name="Benchy.3mf", mc_percent=65)
-    check(p.texts()[1:] == ["Back in contact: Printing at 65%"], f"after the silence: {p.texts()}")
-    check(p.sent[1][0] == "Benchy.3mf", "the back in contact alert does not name the print")
+    check(p.sent[1][:2] == ("Connected again", "Benchy.3mf, printing, 65%"), f"after the silence: {p.texts()}")
     p.run(2 * MINUTE, status=False)
-    check(p.texts()[2:] == ["Lost contact at 65%"], f"a second silence: {p.texts()}")
+    check(p.texts()[2:] == ["No connection since 65%"], f"a second silence: {p.texts()}")
 
     p = Print()
     p.say("RUNNING", mc_percent=40)
@@ -123,36 +123,36 @@ def test_silence():
         p.say("RUNNING")
         p.say(state)
         p.run(5 * MINUTE, status=False)
-        check(len(p.sent) <= 1 and "Lost" not in "".join(p.texts()), f"silence after {state}: {p.texts()}")
+        check(len(p.sent) <= 1 and "No connection" not in "".join(p.texts()), f"silence after {state}: {p.texts()}")
 
 
 def test_after_silence():
-    for state, percent, end in (("FAILED", 63, "Failed at 63%"), ("FINISH", 100, "Finished at 100%")):
+    for state, percent, end in (("FAILED", 63, "Failed at 63%"), ("FINISH", 100, "Finished")):
         p = Print()
         p.say("RUNNING", mc_percent=63)
         p.run(3 * MINUTE, status=False)
         p.reconnect(state, subtask_name="Benchy.3mf", mc_percent=percent)
-        check(p.texts() == ["Lost contact at 63%", end], f"{state} while silent: {p.texts()}")
+        check(p.texts() == ["No connection since 63%", end], f"{state} while silent: {p.texts()}")
 
     p = Print()
     p.say("RUNNING", mc_percent=63)
     p.run(3 * MINUTE, status=False)
     p.reconnect("IDLE")
-    check(p.texts() == ["Lost contact at 63%", "Back in contact: Idle at 0%"], f"idle after a power cut: {p.texts()}")
-    check(p.sent[1][0] == "Benchy.3mf", "the back in contact alert does not name the lost print")
+    check(p.texts() == ["No connection since 63%", "Connected again"], f"idle after a power cut: {p.texts()}")
+    check(p.sent[1][1] == "Benchy.3mf, idle, 0%", "the alert after the silence does not name the lost print")
 
     p = Print()
     p.say("RUNNING", mc_percent=63)
     p.run(3 * MINUTE, status=False)
     p.reconnect("FINISH", subtask_name="Benchy.3mf", mc_percent=2)
-    check(p.texts() == ["Lost contact at 63%", "Back in contact: Finished at 2%"], f"another print: {p.texts()}")
+    check(p.sent[1][:2] == ("Connected again", "Benchy.3mf, finished, 2%"), f"another print: {p.texts()}")
 
     p = Print()
     p.say("RUNNING", mc_percent=50)
     p.now += HOUR  # the computer sleeps
     p.run(70, status=False)
     p.reconnect("FINISH", subtask_name="Benchy.3mf", mc_percent=100)
-    check(p.texts() == ["Finished at 100%"], f"a sleep of 1 hour: {p.texts()}")
+    check(p.texts() == ["Finished"], f"a sleep of 1 hour: {p.texts()}")
 
     p = Print()
     p.say("RUNNING", mc_percent=60)
@@ -230,11 +230,9 @@ def stop(app):
     tl.stop(app)
 
 
-def alerts_item(app):
-    """The menu item, with the menu that keeps it alive."""
-    m = bambu_cam.QMenu()
-    app.fill_menu(m)
-    return m, next(a for a in m.actions() if a.text() == "Print alerts")
+def alerts_box(app):
+    """The check box in the settings."""
+    return tl.settings(app, "alerts").alerts
 
 
 def connections(app):
@@ -244,8 +242,8 @@ def connections(app):
 def test_app():
     printer = Printer()
     app = start()
-    m, item = alerts_item(app)
-    check(item.isChecked(), "alerts are off at the first start")
+    check(alerts_box(app).isChecked(), "alerts are off at the first start")
+    app.close_settings()
     wait("picture", lambda: app.state == "live")
     printer.report["gcode_state"] = "RUNNING"
     wait("print", lambda: app.alerts.state == "RUNNING")
@@ -253,7 +251,7 @@ def test_app():
     wait("alert", lambda: app.messages)
     pause(0.3)
     title, text, icon = app.messages[0]
-    check(len(app.messages) == 1 and (title, text) == ("Benchy", "Finished at 100%"), f"messages: {app.messages}")
+    check(len(app.messages) == 1 and (title, text) == ("Finished", "Benchy"), f"messages: {app.messages}")
     check(isinstance(icon, bambu_cam.QIcon) and not icon.isNull(), "the alert has no frame")
 
     app.hide()
@@ -266,11 +264,11 @@ def test_app():
     wait("frame while hidden", lambda: app.alerts.jpg)
     printer.silent = True
     wait("lost contact", lambda: app.messages)
-    check([m[:2] for m in app.messages] == [("Benchy", "Lost contact at 63%")], f"messages: {app.messages}")
+    check([m[:2] for m in app.messages] == [("No connection since 63%", "Benchy")], f"messages: {app.messages}")
     printer.report["mc_percent"] = 65
     printer.silent = False
     wait("back in contact", lambda: len(app.messages) == 2)
-    check(app.messages[1][:2] == ("Benchy", "Back in contact: Printing at 65%"), f"messages: {app.messages}")
+    check(app.messages[1][:2] == ("Connected again", "Benchy, printing, 65%"), f"messages: {app.messages}")
 
     app.tray.messageClicked.emit()
     wait("widget after a click", app.widget.isVisible)
@@ -283,40 +281,32 @@ def test_app():
     runtime = tl.TMP / "run"
     runtime.mkdir(mode=0o700)
     bambu_cam.runtime_dir, real_runtime = (lambda: runtime), bambu_cam.runtime_dir
+    frame = tl.picture((200, 0, 0))
     calls, real_run = [], bambu_cam.subprocess.run
     bambu_cam.subprocess.run = lambda args, **_: calls.append(args)
     tray, app.tray = app.tray, None
     try:
-        app.notify("Benchy", "Failed at 63%", b"frame", alert=True)
+        app.notify("Failed at 63%", "Benchy", frame, alert=True)
     finally:
         app.tray, bambu_cam.subprocess.run, bambu_cam.runtime_dir = tray, real_run, real_runtime
     path = runtime / "bambu-cam-alert.jpg"
-    check(calls == [["notify-send", "--app-name=Bambu Cam", "-i", str(path), "--", "Benchy", "Failed at 63%"]]
-          and path.read_bytes() == b"frame", f"without a tray: {calls}")
-
-    class OtherPrinter:
-        def __init__(self, cfg):
-            self.config = {**cfg, "ip": "127.0.0.78"}
-
-        def exec(self):
-            return bambu_cam.QDialog.Accepted
+    check(calls == [["notify-send", "--app-name=Bambu Cam", "-i", str(path), "--", "Failed at 63%", "Benchy"]], f"without a tray: {calls}")
+    crop = bambu_cam.QImage(str(path))
+    check(crop.width() == crop.height() > 0, "the picture of the alert is not square")
 
     app.messages.clear()
-    bambu_cam.SetupDialog, real_dialog = OtherPrinter, bambu_cam.SetupDialog
-    app.edit_printer()
-    bambu_cam.SetupDialog = real_dialog
+    app.save_printer({**app.widget.cfg, "ip": "127.0.0.78"}, None)
     printer.report["gcode_state"] = "FINISH"
     pause(2 * bambu_cam.SILENCE_LIMIT + 0.5)
     check(app.messages == [], f"alerts after a change of printer: {app.messages}")
 
-    m, item = alerts_item(app)
-    item.trigger()
+    alerts_box(app).click()
+    app.hide()
     pause(0.3)
     check(connections(app) == (False, False), f"hidden with alerts off: {connections(app)}")
     stop(app)
     app = start()
-    m, item = alerts_item(app)
-    check(not item.isChecked(), "the choice is lost after a restart")
+    check(not alerts_box(app).isChecked(), "the choice is lost after a restart")
     stop(app)
 
 

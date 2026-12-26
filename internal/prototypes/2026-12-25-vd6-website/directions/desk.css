@@ -1,0 +1,36 @@
+.way-desk { --wall: #ff7a1f; --on-wall: #1f0e03; background: var(--wall) url(../../2026-12-25-design-system-overhaul/textures/layers.webp) 50% 0 / 960px; color: var(--on-wall); }
+.way-desk[data-lamp=off] { --wall: #14181a; --on-wall: #eef1f2; --sheet: #22282b; --ink: #eef1f2; --soft: #a7b1b5; --well: #0a0c0d; --edge: #6f7a7f; --hover: #ffffff1a; --focus: #fff; }
+.way-desk h1 { font-size: clamp(46px, 5.9vw, 84px); line-height: 1; }
+.way-desk .hero { max-width: 100%; align-items: start; } .way-desk .hero > :not(.behind) { max-width: 560px; }
+.way-desk :is(.top, .hero, footer) { --ink: var(--on-wall); --edge: var(--on-wall); --soft: var(--on-wall); --focus: var(--on-wall); --hover: #1f0e031f; } .way-desk .hold .again { --ink: #14181a; --sheet: #fff; }
+.way-desk .hero .get { background: #ffffff; color: #14181a; box-shadow: none; } .way-desk .hero .get.main { background: #1f0e03; color: #fff; } .way-desk .hero .get.main:hover { background: #3a1d0a; } .way-desk .hero .get:not(.main):hover { background: #eef1f2; }
+.way-desk[data-lamp=off] .hero .get.main { background: var(--now); color: var(--on-now); }
+.way-desk .win { overflow: hidden; border-radius: 6px; background: var(--sheet); color: var(--ink); box-shadow: 0 1px 3px #0005, 0 18px 40px -10px #0008; }
+.way-desk .title { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 12px 0 14px; background: color-mix(in srgb, var(--sheet) 88%, var(--ink)); font-size: 13px; } .way-desk .title span { margin-right: auto; } .way-desk .title i { width: 9px; height: 9px; box-shadow: inset 0 0 0 1.5px var(--soft); }
+.way-desk .in { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 22px 26px 26px; }
+.way-desk .part { display: grid; align-content: center; min-height: 72vh; padding-block: 34px; } .way-desk .part .win { width: 540px; max-width: 100%; }
+.way-desk .behind { position: absolute; z-index: -1; right: var(--side); top: 9%; width: min(500px, 100% - 2 * var(--side) - 600px); height: min(560px, 66%); } .way-desk .behind .in { padding: 26px 34px; } .way-desk .behind b { font-size: 21px; }
+/* chat */
+.way-desk .chat .in { justify-items: start; background: var(--well); } .way-desk .chat .in > * { max-width: 86%; padding: 11px 15px; border-radius: 4px; background: color-mix(in srgb, var(--sheet) 90%, var(--ink)); display: grid; gap: 10px; } .way-desk .chat .in > .me { justify-self: end; background: #14181a; color: #fff; } .way-desk[data-lamp=off] .chat .in > .me { background: #eef1f2; color: #14181a; } .way-desk .chat h2 { font-size: 24px; }
+/* list */
+.way-desk .todo .in { gap: 0; padding-block: 8px 20px; background: var(--well); } .way-desk .todo .in > * { position: relative; padding: 13px 0 13px 34px; } .way-desk .todo .in > p { color: var(--soft); border-bottom: 1px solid color-mix(in srgb, var(--edge) 40%, transparent); } .way-desk .todo .task { display: grid; gap: 8px; }
+.way-desk .todo .in > *::before { content: ""; position: absolute; left: 0; top: 17px; width: 18px; height: 18px; border-radius: 2px; box-shadow: inset 0 0 0 1.5px var(--edge); } .way-desk .todo .task::before { top: 20px; } .way-desk .todo .done::before { background: var(--soft); box-shadow: none; }
+/* drawing: the text is a selected object */
+.way-desk .draw .in { padding: 40px; background: var(--well) radial-gradient(circle, color-mix(in srgb, var(--edge) 55%, transparent) 1px, transparent 1.5px) 0 0 / 20px 20px; } .way-desk .sel { position: relative; display: grid; gap: 10px; padding: 20px 22px; background: var(--well); outline: 1.5px solid var(--ink); }
+.way-desk .sel > b { position: absolute; width: 10px; height: 10px; background: var(--well); box-shadow: 0 0 0 1.5px var(--ink); } .way-desk .sel > b:nth-of-type(1) { left: -5px; top: -5px; } .way-desk .sel > b:nth-of-type(2) { right: -5px; top: -5px; } .way-desk .sel > b:nth-of-type(3) { left: -5px; bottom: -5px; } .way-desk .sel > b:nth-of-type(4) { right: -5px; bottom: -5px; }
+/* video and table: edge to edge, then the words */
+.way-desk :is(.movie, .sheet) .in { padding: 0; gap: 0; } .way-desk .under { display: grid; gap: 12px; padding: 20px 26px 26px; } .way-desk .film video { border-radius: 0; } .way-desk .film figcaption { display: none; }
+.way-desk table { width: 100%; border-collapse: collapse; background: var(--well); font: 13px/1 "B612 Mono", monospace; letter-spacing: -.03em; } .way-desk :is(th, td) { height: 28px; padding: 0 10px; text-align: left; font-weight: 400; border: 1px solid color-mix(in srgb, var(--edge) 34%, transparent); } .way-desk th { color: var(--soft); background: var(--sheet); } .way-desk .notice { margin: -34px 18px 0 auto; } .way-desk .notice .toast { width: 350px; }
+.way-desk .text .in { background: var(--well); font-family: "B612 Mono", monospace; font-size: 15px; letter-spacing: -.03em; } .way-desk .text h2 { font-size: 24px; } .way-desk .text h2::before { content: "# "; color: var(--soft); }
+/* install */
+.way-desk .install { padding-block: 40px 30px; } .way-desk .install > h2 { font-size: clamp(34px, 4.2vw, 58px); margin-bottom: 24px; position: relative; } .way-desk .step { margin-bottom: 26px; } .way-desk .step .win { width: 720px; max-width: 100%; }
+.way-desk .step:nth-of-type(2) .win { margin-left: 34px; width: min(740px, 100% - 34px); } .way-desk .step.connect .win { width: min(560px, 100%); } .way-desk .step.printers .win { width: min(420px, 100%); margin-left: 34px; }
+.way-desk .step > div { max-width: none; display: block; } .way-desk .linux .win { --sheet: #14181a; --ink: #eef1f2; --soft: #a7b1b5; --well: #0a0c0d; --edge: #6f7a7f; --hover: #ffffff1a; --focus: #fff; }
+.way-desk footer { --hover: transparent; }
+@media (max-width: 1159px) { .way-desk .part .win { width: 400px; } .way-desk .hero > :not(.behind) { max-width: 440px; } .way-desk .behind { width: calc(100% - 540px); } .way-desk .downloads { flex-direction: column; align-items: start; } }
+@media (max-width: 959px) {
+  .way-desk .behind { display: none; } .way-desk .hero > :not(.behind) { max-width: none; } .way-desk .downloads { align-items: stretch; width: 100%; } .way-desk .part { min-height: 50vh; padding-block: 18px; align-content: start; } .way-desk .part .win { width: 100%; } .way-desk .in { padding: 18px; } .way-desk .draw .in { padding: 22px 18px; } .way-desk .under { padding: 16px 18px 20px; }
+  .way-desk .hold::before { content: ""; position: absolute; inset: -12px -16px -12px; background: var(--wall) url(../../2026-12-25-design-system-overhaul/textures/layers.webp) 50% 0 / 960px; mask: linear-gradient(#000 calc(100% - 14px), #0000); }
+  .way-desk .step:nth-of-type(2) .win, .way-desk .step.printers .win { margin-left: 0; width: 100%; } .way-desk .notice { margin: -20px 12px 0; } .way-desk .notice .toast { width: auto; }
+}
+.way-desk.is-under .part .win { position: relative; }

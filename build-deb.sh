@@ -69,6 +69,7 @@ rm -f "$OPT"/python/lib/libpython3*.so*
 find "$OPT/python" -type f \( -name '*.so' -o -name '*.so.*' \) -exec strip --strip-unneeded {} + 2>/dev/null
 
 install -m 0644 bambu_cam.py bambu_ca.pem "$OPT/"
+install -D -m 0644 -t "$OPT/fonts" fonts/*  # with their licence
 printf '%s\n' "$VERSION" > "$OPT/version"  # the app reads it to check for updates
 cat > "$PKG/usr/bin/bambu-cam" <<'SH'
 #!/bin/sh
@@ -100,9 +101,11 @@ Maintainer: bambu-cam <noreply@localhost>
 Installed-Size: $SIZE_KB
 Depends: libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxkbcommon-x11-0, libegl1, libgl1, libfontconfig1, libglib2.0-0, libdbus-1-3, libgssapi-krb5-2, libwayland-cursor0, libwayland-egl1
 Recommends: ffmpeg, libnotify-bin
-Description: Floating camera widget for Bambu Lab printers
- Always-on-top, draggable camera view with tray controls.
- Supports X1 (RTSP) and P1/A1 (JPEG) camera streams.
+Description: Live camera window for Bambu Lab printers
+ It stays on top of your work, makes a timelapse of each print, and tells
+ you when a print needs you.
+ .
+ For X1, P1 and A1 printers. Unofficial: not made or endorsed by Bambu Lab.
 CTL
 cat > "$PKG/DEBIAN/postinst" <<'SH'
 #!/bin/sh
@@ -119,4 +122,8 @@ chmod 0755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
 
 mkdir -p dist
 dpkg-deb --root-owner-group --build -Zxz "$PKG" "dist/bambu-cam_amd64.deb" >/dev/null
+# Without its fonts the app starts and looks wrong, so nothing else would show that they are missing.
+mkdir "$STAGE/built"
+dpkg-deb --fsys-tarfile dist/bambu-cam_amd64.deb | tar x -C "$STAGE/built" ./opt/bambu-cam/fonts
+diff -r fonts "$STAGE/built/opt/bambu-cam/fonts"
 echo "dist/bambu-cam_amd64.deb"

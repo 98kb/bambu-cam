@@ -11,7 +11,7 @@ publish: commits the media to <head sha>/ on the orphan `evidence` branch, which
 merges, pushes it without force, and writes evidence.md: the Markdown to paste into the
 PR body.
 
-    python3 packaging/evidence/evidence.py capture packaging/evidence/print_alerts.py \\
+    python3 packaging/evidence/evidence.py capture packaging/evidence/camera_window.py \\
         --base origin/main --head HEAD --out /tmp/evidence
     python3 packaging/evidence/evidence.py publish --out /tmp/evidence
 

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bambu Cam: your 3D printer's camera, always in view</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/desktop.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/look.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/camera.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/around.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/site.css">
+</head>
+<body>
+<script type="module">
+import one from "./directions/round-1.js";
+import two from "./directions/round-2.js";
+const query = new URLSearchParams(location.search), look = [...two, ...one].find((l) => l.key === query.get("look")) || two[0], looks = one.includes(look) ? one : two;
+const SHARED = "../2026-12-25-design-system-overhaul/", styles = [...(look.styles || []).map((s) => SHARED + s), look.key === "bench" ? `${SHARED}website.css` : `directions/${look.key}.css`];
+let left = styles.length;
+for (const href of styles) document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href, onload: () => { if (!--left) start(); } }));
+function start() {
+  document.body.className = `site look-bambu way-${look.key} ${look.classes || ""}`; document.body.dataset.sheet = look.sheet; document.body.dataset.ceVariant = look.key;
+  if (window === top && !query.has("bare")) {   // the bar of the round, not of the website
+    const bar = Object.assign(document.createElement("nav"), { className: "proto-bar" }); bar.setAttribute("aria-label", "Prototype");
+    bar.innerHTML = `<a href="index.html${looks === one ? "?round=1" : ""}">Compare</a>${looks.map((l) => `<a href="site.html?look=${l.key}" ${l === look ? 'aria-current="page"' : ""}>${l.name}${l.wildcard ? " (wildcard)" : ""}</a>`).join("")}${looks === one ? '<a href="index.html?round=1&view=images">Share image and README</a><a href="site.html">Round 2</a>' : '<a href="index.html?view=images">Share image and README</a><a href="index.html?round=1">Round 1</a>'}`;
+    document.body.append(bar);
+  }
+  const page = Object.assign(document.createElement("div"), { className: "page-root", id: "top" });
+  page.innerHTML = look.page(); document.body.append(page);
+  look.start(page);
+}
+</script>
+</body>
+</html>

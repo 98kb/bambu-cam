@@ -1,0 +1,42 @@
+.look-lamp { --mat: #ff7a1f; --glass: #ff7a1fdb; --spent: #ff9a4fdb; --ink: #1c0d03; --soft: #3a1a06; --well: #ffa463; --edge: #1c0d03a8; --act: #1c0d03; --on-act: #fff1e6; --out: cubic-bezier(.16, 1, .3, 1); font-family: Instrument, sans-serif; }
+.look-lamp[data-light=off] { --mat: #1b110a; --glass: #1b110ad6; --spent: #45240feb; --ink: #ff9d57; --soft: #d9ab88; --well: #33200f; --edge: #b0774f; --act: #ff7a1f; --on-act: #1c0d03; }
+.look-lamp :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.look-lamp .i { stroke-width: 2.1; }
+
+.look-lamp .cam { border-radius: 30px; box-shadow: 0 22px 50px -8px #0009; color: var(--ink); }
+.look-lamp .slab { position: absolute; left: 10px; bottom: 10px; width: 118px; height: 78px; border-radius: 21px; overflow: hidden; background: var(--glass); backdrop-filter: blur(22px) saturate(1.3); display: flex; align-items: center; transition: width .55s var(--out), height .55s var(--out), background-color .6s, color .6s; }
+.look-lamp .glow { position: absolute; inset: 0 auto 0 0; width: calc(var(--pct) * 1%); background: var(--spent); transition: background-color .6s; }
+.look-lamp .slab > :not(.glow) { position: relative; }
+.look-lamp .count { flex: none; width: 118px; text-align: center; font-size: 13px; font-weight: 600; line-height: 1.2; transition: width .55s var(--out); }
+.look-lamp .count strong { display: block; font: 600 38px/1 Unbounded, sans-serif; letter-spacing: -.04em; margin-bottom: 4px; transition: font-size .55s var(--out); }
+.look-lamp .facts { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; opacity: 0; transition: opacity .2s; white-space: nowrap; }
+.look-lamp .facts > * { overflow: hidden; text-overflow: ellipsis; } .look-lamp .facts b { font-weight: 700; }
+.look-lamp .heat { display: flex; align-items: center; gap: 4px; } .look-lamp .heat .i { width: 15px; height: 15px; } .look-lamp .heat .i-bed { margin-left: 8px; }
+.look-lamp .tools { display: grid; grid-template-columns: 40px 40px; gap: 4px; padding: 0 12px; opacity: 0; transition: opacity .2s; visibility: hidden; }
+.look-lamp .cam:is(:hover, :focus-within, .keep) .slab { width: calc(100% - 20px); height: 108px; }
+.look-lamp .cam:is(:hover, :focus-within, .keep) .count { width: 170px; } .look-lamp .cam:is(:hover, :focus-within, .keep) .count strong { font-size: 62px; }
+.look-lamp .cam:is(:hover, :focus-within, .keep) :is(.facts, .tools) { opacity: 1; visibility: visible; transition-delay: .12s; }
+.look-lamp .tools button { width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; }
+.look-lamp .tools button:hover { background: var(--act); color: var(--on-act); } .look-lamp .tools [aria-pressed=true] .body { fill: currentColor; }
+.look-lamp .tools :focus-visible { outline-offset: -3px; }
+.look-lamp .flag { display: none; position: absolute; left: 10px; top: 10px; right: 10px; height: 48px; border-radius: 21px; padding: 0 6px 0 18px; align-items: center; justify-content: space-between; background: #1c0d03; color: #fff1e6; font-size: 16px; }
+.look-lamp[data-status=suspected] .flag { display: flex; } .look-lamp .dismiss { height: 36px; border-radius: 15px; padding: 0 14px; background: #ff7a1f; color: #1c0d03; font-size: 14px; font-weight: 700; }
+.look-lamp .dismiss:hover { background: #ff9a4f; }
+@container (max-width: 400px) { .look-lamp .cam .facts { display: none; } .look-lamp .cam:is(:hover, :focus-within, .keep) .slab { height: 78px; } .look-lamp .cam:is(:hover, :focus-within, .keep) .count { width: 118px; } .look-lamp .cam:is(:hover, :focus-within, .keep) .count strong { font-size: 38px; } .look-lamp .tools { margin-left: auto; padding: 0 6px; grid-template-columns: 36px 36px; gap: 0; } .look-lamp .tools button { width: 36px; height: 36px; } .look-lamp .flag { font-size: 13px; padding-left: 14px; } }
+
+.look-lamp .dialog { width: 430px; padding: 30px; border-radius: 30px; background: var(--mat); color: var(--ink); box-shadow: 0 26px 60px -8px #0008; font-size: 16px; line-height: 1.4; transition: background-color .6s, color .6s; }
+.look-lamp h2 { font: 700 31px/1.08 Unbounded, sans-serif; letter-spacing: -.035em; text-wrap: balance; }
+.look-lamp .sub { color: var(--soft); margin: 12px 0 22px; font-weight: 500; }
+.look-lamp label { display: block; font-weight: 700; margin-bottom: 6px; } .look-lamp .code { margin-top: 16px; }
+.look-lamp .well { height: 52px; border-radius: 17px; background: var(--well); box-shadow: inset 0 0 0 1.5px var(--edge); font-weight: 600; } .look-lamp .well:focus-within { box-shadow: inset 0 0 0 3px var(--ink); }
+.look-lamp .well input { padding: 0 16px; } .look-lamp ::placeholder { color: var(--soft); opacity: 1; } .look-lamp .well button { width: 50px; height: 52px; display: grid; place-items: center; border-radius: 17px; }
+.look-lamp .hint { font-size: 14px; color: var(--soft); font-weight: 500; margin-top: 8px; }
+.look-lamp .preview { margin-top: 18px; min-height: 0; border-radius: 17px; transition: background-color .3s; } .look-lamp .preview p { font-weight: 600; }
+.look-lamp:is([data-step=search], [data-step=ready]) .preview { display: none; }
+.look-lamp[data-step=busy] .preview p { padding: 12px 0; }
+.look-lamp[data-step=wrong] .preview { background: #1c0d03; color: #fff1e6; padding: 14px 16px; } .look-lamp[data-step=wrong][data-light=off] .preview { background: #ff7a1f; color: #1c0d03; }
+.look-lamp[data-step=done] .preview { height: 208px; } .look-lamp[data-step=done] .preview p { position: absolute; left: 8px; bottom: 8px; background: var(--glass); border-radius: 12px; padding: 6px 14px; backdrop-filter: blur(20px); }
+.look-lamp .actions { display: flex; align-items: center; gap: 4px; margin-top: 22px; } .look-lamp .actions button { height: 52px; padding: 0 14px; border-radius: 17px; font-weight: 700; } .look-lamp .actions button:hover { background: var(--well); }
+.look-lamp .connect { background: var(--act) !important; color: var(--on-act); padding: 0 26px !important; margin-right: 4px; } .look-lamp .connect:disabled { opacity: .75; } .look-lamp .rescan:disabled { color: var(--soft); background: none !important; }
+.look-lamp .list { background: var(--mat); border-radius: 17px; padding: 6px; box-shadow: 0 0 0 1.5px var(--edge), 0 14px 30px #0005; } .look-lamp .list button { padding: 11px; border-radius: 12px; font-weight: 600; } .look-lamp .list button:hover { background: var(--well); }
+@container (max-width: 400px) { .look-lamp .flag { left: 8px; right: 8px; top: 8px; height: 36px; border-radius: 22px; font-size: 12px; white-space: nowrap; } .look-lamp .dismiss { height: 28px; font-size: 12px; padding: 0 10px; } .look-lamp[data-status=suspected] .slab { height: 62px !important; } .look-lamp[data-status=suspected] .cam .count strong { font-size: 28px !important; } .look-lamp[data-status=suspected] .cam .tools { grid-template-columns: repeat(4, 28px); } .look-lamp[data-status=suspected] .cam .tools button { width: 28px; } .look-lamp[data-status=suspected] .cam:is(:hover, :focus-within, .keep) .count { width: 96px; } }

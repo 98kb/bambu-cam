@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VD4: menu and settings</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/desktop.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/look.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/camera.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/setup.css">
+<link rel="stylesheet" href="../2026-12-25-design-system-overhaul/settings.css">
+<link rel="stylesheet" href="directions/round-1.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto auto 1fr; background: #fff; color: #222; font: 13px/1.3 system-ui, sans-serif; }
+  nav.look, .set { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; }
+  nav.look button, .set button { font: 600 14px system-ui, sans-serif; padding: 8px 14px; border: 0; border-radius: 6px; background: none; color: #222; cursor: pointer; } .set button { font-size: 13px; padding: 5px 10px; box-shadow: inset 0 0 0 1px #767676; }
+  nav.look button[aria-pressed=true] { background: #222; color: #fff; } nav.look button:disabled { color: #767676; cursor: default; } nav .sep { width: 1px; height: 20px; margin: 0 8px; background: #bbb; }
+  .set { gap: 8px 14px; padding-top: 0; padding-right: 270px; border-bottom: 1px solid #ccc; }
+  .set label { display: flex; align-items: center; gap: 6px; } .set select { font: inherit; padding: 4px; }
+  body > :is(nav, .set) :focus-visible { outline: 2px solid #1a5fd0; outline-offset: 1px; }
+  main { min-height: 0; overflow: auto; position: relative; } main:has(.one) { overflow: hidden; } main > .one, main > .one > .desktop { height: 100%; }
+  .page-all { min-height: 100%; background: #b9c4c9; padding: 14px 26px 40px; } .page-all.dark { background: #20282c; color: #eef1f2; }
+  .page-all h2.idea { font: 600 16px/1.4 system-ui, sans-serif; margin: 14px 0 0; max-width: 540px; min-height: 4.2em; } .idea span { font-weight: 400; } .page-all h3.group { font: 600 15px system-ui, sans-serif; margin: 28px 0 0; }
+  .compare { display: flex; flex-wrap: wrap; gap: 0 34px; align-items: flex-start; } .compare .row { flex-direction: column; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px 34px; align-items: flex-start; } .cell .cap { margin: 10px 0 8px; font: 13px system-ui, sans-serif; }
+  .cell .desktop { overflow: visible; background: none; container-type: normal; display: flex; gap: 4px; align-items: flex-start; } .cell :is(.panel, .menu) { position: relative; inset: auto; margin: 0; } .cell .menu { flex: none; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<nav class="look" aria-label="Direction"></nav>
+<div class="set">
+  <label data-for="try">Print <select name="status"></select></label>
+  <label data-for="try">Printer <select data-w="machine"></select></label>
+  <label data-for="try"><input type="checkbox" data-w="ffmpeg"> ffmpeg</label>
+  <label data-for="try">Update <select data-w="update"></select></label>
+  <label data-for="try">Detector download <select data-w="download"></select></label>
+  <label data-for="try">Own model gives <select data-w="own"></select></label>
+  <button type="button" data-for="try" data-restart>Start again</button>
+  <label data-for="all">Surface <select name="pick"></select></label>
+  <label>Desktop <select name="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+</div>
+<main></main>
+<script type="module">
+import { STATUSES, defaults as shared } from "../2026-12-25-design-system-overhaul/camera.js";
+import { MenuDesktop, Menu, Panel, Prefs, rows, menuLevel, world as fresh, MACHINES, UPDATES, DOWNLOADS, MODELS } from "../2026-12-25-design-system-overhaul/settings.js";
+import looks from "./directions/round-1.js";
+import { STATES } from "./directions/states.js";
+
+const main = document.querySelector("main"), nav = document.querySelector("nav"), set = document.querySelector(".set"), query = new URLSearchParams(location.search);
+const state = { theme: "light", pick: "Timelapse and steady bed", ...JSON.parse(sessionStorage.vd4 || "{}") };
+if (query.has("theme")) state.theme = query.get("theme"); if (query.has("pick")) state.pick = query.get("pick");
+const fill = (n, all) => { n.innerHTML = Object.entries(all).map(([k, v]) => `<option value="${k}">${v}</option>`).join(""); };
+fill(set.querySelector("[name=status]"), STATUSES);
+for (const [k, all] of [["machine", MACHINES], ["update", UPDATES], ["download", DOWNLOADS], ["own", MODELS]]) fill(set.querySelector(`[data-w=${k}]`), all);
+set.querySelector("[name=pick]").innerHTML = STATES.map(([g]) => `<option>${g}</option>`).join("");
+const SHOT = new URL("../2026-12-25-design-system-overhaul/pictures/entry-level.jpg", location.href).href;
+let world = { ...fresh }, desktop = null, view = query.get("look") || sessionStorage.vd4look || "all", states = query.has("states") || sessionStorage.vd4states === "1";
+if (view !== "all" && !looks.some((l) => l.look === view)) view = "all";
+const label = (l) => l.name + (l.wildcard ? " (wildcard)" : "");
+
+/** One state of one direction. A state that is a menu in this direction shows its submenu open. */
+function still(row, look, caption, { see, s, saved, w, hidden }) {
+  const cell = Object.assign(document.createElement("div"), { className: "cell" }), el = document.createElement("div"), at = { ...shared, picture: "entry", ...s };
+  el.className = "desktop look-bambu menus"; el.dataset.sheet = el.dataset.theme = state.theme; el.inert = true;
+  cell.append(Object.assign(document.createElement("p"), { className: "cap", textContent: caption }), el); row.append(cell);
+  const app = new Prefs({ ...fresh, ...w }, saved), desk = { away: () => Boolean(hidden), act() {} }, made = rows(app, desk, at);
+  const menu = (tray, ...path) => {
+    let items = look.items(made, tray);
+    for (const id of [null, ...path]) {
+      if (id) items = items.find((i) => i.id === id).sub;
+      const level = el.appendChild(menuLevel(items, tray, caption)), before = level.previousElementSibling;
+      if (id) { const from = before.querySelector(`[data-id=${id}]`); from.setAttribute("aria-expanded", "true"); level.style.top = `${from.offsetTop - 4}px`; }
+    }
+  };
+  const window_ = (page) => { app.p.page = page; new Panel(el.appendChild(document.createElement("form")), look, app, { still: true, shot: SHOT, desk: { state: at, now: made.now().filter((i) => !i.sep) } }); };
+  if (see === "tray") return menu(true);
+  if (see === "watcher") return window_("alerts");
+  if (see === "menu") return look.flip ? window_("window") : menu(false);
+  if (look.flip) return window_({ size: "window", steady: "timelapse" }[see] || see);
+  if (see === "size") return menu(false, "size");
+  if (look.settings) return window_("window");
+  if (see === "steady") return menu(false, "timelapse", "steady");
+  menu(false, ...(see === "alerts" ? [] : [see]));
+}
+function group(page, title, kind, variant) {
+  const box = document.createElement("section"), row = Object.assign(document.createElement("div"), { className: "row" });
+  box.innerHTML = `<${kind} class="${kind === "h2" ? "idea" : "group"}">${title}</${kind}>`; box.dataset.ceVariant = variant; box.append(row); page.append(box);
+  return row;
+}
+function tools() {
+  if (desktop) set.querySelector("[name=status]").value = desktop.state.status;
+  for (const f of set.querySelectorAll("[data-w]")) if (f.type === "checkbox") f.checked = world[f.dataset.w]; else f.value = world[f.dataset.w];
+}
+function open() {
+  Object.assign(sessionStorage, { vd4look: view, vd4states: states ? "1" : "0", vd4: JSON.stringify(state) });
+  desktop?.end(); desktop = null; main.replaceChildren();
+  const all = view === "all";
+  nav.innerHTML = [["all", "Compare"], ...looks.map((l) => [l.look, label(l)])].map(([k, n]) => `<button aria-pressed="${k === view}" data-look="${k}">${n}</button>`).join("")
+    + `<span class="sep"></span><button data-states="0" aria-pressed="${!states && !all}" ${all ? "disabled" : ""}>Try it</button><button data-states="1" aria-pressed="${states && !all}" ${all ? "disabled" : ""}>All states</button>`;
+  set.querySelectorAll("[data-for]").forEach((n) => { n.hidden = n.dataset.for === "all" ? !all : all || states; });
+  for (const k of ["theme", "pick"]) set.querySelector(`[name=${k}]`).value = state[k];
+  const look = looks.find((l) => l.look === view);
+  if (look && !states) {
+    const box = Object.assign(document.createElement("div"), { className: "one" }), el = document.createElement("div");
+    box.dataset.ceVariant = view; box.append(el); main.append(box);
+    world = { ...fresh };
+    desktop = window.desktop = new MenuDesktop(el, look, { ...shared, theme: state.theme, picture: "entry" }, world, {}, tools);
+    desktop.cam.focus({ preventScroll: true }); tools();
+    return;
+  }
+  const page = Object.assign(document.createElement("div"), { className: `page-all ${state.theme}${look ? "" : " compare"}` });
+  main.append(page);
+  if (look) for (const [g, list] of STATES) { const row = group(page, g, "h3", `${view}: ${g}`); for (const [n, m] of list) still(row, look, n, m); }
+  else for (const l of looks) { const row = group(page, `${label(l)}. <span>${l.idea}</span>`, "h2", l.look); for (const [n, m] of STATES.find(([g]) => g === state.pick)[1].slice(0, 3)) still(row, l, n, m); }
+}
+nav.onclick = ({ target: t }) => { if (t.dataset.look) view = t.dataset.look; else if (t.dataset.states) states = t.dataset.states === "1"; else return; open(); };
+set.oninput = ({ target: f }) => {
+  if (f.dataset.w) { world[f.dataset.w] = f.type === "checkbox" ? f.checked : f.value; desktop.app.failed = false; return desktop.app.change(); }
+  if (f.name === "status") return desktop.set({ status: f.value });
+  state[f.name] = f.value;
+  if (!desktop) return open();
+  sessionStorage.vd4 = JSON.stringify(state); desktop.set({ theme: f.value });
+};
+set.onclick = ({ target: t }) => { if ("restart" in t.dataset) open(); };
+addEventListener("resize", () => { if (desktop) { desktop.keepIn(); desktop.place(); } });
+open();
+</script>
+</body>
+</html>

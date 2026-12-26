@@ -1,0 +1,26 @@
+.way-scroll { background: var(--sheet); --bar: 60px; }
+.way-scroll .top { position: sticky; z-index: 30; top: 0; height: var(--bar); padding-inline: 20px; background: #14181a; color: #eef1f2; } .way-scroll .top .star { box-shadow: inset 0 0 0 1px #6f7a7f; } .way-scroll .top .star:hover { background: #ffffff1a; } .way-scroll .top :focus-visible { outline-color: #ff7a1f; }
+.way-scroll .hold { position: fixed; z-index: 1; inset: var(--bar) 0 0; pointer-events: none; } .way-scroll .hold > .demo { width: 100%; height: 100%; }
+.way-scroll.is-small .hold { z-index: 20; }
+.way-scroll .demo .cam[data-solid=true] { border-radius: 0; box-shadow: none; } .way-scroll .demo .cam[data-solid=true]::after { display: none; }
+.way-scroll .demo .cam[data-solid=true] .frame { background: #0a0c0d; }
+.way-scroll.is-small.is-under .hold { z-index: 1; } .way-scroll .install > * { position: relative; z-index: 2; }
+.way-scroll .tour { position: relative; }
+.way-scroll .part { position: relative; z-index: 2; min-height: 100vh; display: flex; align-items: center; padding: 60px clamp(24px, 4.4vw, 72px); pointer-events: none; } .way-scroll .part.hero { min-height: calc(100vh - var(--bar)); }
+.way-scroll .pane { pointer-events: auto; width: min(430px, 40vw); padding: 24px 26px 26px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; border-radius: 6px; background: #0c0f10b3; backdrop-filter: blur(12px); color: #fff; --soft: #ffffffd9; --edge: #ffffff99; --hover: #ffffff1f; --ink: #fff; --focus: #fff; }
+.way-scroll .hero .pane { width: min(590px, 50vw); gap: 20px; padding: 32px 29px; } .way-scroll .hero h1 { font-size: clamp(34px, 4vw, 54px); } .way-scroll .hero .quiet { font-size: 14px; }
+.way-scroll .pane .notice { margin-top: 6px; } .way-scroll .aside { font-weight: 700; }
+.way-scroll .after { position: relative; z-index: 2; background: var(--sheet); }
+.way-scroll .plain { min-height: 88vh; background: var(--sheet); } .way-scroll .plain .pane { background: none; backdrop-filter: none; color: var(--ink); padding: 0; width: min(500px, 42vw); --ink: #14181a; }
+.way-scroll .install, .way-scroll footer { padding-inline: clamp(24px, 4.4vw, 72px); } .way-scroll .install { padding-block: 40px; scroll-margin-top: var(--bar); } .way-scroll .install h2 { margin-bottom: 34px; }
+.way-scroll .step { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 8px 32px; padding-bottom: 44px; max-width: min(860px, calc(100vw - 440px)); scroll-margin-top: 90px; }
+.way-scroll footer { padding-block: 34px 44px; padding-right: 380px; display: grid; gap: 8px; }
+@media (max-width: 1159px) { .way-scroll .step { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 959px) {
+  .way-scroll { --stage: min(46vh, 80vw); } .way-scroll .top { padding-inline: 16px; }
+  .way-scroll .tour { background: #14181a; --ink: #eef1f2; } .way-scroll .hold, .way-scroll.is-small .hold { position: sticky; z-index: 5; top: var(--bar); inset-inline: 0; height: var(--stage); background: #14181a; }
+  .way-scroll .part, .way-scroll .part.hero { min-height: 62vh; padding: 26px 16px; align-items: start; } .way-scroll .part.hero { min-height: 0; padding-bottom: 60px; }
+  .way-scroll .pane, .way-scroll .hero .pane, .way-scroll .plain .pane { width: 100%; padding: 0; background: none; backdrop-filter: none; color: #eef1f2; --ink: #eef1f2; --edge: #6f7a7f; }
+  .way-scroll .plain { background: none; } .way-scroll .install, .way-scroll footer { padding-inline: 16px; } .way-scroll .step { max-width: none; }
+}
+@media (max-width: 959px) and (max-height: 500px) { .way-scroll .hold { position: relative; top: 0; } }

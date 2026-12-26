@@ -1,0 +1,5 @@
+/* The two rejected directions. The shared settings.css has the common rules and the chosen direction. */
+/* one settings window, and the watcher window of the menu direction */
+.panel-sheet { width: 540px; padding: 20px 22px 18px; } .panel-card { width: 480px; padding: 20px 22px 18px; }
+.panel .groups { margin-top: 16px; display: grid; gap: 18px; } .panel section { display: grid; grid-template-columns: 92px 1fr; } .panel h3 { font: inherit; line-height: 28px; } .panel-sheet .choice legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .panel section .check + .check { margin-top: 8px; }
+.panel-sheet .setup-watch .actions, .panel-card .setup-watch .actions { margin-top: 10px; }

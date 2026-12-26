@@ -36,6 +36,7 @@ FFMPEG="$(echo "$STAGE"/ffmpeg/ffmpeg-*/)"
 # App folder. The app reads its version from a file, to check for updates.
 printf '%s\n' "$VERSION" > "$STAGE/version"
 "$PY" -I packaging/windows/svg2ico.py packaging/bambu-cam.svg packaging/bambu-cam-small.svg "$STAGE/bambu-cam.ico"
+"$PY" -I packaging/windows/wizard_pictures.py packaging/bambu-cam.svg packaging/windows/wizard-layers.svg "$STAGE/wizard"
 # Only System32 on the PATH: PyInstaller also collects DLLs, such as OpenSSL, that it finds there.
 PATH="$(cygpath "$SYSTEMROOT")/System32" ICON="$STAGE/bambu-cam.ico" VERSION_FILE="$STAGE/version" "$PY" -I -m PyInstaller --noconfirm --log-level WARN \
     --distpath "$STAGE/dist" --workpath "$STAGE/work" packaging/windows/bambu-cam.spec
@@ -51,5 +52,6 @@ cp packaging/windows/{THIRD-PARTY,GPL-3.0}.txt "$APP/licenses/"
 # Installer. ISCC reads paths relative to the .iss file, so pass absolute Windows paths.
 win() { cygpath -w "$PWD/$1"; }
 "$ISCC" -Q "-DAppVersion=$VERSION" "-DAppDir=$(win "$APP")" "-DAppIcon=$(win "$STAGE/bambu-cam.ico")" \
+    "-DPictures=$(win "$STAGE/wizard")" \
     "-O$(win dist)" packaging/windows/bambu-cam.iss
 echo "dist/bambu-cam-setup.exe"

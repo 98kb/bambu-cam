@@ -60,7 +60,8 @@ class Print:
             self.run(1, answer)
 
     def texts(self):
-        return [text for _, _, text, _ in self.sent]
+        """What each message is about: the failure, or the reason why nobody watches."""
+        return [text if title == bambu_cam.NOT_WATCHED else title for _, title, text, _ in self.sent]
 
 
 ALERT = "Possible spaghetti at 42%"
@@ -80,7 +81,7 @@ def test_confirm():
     check(p.sent == [] and p.rules.failure is None, "the first suspect result gave an alert")
     p.until_check(BAD)
     jpg = f"jpg {p.now}".encode()
-    check([m[1:] for m in p.sent] == [("Benchy", ALERT, jpg)], f"a confirmed failure: {p.sent}")
+    check([m[1:] for m in p.sent] == [(ALERT, "Benchy", jpg)], f"a confirmed failure: {p.sent}")
     check(p.rules.failure == "spaghetti", "no failure to show")
 
     p = Print()
@@ -156,7 +157,7 @@ def test_dismiss():
     check(len(p.sent) == 1, "a new connection forgot Not a failure")
     p.say("RUNNING", _session=3, subtask_name="Vase")
     p.run(MINUTE)
-    check([m[1] for m in p.sent] == ["Benchy", "Vase"], "another print after a new connection")
+    check([m[2] for m in p.sent] == ["Benchy", "Vase"], "another print after a new connection")
 
 
 def test_state():
@@ -215,7 +216,7 @@ def test_dark():
     p = Print()
     p.until_check(BAD)
     p.run(10 * MINUTE, DARK)
-    check(p.texts() == ["Too dark to check the print. Turn on the printer light."], f"10 dark minutes: {p.texts()}")
+    check(p.texts() == ["The picture is too dark. Turn on the chamber light."], f"10 dark minutes: {p.texts()}")
     p.until_check(BAD)
     check(p.texts()[1:] == [ALERT], "a dark picture counted as a good check")
     p.run(MINUTE, DARK)
@@ -229,21 +230,21 @@ def test_stops():
     check(p.sent == [], "one check without an answer gave a message")
     p.run(10 * MINUTE)
     check(p.checks[1] - p.checks[0] == 30, f"the retry: {p.checks[:3]}")
-    check(p.texts() == ["The print is not watched. The model does not answer: refused"], f"no answer: {p.texts()}")
+    check(p.texts() == ["The model does not answer: refused"], f"no answer: {p.texts()}")
     p.until_check(GOOD)
     p.run(119, camera=False)
     check(len(p.sent) == 1, "a short dropout of the camera gave a message")
     p.run(10 * MINUTE, camera=False)
-    check(p.texts()[1:] == ["The print is not watched. There is no camera picture."], f"no camera: {p.texts()}")
+    check(p.texts()[1:] == ["There is no camera picture."], f"no camera: {p.texts()}")
     p.run(MINUTE)
     p.run(10 * MINUTE, status=False, camera=True)
-    check(p.texts()[2:] == ["The print is not watched. There is no contact with the printer."],
+    check(p.texts()[2:] == ["There is no connection to the printer."],
           f"no contact: {p.texts()}")
     n = len(p.checks)
     p.run(MINUTE, status=False)
     check(len(p.checks) == n, "checks without contact")
 
-    for contact_alerts, wanted in ((True, []), (False, ["The print is not watched. There is no contact with the printer."])):
+    for contact_alerts, wanted in ((True, []), (False, ["There is no connection to the printer."])):
         p = Print()
         p.rules.contact_alerts = contact_alerts
         p.run(1, camera=False)  # the camera stops a second before the reports
@@ -256,7 +257,7 @@ def test_stops():
     p.rules.contact_alerts = True
     p.run(10 * MINUTE, status=False)
     p.run(10 * MINUTE, camera=False)
-    check(p.texts() == ["The print is not watched. There is no camera picture."], f"only the contact came back: {p.texts()}")
+    check(p.texts() == ["There is no camera picture."], f"only the contact came back: {p.texts()}")
 
     p = Print()
     p.run(MINUTE)

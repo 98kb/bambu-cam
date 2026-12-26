@@ -1,0 +1,18 @@
+/* The two rejected directions. The shared setup.css has the common rules and the chosen direction. */
+/* one sheet */
+.setup-sheet { width: 580px; } .setup-sheet .split > div:first-child { min-height: 212px; }
+
+/* one question at a time */
+.setup-steps { width: 440px; } .setup-steps .view { display: none; height: 236px; } .setup-steps[data-view=printer] .v-printer, .setup-steps[data-view=code] .v-code { display: block; } .setup-steps[data-view=test] .v-test { display: flex; flex-direction: column; }
+.setup-steps .sub { margin-bottom: 14px; min-height: 19.5px; } .setup-steps .sub:empty { display: block; }
+.setup-steps .rows { list-style: none; display: grid; gap: 6px; } .setup-steps .rows button { width: 100%; height: 44px; padding: 0 12px; display: flex; align-items: center; gap: 10px; border-radius: 3px; background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); } .setup-steps .rows button:hover { background: linear-gradient(var(--hover), var(--hover)), var(--well); }
+.setup-steps .rows span { color: var(--soft); } .setup-steps .rows .i-down { margin-left: auto; rotate: -90deg; }
+.setup-steps .rows:empty { display: none; } .setup-steps .rows + .find { font-size: 13px; margin: 8px 0 0; } .setup-steps .rows:empty + .find { margin-top: 0; }
+.setup-steps .address { margin-top: 14px; }
+.setup-steps .link { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; } .setup-steps .link:hover { text-decoration-thickness: 2px; } .setup-steps .type { margin-top: 14px; height: 24px; }
+.setup-steps .chosen { display: flex; align-items: center; gap: 10px; height: 24px; } .setup-steps .chosen span { color: var(--soft); } .setup-steps .chosen .link { margin-left: auto; font-size: 12px; height: 24px; }
+.setup-steps .link[aria-disabled=true] { visibility: hidden; }
+.setup-steps .v-code .err { margin-top: 12px; } .setup-steps[data-phase=failed][data-view=code] .hint { display: none; }
+.setup-steps .pane .tag { display: none; }  /* the title says it */
+.setup-steps .v-test .pane { flex: 1; margin-top: 10px; } .setup-steps .v-test .pane .err { padding: 0 34px; }
+.setup-steps:not([data-view=printer]) .search { display: none; } .setup-steps:not([data-view=printer]) .actions > i { flex: 1; }

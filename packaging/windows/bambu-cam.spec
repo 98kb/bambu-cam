@@ -36,7 +36,8 @@ RUNTIME_MODULES = [
 
 a = Analysis(
     [os.path.join(ROOT, "bambu_cam.py")],
-    datas=[(os.path.join(ROOT, "bambu_ca.pem"), "."), (ICON, "."), (VERSION_FILE, ".")],
+    datas=[(os.path.join(ROOT, "bambu_ca.pem"), "."), (ICON, "."), (VERSION_FILE, "."),
+           (os.path.join(ROOT, "fonts"), "fonts")],
     hiddenimports=RUNTIME_MODULES,
     excludes=["tkinter", "unittest", "pydoc", "doctest", "lib2to3", "test"],
 )

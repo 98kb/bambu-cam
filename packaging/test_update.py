@@ -1,5 +1,5 @@
 """Test the update check: the version file, the release rules, the check and the download against a
-local server, and the update flow of the app with stubbed dialogs.
+local server, and the update flow of the app.
 
 BAMBU_CAM_LIVE=1 also reads the real latest release from GitHub and downloads its installer.
 
@@ -63,19 +63,23 @@ def test_rules():
     check(digest(f"{DIGEST}  bambu-cam_amd64.deb") is None, "the digest of another file")
 
     updates = bambu_cam.Updates("1.11.0", "")
-    check(updates.menu_text() is None, "an update item with no newer release")
+    check(updates.words() is None, "an update item with no newer release")
     check(updates.checked(release) and updates.state == "available", "no notification for a newer release")
     check(not updates.checked(release), "a second notification for one version")
-    check(updates.menu_text() == ("Update to 1.12.0…", True), f"item: {updates.menu_text()}")
+    check(updates.words() == ("Update to 1.12.0…", True), f"item: {updates.words()}")
     again = bambu_cam.Updates("1.11.0", updates.notified)  # the app after a restart
     check(not again.checked(release) and again.state == "available", "a notification after a restart")
     check(not again.checked(bambu_cam.release_from_json(release_json(tag="v1.11.0"))), "the running version")
     newest = bambu_cam.release_from_json(release_json(tag="v1.13.0"))
     check(again.checked(newest) and again.release is newest, "no notification for a newer version")
+    again.failed = True
+    check(again.checked(bambu_cam.release_from_json(release_json(tag="v1.14.0"))) and not again.failed,
+          "a version that nobody tried is not installed")
+    again.checked(newest)
     again.state = "waiting"
-    check(again.menu_text() == ("Update to 1.13.0 after this print…", True), f"waiting: {again.menu_text()}")
+    check(again.words() == ("Update to 1.13.0 after this print…", True), f"waiting: {again.words()}")
     again.state, again.target, again.percent = "downloading", newest, 42
-    check(again.menu_text() == ("Downloading 1.13.0… 42%", False), f"downloading: {again.menu_text()}")
+    check(again.words() == ("Downloading 1.13.0… 42%", False), f"downloading: {again.words()}")
 
 
 # ---------- check and download against a local server ----------
@@ -202,22 +206,6 @@ def test_installer_command():
 
 # ---------- the app ----------
 
-class Ask:
-    """Stands in for the dialogs: answers in order, and keeps each question. With no answer left,
-    Enter chooses the default button; the answer "Esc" presses Esc."""
-
-    def __init__(self, app):
-        self.answers, self.asked = [], []
-        app.ask = self
-
-    def __call__(self, text, buttons, default=None, escape=None):
-        self.asked.append((text, buttons, default))
-        answer = self.answers.pop(0) if self.answers else default
-        if callable(answer):  # something happens while the question is open
-            answer = answer()
-        return escape if answer == "Esc" else answer
-
-
 def start(version="1.11.0"):
     bambu_cam.app_version = lambda folder=None: version
     settings = bambu_cam.QSettings("bambu-cam", "widget")
@@ -226,9 +214,8 @@ def start(version="1.11.0"):
     app.messages = []
     app.tray.showMessage = lambda title, text, icon: app.messages.append((title, text))
     app.installs = True  # the Windows path
-    ask = Ask(app)
     app.show()
-    return app, ask
+    return app
 
 
 def stop(app):
@@ -237,33 +224,35 @@ def stop(app):
     tl.stop(app)
 
 
-def update_item(app):
-    """The first menu item, with the menu that keeps it alive."""
-    m = bambu_cam.QMenu()
-    app.fill_menu(m)
-    return m, m.actions()[0]
+def update_row(app):
+    """The row of the update in the tray menu. Only the row of a lost connection can be above it."""
+    return next(row for row in app.menu_rows()[:2] if row and row[0].startswith(("Update", "Downloading")))
 
 
 def top_item(app):
-    """The text of the first menu item, and whether it can be selected."""
-    m, a = update_item(app)
-    return a.text(), a.isEnabled()
+    """Its text, and whether the user can select it."""
+    text, run = update_row(app)
+    return text, run is not None
 
 
 def choose_update(app):
-    m, a = update_item(app)
-    a.trigger()
+    update_row(app)[1]()
 
 
-def item(app, text):
-    m = bambu_cam.QMenu()
-    app.fill_menu(m)
-    return m, next(a for a in m.actions() if a.text() == text)
+def page(app):
+    """(title, buttons) of the open update page."""
+    pane = app.widget.page.pane
+    check(isinstance(pane, bambu_cam.UpdatePane), f"no update page: {pane}")
+    check(not tl.no_keyboard(app.widget.page), f"controls without keyboard or name: {tl.no_keyboard(app.widget.page)}")
+    return pane.heading.text(), [b.text() for b in buttons(pane)]
 
 
-def choose(app, text):
-    m, a = item(app, text)
-    a.trigger()
+def buttons(pane):
+    return [pane.actions.itemAt(i).widget() for i in range(1, pane.actions.count())]
+
+
+def press(app, text):
+    next(b for b in buttons(app.widget.page.pane) if b.text() == text).click()
 
 
 def report(app, state):
@@ -271,49 +260,47 @@ def report(app, state):
 
 
 def test_no_version():
-    app, _ = start(version=None)
+    app = start(version=None)
     pause(0.3)
-    m = bambu_cam.QMenu()
-    app.fill_menu(m)
-    texts = [a.text() for a in m.actions()]
-    check(not any("pdate" in t for t in texts), f"update items with no version: {texts}")
+    program = tl.settings(app, "program")
+    check(not hasattr(program, "auto") and not any("pdate" in row[0] for row in app.menu_rows() if row),
+          "the update settings with no version")
     check(app.checker is None, "a check with no version")
     stop(app)
 
 
 def test_app():
     Handler.release, Handler.status, Handler.body, Handler.requests = release_json(), 200, INSTALLER, []
-    app, ask = start()
+    app = start()
     wait("start check", lambda: app.updates.state == "available")
-    check(app.messages == [("Bambu Cam 1.12.0 is available", "Select Update to 1.12.0… in the menu.")],
+    check(app.messages == [("Bambu Cam 1.12.0 is available", "Click to see how to update. It is also in the settings.")],
           f"messages: {app.messages}")
-    m, first = update_item(app)
-    check(first.text() == "Update to 1.12.0…" and first.isEnabled(), f"first item: {first.text()}")
+    check(top_item(app) == ("Update to 1.12.0…", True), f"first item: {top_item(app)}")
     check(app.widget.status is not None, "no status connection while an update is offered")
 
-    # a print runs: Enter waits for its end, and the video is saved first
+    # a print runs: the main answer waits for its end, and the video is saved first
     report(app, "RUNNING")
-    first.trigger()
-    check(ask.asked[-1][1:] == (["After this print", "Update now"], "After this print"), f"asked: {ask.asked}")
+    choose_update(app)
+    check(page(app) == ("Update to 1.12.0?", ["Back", "Update now", "After this print"]), f"page: {page(app)}")
+    press(app, "After this print")
     check(app.updates.state == "waiting" and len(Handler.requests) == 1, "the update did not wait")
+    check(page(app)[0] == "Bambu Cam 1.12.0 installs after this print", f"page: {page(app)}")
     check(top_item(app) == ("Update to 1.12.0 after this print…", True), "no waiting item")
 
-    # the notification click opens the waiting choice; cancel brings the item back
-    ask.answers = ["Cancel the waiting update"]
+    # the notification click opens the page of the waiting update; cancel offers the update again
+    app.close_settings()
     app.tray.messageClicked.emit()
-    check(ask.asked[-1][0] == "Bambu Cam 1.12.0 installs after this print.", f"asked: {ask.asked[-1]}")
+    check(page(app)[1] == ["Back", "Cancel the update", "Update now"], f"page: {page(app)}")
+    press(app, "Cancel the update")
     check(app.updates.state == "available", "cancel did not end the wait")
-    ask.answers = ["After this print"]
-    choose_update(app)
-    check(app.updates.state == "waiting", "no wait after the second choice")
+    check(isinstance(app.widget.page.pane, bambu_cam.ProgramPane), "cancel left the page open")
 
-    # Esc on the print warning changes nothing
-    app.updates.state = "available"
-    ask.answers = ["Esc"]
+    # Esc on the page changes nothing
     choose_update(app)
-    check(app.updates.state == "available", "Esc on the print warning changed the state")
-    ask.answers = ["After this print"]
+    app.widget.page.leave()
+    check(app.updates.state == "available", "Esc on the page changed the state")
     choose_update(app)
+    press(app, "After this print")
 
     app.savers.add("a video")  # the print ends; its video is not saved yet
     report(app, "FINISH")
@@ -322,14 +309,15 @@ def test_app():
     app.savers.clear()
     app.follow()
     check(app.updates.state == "downloading", "the download did not start after the print")
+    check(page(app) == ("Downloading 1.12.0", ["Done"]), f"the open page did not follow: {page(app)}")
     check(app.messages[-1] == ("Downloading Bambu Cam 1.12.0", "It installs when the download is done."),
           f"messages: {app.messages}")
     text, enabled = top_item(app)
     check(text.startswith("Downloading 1.12.0…") and not enabled, f"the item during the download: {text}")
+    app.close_settings()
     app.tray.messageClicked.emit()  # a click on the download message does nothing
-    asked = len(ask.asked)
+    check(app.widget.page is None, "a page after the click on the download message")
     wait("install", lambda: app.updates.state == "installing")
-    check(len(ask.asked) == asked, "a question after the click on the download message")
     check(Path(app.installer).read_bytes() == INSTALLER and app.quitting, "no install after the download")
 
     # the user takes the quit back: no installer runs at a later quit
@@ -338,64 +326,58 @@ def test_app():
     check(app.installer is None and not folder.exists() and app.updates.state == "available",
           "show() kept the installer")
 
-    # a newer release: its notification asks first; a print that starts during the download gets
-    # the warning before the installer runs
+    # a newer release: its notification opens the page; a print that starts during the download
+    # makes the update wait before the installer runs
     report(app, "IDLE")
     Handler.release = release_json(tag="v1.13.0")
     app.check_updates()
     wait("check", lambda: app.messages[-1][0] == "Bambu Cam 1.13.0 is available")
-    ask.answers = ["Update", "After this print"]
     app.tray.messageClicked.emit()
-    check(ask.asked[-1][0] == "Update Bambu Cam to 1.13.0?", f"asked: {ask.asked[-1]}")
+    check(page(app) == ("Update to 1.13.0?", ["Later", "Update"]), f"page: {page(app)}")
+    press(app, "Update")
     report(app, "RUNNING")
     wait("print check", lambda: app.updates.state == "waiting" and app.downloader is None)
-    check(ask.asked[-1][0].startswith("A print is running."), f"asked: {ask.asked[-1]}")
+    check(app.messages[-1][0] == "Bambu Cam 1.13.0 waits for your print", f"messages: {app.messages[-1]}")
     check(app.installer is None and not app.quitting, "the installer ran during a print")
 
-    # a failed download tells the user, and a click opens the release page
+    # Update now during a print: the user accepted it, so the install does not wait
+    app.widget.page.pane.refresh()
+    press(app, "Update now")
+    wait("install during a print", lambda: app.updates.state == "installing")
+    app.show()
     report(app, "IDLE")
+
+    # a failed download: its page says so, and a click on the notification opens the release page
     Handler.body = b"bad"
-    app.updates.state = "available"
-    ask.answers = ["Update"]
     opened = []
     bambu_cam.QDesktopServices.openUrl = lambda url: opened.append(url.toString())
-    app.tray.messageClicked.emit()
+    choose_update(app)
+    press(app, "Update")
     wait("failure", lambda: app.updates.state == "available" and app.messages[-1][0] == "Update failed")
+    pane = app.widget.page.pane
+    check(page(app) == ("Update failed", ["Release page", "Try again"]) and pane.red.said, f"page: {page(app)}")
     app.tray.messageClicked.emit()
-    check(opened == ["https://github.com/98kb/bambu-cam/releases/tag/v1.13.0"], f"opened: {opened}")
-
-    # the print ends while the waiting question is open: the answer does not apply to the download
-    report(app, "RUNNING")
-    ask.answers = ["After this print"]
-    choose_update(app)
-
-    def print_ends():
-        report(app, "FINISH")
-        return "Cancel the waiting update"
-
-    ask.answers = [print_ends]
-    choose_update(app)
-    check(app.updates.state == "downloading", f"a late answer changed the download: {app.updates.state}")
-    wait("failure", lambda: app.downloader is None)
-
-    # the manual check reports in a dialog, also with the toggle off
-    m, toggle = item(app, "Check for updates automatically")
-    check(toggle.isChecked(), "the automatic check is off at the first start")
-    toggle.trigger()
-    Handler.release = release_json(tag="v1.11.0")
+    press(app, "Release page")
+    check(opened == ["https://github.com/98kb/bambu-cam/releases/tag/v1.13.0"] * 2, f"opened: {opened}")
     Handler.body = INSTALLER
-    choose(app, "Check for updates now")
-    wait("manual check", lambda: ask.asked[-1][0] == "You have the latest version (1.11.0)")
-    Handler.status = 500
-    choose(app, "Check for updates now")
-    wait("failed check", lambda: ask.asked[-1][0] == "Could not check for updates")
-    Handler.status = 200
+
+    # the manual check answers in its place, also with the automatic check off
+    program = tl.settings(app, "program")
+    check(program.auto.isChecked(), "the automatic check is off at the first start")
+    program.auto.click()
+    for status, tag, wanted in ((200, "v1.11.0", "You have the latest version (1.11.0)."),
+                                (500, "v1.11.0", "Could not check for updates. Try again later."),
+                                (200, "v1.13.0", "Bambu Cam 1.13.0 is available.")):
+        Handler.status, Handler.release = status, release_json(tag=tag)
+        program.check_button.click()
+        check(program.version.said == "Checking…", program.version.said)
+        wait(wanted, lambda: program.version.said == wanted)
+    check(program.update_button.isVisible() and program.shown_strips == [], "the update shows twice, or not at all")
     stop(app)
 
-    app, ask = start()
+    app = start()
     pause(0.5)
-    m, toggle = item(app, "Check for updates automatically")
-    check(not toggle.isChecked() and app.checker is None, "the toggle is lost after a restart")
+    check(not tl.settings(app, "program").auto.isChecked() and app.checker is None, "the choice is lost after a restart")
     stop(app)
 
 
@@ -403,20 +385,18 @@ def test_linux():
     Handler.release, Handler.status, Handler.requests = release_json(), 200, []
     bambu_cam.QSettings("bambu-cam", "widget").setValue("update/auto", True)
     bambu_cam.QSettings("bambu-cam", "widget").setValue("update/notified", "")
-    app, ask = start()
+    app = start()
     app.installs = False
     wait("start check", lambda: app.updates.state == "available")
-    check(app.messages[-1] == ("Bambu Cam 1.12.0 is available", "Run sudo apt update && sudo apt upgrade."),
-          f"messages: {app.messages}")
     report(app, "RUNNING")
-    choose_update(app)
-    window = app.apt_window
-    check(window.isVisible() and window.command.text() == "sudo apt update && sudo apt upgrade", "no apt window")
-    window.copy.click()
-    check(bambu_cam.QApplication.clipboard().text() == "sudo apt update && sudo apt upgrade", "Copy")
-    check(ask.asked == [] and app.updates.state == "available" and len(Handler.requests) == 1,
-          "Linux downloads or asks")
-    window.close()
+    app.tray.messageClicked.emit()
+    pane = app.widget.page.pane
+    check(page(app) == ("Bambu Cam 1.12.0 is available", ["Back"]), f"page: {page(app)}")
+    check(pane.command.isVisible() and pane.command.text() == "sudo apt update && sudo apt upgrade", "no command")
+    pane.copy.click()
+    check(bambu_cam.QApplication.clipboard().text() == "sudo apt update && sudo apt upgrade"
+          and pane.copy.text() == "Copied", "Copy")
+    check(app.updates.state == "available" and len(Handler.requests) == 1, "Linux downloads")
     stop(app)
 
 
@@ -429,14 +409,16 @@ def test_live():
     check(path and not error, f"live download of {release.version}: {error}")
     print("live:", release.version, path, flush=True)
 
+
 def test_quit():
     """A quit during a download stops it and leaves no file."""
     Handler.release, Handler.status, Handler.body, Handler.slow = release_json(), 200, INSTALLER, True
     before = set(Path(bambu_cam.tempfile.gettempdir()).glob("bambu-cam-update-*"))
-    app, ask = start()
+    app = start()
     app.check_updates()  # test_app turned the automatic check off
     wait("check", lambda: app.updates.state == "available")
     choose_update(app)
+    press(app, "Update")
     check(app.updates.state == "downloading", "no download")
     downloader = app.downloader
     stop(app)
