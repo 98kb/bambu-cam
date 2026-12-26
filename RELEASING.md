@@ -31,8 +31,10 @@ Done when the run succeeded with `headSha` equal to `$C`, `dpkg-deb -f $OUT/bamb
 Start from the notes of the previous release (`gh release view --json body -q .body`). Update what is new, the version, the list of what is not tested, and the SHA-256 block.
 
 ```sh
-gh release create v$V --draft --target $C --title "Bambu Cam $V" --notes-file notes.md $OUT/*
+gh release create v$V --draft --target $C --title "Bambu Cam $V beta" --notes-file notes.md $OUT/*
 ```
+
+The title ends with "beta", because Bambu Cam is beta software. The word is only in the title: the release stays a normal release, not a pre-release.
 
 Done when the draft has the four files, and the digests of the installer and the package equal the SHA-256 block. Show the draft to the owner, together with the pictures of the app from Windows Server: the artifact `app-pictures` of the run in step 1. If nobody tested on Windows 10 and 11, the notes say so.
 

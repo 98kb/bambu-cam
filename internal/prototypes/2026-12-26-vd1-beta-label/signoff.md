@@ -32,7 +32,7 @@ Not tested: real touch (the emulator did not report a touch pointer), Qt, Window
 
 ## Proposed changes outside this directory
 
-The owner answered "accept all changes" on 2026-12-26. None of them is made yet.
+The owner answered "accept all changes" on 2026-12-26. All five are made.
 
 - [accepted] DESIGN.md, Colors: the tape colour, `#e8dcc0`, is also for the beta tag in the app and in the README, and not only for the website papers.
 - [accepted] DESIGN.md, Components: a beta tag. "Beta" on tape after the name, regular 12 px, 2 px corners, quieter than the name. 18 px high in the app, flat. 20 px high on the website, turned by −1°, and dark tape with light text when the chamber light is off.
