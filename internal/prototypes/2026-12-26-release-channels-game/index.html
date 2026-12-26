@@ -7,6 +7,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app/desktop.css"><link rel="stylesheet" href="app/look.css"><link rel="stylesheet" href="app/camera.css"><link rel="stylesheet" href="app/setup.css"><link rel="stylesheet" href="app/settings.css"><link rel="stylesheet" href="app/around.css"><link rel="stylesheet" href="app/agent.css">
 <link rel="stylesheet" href="channels.css">
+<link rel="stylesheet" href="beta.css">
 <style>
   * { box-sizing: border-box; } html, body { height: 100%; }
   body { margin: 0; display: grid; grid-template-rows: auto 1fr; background: #fff; color: #1c2124; font: 14px/1.35 system-ui, sans-serif; }
@@ -20,9 +21,10 @@
 <div class="bar"><h1>Release channels game</h1><nav class="tabs" aria-label="Surfaces"></nav></div>
 <main></main>
 <script type="module">
-import { show, none, SURFACES } from "./channels.js";
-// The labels that the decisions of the plan signed off. None yet: the game shows the product of today.
-const label = none;
+import { show, SURFACES } from "./channels.js";
+import { beta } from "./beta.js";
+// VD1 signed off the beta tag (beta.js, beta.css).
+const label = beta;
 const q = new URLSearchParams(location.search), what = SURFACES.some(([k]) => k === q.get("s")) ? q.get("s") : "app";
 document.querySelector(".tabs").innerHTML = SURFACES.map(([k, l]) => `<a href="?s=${k}" ${k === what ? 'aria-current="page"' : ""}>${l}</a>`).join("");
 window.desk = await show(document.querySelector("main"), label, what);
