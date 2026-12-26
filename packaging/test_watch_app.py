@@ -344,6 +344,7 @@ def test_app():
     wait("the failure", lambda: app.watch.failure)
     app.set_alerts(True)
     wait("the print in both rules", lambda: app.alerts.active)
+    app.on_tick()  # each second, the watcher learns if Print alerts tells about a lost contact
     app.messages.clear()
     bambu_cam.SILENCE_LIMIT, limit = 1, bambu_cam.SILENCE_LIMIT
     printer.silent = True
