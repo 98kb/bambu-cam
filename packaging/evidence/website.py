@@ -51,6 +51,18 @@ with sync_playwright() as p:
             if heading.count():
                 heading.first.evaluate(CENTRE)
                 still(place)
+                if place == "3-light":
+                    page.locator("[data-do=light]").click()
+                    still("3-light-used")
         page.evaluate('scrollTo({top: 1e6, behavior: "instant"})')
         still("7-end")
+        # with motion: the light in the bulb at the start, the middle and the top of its pulse, close up
+        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=4)
+        page.route(re.compile(r"print\.(webm|mp4)$"), lambda route: route.abort())
+        page.goto(f"http://127.0.0.1:{server.server_port}/")
+        page.locator("h2").filter(has_text=PLACES["3-light"]).evaluate(CENTRE)
+        page.wait_for_timeout(1000)
+        for ms in (0, 250, 500):
+            page.evaluate("""ms => { for (const a of document.getAnimations()) if (a.animationName === "lamp") { a.pause(); a.currentTime = ms; } }""", ms)
+            page.locator(".tools").screenshot(path=OUT / f"{name}-3-light-pulse-{ms:03}ms.png")
     browser.close()
