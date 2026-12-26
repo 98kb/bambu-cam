@@ -7,6 +7,7 @@ colors:
   on-now: "#1f0e03"
   alert: "#b3170e"
   on-alert: "#ffffff"
+  tape: "#e8dcc0"
   glass: "#0c0f10b3"
   track: "#0c0f10cc"
   outline: "#0c0f10"
@@ -86,7 +87,7 @@ components:
 
 # Design System: Bambu Cam
 
-These rules come from seven sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`, the desktop around the window, `internal/prototypes/2026-12-25-vd5-desktop/signoff.md`, the website, `internal/prototypes/2026-12-25-vd6-website/signoff.md`, and the agent connection, `internal/prototypes/2026-12-26-vd1-agent-connection/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
+These rules come from eight sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`, the desktop around the window, `internal/prototypes/2026-12-25-vd5-desktop/signoff.md`, the website, `internal/prototypes/2026-12-25-vd6-website/signoff.md`, the agent connection, `internal/prototypes/2026-12-26-vd1-agent-connection/signoff.md`, and the beta label, `internal/prototypes/2026-12-26-vd1-beta-label/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
 
 ## Overview
 
@@ -100,10 +101,11 @@ The picture is always the main thing. At rest, the camera window shows one small
 
 ## Colors
 
-Neutral greys, one orange and one red.
+Neutral greys, one orange, one red and the colour of masking tape.
 
 - **Orange (`now`)** means "this is happening now, or do this next": the live light, the progress tip, the print head, the top layer of the app and tray icons, and the main button. Use it for nothing else. There is one main button on a page. The website has its own exceptions, under **Website**.
 - **Red (`alert`)** is only for a possible failure or an error. Always put words with it.
+- **Tape (`tape`)** is the masking tape on the website papers, and the beta tag in the app, on the website and in the README. It is not a state, so it never means "now" or a failure. Put `ink-light` text on it.
 - **Glass, track and outline** lie on the camera picture. They are the same on a light and a dark desktop.
 - **Sheet, ink, soft, well and edge** are for forms and settings. The app uses only the dark set. The light set is for the website.
 - Put dark text (`on-now`) on orange, never white: white does not have enough contrast.
@@ -168,6 +170,14 @@ It shows only while an agent session keeps the agent connection open. It does no
 - A `>_` prompt icon, 13 px, at the end of the state tag, at rest and on hover. While **Camera pictures** is on, an eye icon follows it.
 - When the window has no picture, the state tag is not there, so the sign has its own small tag at top left.
 - It does not move, and it has no colour. Its name and tooltip are "An agent is connected", and "It can see the camera pictures" is added while pictures are on.
+
+### Beta tag
+It says that Bambu Cam is beta software. It is a label only: the app works the same with it.
+
+- The word "Beta" on a piece of tape (`tape`), with `ink-light` text, B612 regular 12 px, 6 px at the sides and 2 px corners. It follows the name, and it is quieter than the name: smaller, not bold and low in colour.
+- **App:** at the right of the title of the **Bambu Cam** page, 8 px after it, 18 px high and centred on the title. It lies flat. It is not in the camera window, the tray or a notification.
+- **Website:** in the header, in the link with the name, after "Bambu Cam". It is 20 px high and turned by −1 degree, as the papers are. When the chamber light is off, the tape is `#6f6a5c` and the text is `#eef1f2`.
+- **README:** a 40 by 20 px badge, `.github/readme/beta.svg`, at the start of the line that says what the app is. Its alternative text is "Beta". GitHub cannot load B612 into an image, so its letters are Verdana.
 
 ### Live light
 An orange square with a 1 px `outline` line around it when the picture is live. A white outline when there is no connection.
@@ -261,6 +271,7 @@ One name for each thing, in the window, menus, notifications and website.
 | camera window | widget |
 | Agent connection, Camera pictures (the settings) | |
 | Agent connected, 2 agents connected | Agent reading |
+| Beta (the tag), and "Bambu Cam 1.15.0 beta" (a release title) | BETA, Preview |
 
 Write plain, short sentences. A button names its action. On the website, each title below the page title says what the app does, without a slogan. An error says what went wrong, and what to do next.
 
