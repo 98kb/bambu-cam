@@ -119,6 +119,11 @@ def test_agent_page():
           and page.pictures_words.said == "Turn on the agent connection first.", "off by default")
     page.connection.click()
     check(app.agent_on and page.state.said == "On. No agent is connected." and page.pictures.isEnabled(), "on")
+    check(page.pictures_words.said == "Agents get pictures and videos only with this on.",
+          f"pictures go only with Camera pictures on: {page.pictures_words.said}")
+    note = " ".join(w.text() for w in page.findChildren(bambu_cam.Words))
+    check("AI provider" in note and all(s in note for s in ("access code", "the camera", "the videos")),
+          f"what leaves the computer, and what read-only does not cover: {note}")
     page.pictures.click()
     check(app.agent_pictures and page.pictures.isChecked(), "pictures on")
     app.on_agent_sessions(1)

@@ -5373,8 +5373,8 @@ class AgentPane(Pane):
         self.pictures_words = indented("")
         self.group(self.pictures, self.pictures_words, gap=0)
         self.group(Words("What an agent reads goes to its AI provider, off this computer. Read-only is only for this "
-                         "connection: the agent's own permissions decide what else it opens, such as the settings file "
-                         "with the access code.", "small", "soft-dark"))
+                         "connection: the agent's permissions decide if it opens the settings file with the access "
+                         "code, the camera or the videos.", "small", "soft-dark"))
         self.add_done()
 
     def set_agent(self, on):
@@ -5393,7 +5393,7 @@ class AgentPane(Pane):
                        else f"On. {agent_sign_words(n, False)}.")
         self.pictures.setEnabled(a.agent_on)
         self.pictures.setChecked(a.agent_pictures)
-        self.pictures_words.say("Agents also see the camera picture and the videos." if a.agent_on
+        self.pictures_words.say("Agents get pictures and videos only with this on." if a.agent_on
                                 else "Turn on the agent connection first.")
 
 
