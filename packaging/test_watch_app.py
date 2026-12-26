@@ -150,6 +150,7 @@ def test_detector_view():
         d.interval.setCurrentIndex(0)
         d.interval.activated.emit(0)
         d.go.click()
+        check("0%" in d.message.said and "stops if you leave" in d.message.said, d.message.said)
         wait("the failed download", lambda: d.worker is None)
         check((d.red.said, d.message.said) == ("The detector is not installed.", "The disk is full.") and s.open,
               f"{d.red.said} {d.message.said}")

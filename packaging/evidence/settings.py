@@ -16,6 +16,9 @@ if OLD:
     show_menu("3-alerts", old_menu(app))
     show_window("5-watcher-detector", bambu_cam.WatcherDialog(bambu_cam.load_watcher()))
     show_window("6-watcher-own-model", bambu_cam.WatcherDialog(own))
+    loading = bambu_cam.WatcherDialog(bambu_cam.load_watcher())
+    loading.set_busy("Downloading… 40%")
+    show_window("13-watcher-download", loading)
     app.updates.checked(release)
     app.installs, names = True, iter(("8-update", "9-update-during-a-print"))
     bambu_cam.QMessageBox.exec = lambda box: show_window(next(names), box) or 0
@@ -54,6 +57,12 @@ class Asked:
 pane.worker = Asked()
 pane.on_tested(bambu_cam.Unconfirmed("models.example.com"))
 grab("7-watcher-consent", w.geometry())
+app.close_settings()
+app.watcher = bambu_cam.load_watcher()
+pane = still("13-watcher-download", "alerts", "watcher")
+pane.start(bambu_cam.QThread(), "")
+pane.on_progress(40)
+grab("13-watcher-download", w.geometry())
 app.close_settings()
 app.updates.checked(release)
 app.installs = True

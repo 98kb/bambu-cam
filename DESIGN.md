@@ -53,9 +53,9 @@ rounded:
 spacing:
   inset: "8px"
   tag: "9px"
-  field-gap: "13px"
-  section: "18px"
-  sheet: "22px"
+  field-gap: "10px"
+  section: "14px"
+  sheet: "16px"
 components:
   tag:
     backgroundColor: "{colors.glass}"
@@ -132,7 +132,7 @@ B612 is a typeface made for cockpit screens. It stays clear at small sizes. Use 
 - The settings are 480 by 348 px, in the place of the camera window. On the left are the small camera picture, the list of pages, **Printer settings…** and **Quit Bambu Cam**. On the right is one page. This page is small, so its fields are 28 px high.
 - An update has a page in the settings, under **Bambu Cam**. The questions, the download, a failure and the Linux command are all there. Do not open another window or a message box.
 - The camera window has no right-click menu. A right-click, the Menu key or Shift+F10 opens the settings.
-- Leave 13 px between fields, 18 px between groups, and 22 px at the sides of the sheet.
+- The pages are small. Leave 10 px between fields, 14 px between groups, and 16 px at the sides of a page (14 px at the right of the settings). Parts of one group are 5 or 6 px apart.
 - Do not divide a sheet with lines or boxes.
 
 ## Elevation & Depth

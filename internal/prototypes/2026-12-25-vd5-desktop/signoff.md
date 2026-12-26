@@ -44,6 +44,7 @@ The owner answered "In the layers, accept all" to the question for a verdict on 
 - Timelapse plan, R19: the red dot, the amber dot and *Capturing timelapse*. Red is only for a failure now. The orange layer and "Timelapse is running" replace them.
 - Update plan, R4, R11, R17 and R19, and KTD11: message windows with these questions. The page has the same answers.
 - Update plan, KD6: a menu click does not ask first. It opens the page now.
+- Print alerts plan, KTD5: the title of a print alert is the print name, and the body is the event. The state is the title now, and the print name is the text, so a long print name cannot hide the state.
 
 The reason for all of them is the choice of this direction and the colour rules of VD1.
 
