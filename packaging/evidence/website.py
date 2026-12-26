@@ -19,9 +19,9 @@ except ImportError:
 OUT = Path(os.environ["EVIDENCE_OUT"]).resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 # the headings of the old page and of the new one
-PLACES = {"2-details": "Point at it to see|Still printing", "3-light": "Switch the chamber light|Lights off",
-          "4-timelapse": "Get a timelapse|Every print becomes", "5-alerts": "It tells you when", "6-install": "Install it",
-          "8-network": "It stays on your own|Everything stays"}
+PLACES = {"2-details": "Point at it to see|See how far", "3-light": "Switch the chamber light",
+          "4-timelapse": "Get a timelapse|A timelapse of each", "5-alerts": "It tells you when", "6-install": "Install it",
+          "8-network": "It stays on your own|You need no cloud"}
 CENTRE = """heading => {
   const part = heading.closest("section"), r = part.getBoundingClientRect();
   scrollTo({top: r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2), behavior: "instant"});

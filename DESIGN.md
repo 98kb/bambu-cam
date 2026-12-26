@@ -250,7 +250,7 @@ One name for each thing, in the window, menus, notifications and website.
 | Chamber light | Lamp |
 | camera window | widget |
 
-Write plain, short sentences. A button names its action. An error says what went wrong, and what to do next.
+Write plain, short sentences. A button names its action. On the website, each title below the page title says what the app does, without a slogan. An error says what went wrong, and what to do next.
 
 ## Do's and Don'ts
 

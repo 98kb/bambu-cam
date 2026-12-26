@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  A small live camera window for Bambu Lab printers. It stays on top of whatever you are doing.<br>
+  A small live camera window for Bambu Lab printers. It stays on top of your other windows.<br>
   <a href="https://bambu-cam.98kb.dev/"><b>Try the demo</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#use">Use</a> ·

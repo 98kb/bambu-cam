@@ -46,6 +46,10 @@ The owner answered "accept all" to the question for a verdict on each surface.
 - In the demo, the mouse wheel scrolls the page and does not change the size. The text says that it does in the app.
 - The name of the manufacturer is blurred in the pictures that the website uses, because the site must not look official.
 
+## Changed after the sign-off
+
+On 2026-12-26 the owner asked for no slop in the words of the website. The titles that were slogans now say what the app does. This replaces the four new titles above, "It tells you when a print needs you", "It stays on your own network" and "Put your next print in view." The page title "Stop walking to the printer." stays.
+
 ## Reversed rules
 
 - VD1: orange is only for "now" or the main action, and a page has one main button. On the website, orange is also the filament and the printed footer, and the download buttons are there twice. The reason is the choice of this direction and the contrast that the owner wants in the footer.
