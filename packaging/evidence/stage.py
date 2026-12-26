@@ -5,6 +5,7 @@ one under the same names, so that evidence.py can put them side by side.
 Import it first, in a checkout of the app. Without evidence.py, a recipe draws on the screen of
 now: EVIDENCE_OUT=<folder> python packaging/evidence/<recipe>.py
 """
+import ctypes
 import os
 import sys
 import tempfile
@@ -125,4 +126,7 @@ def show_window(name, window):
 
 def end():
     """Leave without the threads and timers of the app."""
+    if sys.platform == "win32":  # os._exit still unloads Qt there, which can abort while a thread runs
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.TerminateProcess(ctypes.c_void_p(-1), 0)  # -1 is this process
     os._exit(0)

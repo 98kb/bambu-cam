@@ -49,7 +49,7 @@ pane = still("6-watcher-own-model", "alerts", "watcher")
 
 
 class Asked:
-    """The model server is on the internet, and nobody allowed it yet."""
+    """A test of the model that is over: its server is on the internet, and nobody allowed it yet."""
     def wait(self):
         pass
 
@@ -60,9 +60,11 @@ grab("7-watcher-consent", w.geometry())
 app.close_settings()
 app.watcher = bambu_cam.load_watcher()
 pane = still("13-watcher-download", "alerts", "watcher")
-pane.start(bambu_cam.QThread(), "")
+pane.worker = Asked()  # it stands for the download too
+pane.sync()
 pane.on_progress(40)
 grab("13-watcher-download", w.geometry())
+pane.worker = None
 app.close_settings()
 app.updates.checked(release)
 app.installs = True
