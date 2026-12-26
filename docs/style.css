@@ -197,8 +197,11 @@ footer.waits { position: sticky; bottom: 0; }
 .tools { gap: 0; padding: 0; overflow: hidden; }
 .tools button { display: grid; place-items: center; width: 28px; height: 24px; color: var(--on-picture-soft); }
 .tools button:hover { background: #ffffff33; color: #fff; }
-/* the text beside the demo says "the bulb". The ring goes while a button has the keyboard focus, which has the same ring */
-.cam.point:not(:has(:focus-visible)) [data-do=light] { outline: 2px solid #fff; outline-offset: -2px; border-radius: 2px; color: #fff; }
+/* the text beside the demo says "the bulb", so orange light pulses inside its outline until the visitor uses it */
+.cam.point [data-do=light] { color: #fff; }
+.cam.point [data-do=light] .body { fill: url(#lit); }
+@media (prefers-reduced-motion: no-preference) { .cam.point [data-do=light] .body { animation: lamp .5s ease-in-out infinite alternate; } }
+@keyframes lamp { from { fill-opacity: 0; } }
 
 .bar { position: absolute; inset: auto 0 0; height: 5px; background: var(--track); transition: height .14s ease-out; }
 .cam:is(:hover, :focus-visible, :has(:focus-visible), .keep) .bar { height: 11px; }
