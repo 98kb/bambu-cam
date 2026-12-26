@@ -2162,8 +2162,8 @@ CHANNELS = (("Stable", "stable"), ("Nightly", "nightly"))
 NIGHTLY_KEY = "/etc/apt/keyrings/bambu-cam-nightly.gpg"
 NIGHTLY_ADD = (f"sudo wget -qO {NIGHTLY_KEY} https://bambu-cam.98kb.dev/bambu-cam-nightly.gpg"
                f' && echo "deb [arch=amd64 signed-by={NIGHTLY_KEY}] https://github.com/98kb/bambu-cam/releases/download/nightly /"'
-               f" | sudo tee {NIGHTLY_SOURCE} && sudo apt update && sudo apt upgrade")
-NIGHTLY_REMOVE = f"sudo rm {NIGHTLY_SOURCE} {NIGHTLY_KEY} && sudo apt update"
+               f" | sudo tee {NIGHTLY_SOURCE.as_posix()} && sudo apt update && sudo apt upgrade")
+NIGHTLY_REMOVE = f"sudo rm {NIGHTLY_SOURCE.as_posix()} {NIGHTLY_KEY} && sudo apt update"
 RELEASES_PAGE = "https://github.com/98kb/bambu-cam/releases"
 INSTALLER = "bambu-cam-setup.exe"  # the name in every release (RELEASING.md)
 APT_COMMAND = "sudo apt update && sudo apt upgrade"
