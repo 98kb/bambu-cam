@@ -2345,9 +2345,10 @@ class Downloader(QThread):
         folder = Path(tempfile.mkdtemp(prefix="bambu-cam-update-"))
         try:
             if nightly(self.release.version):  # its files change each night under the same names
-                self.release = read_release(NIGHTLY_URL)
-                if self.release is None:
+                build = read_release(NIGHTLY_URL)
+                if build is None:
                     raise ValueError("The nightly build is not available now.")
+                self.release = build
             digest = installer_digest(self.release.notes)
             if not digest:
                 raise ValueError("The release notes give no SHA-256 for the installer.")
@@ -4422,8 +4423,10 @@ class App:
         self.widget.settings.setValue("update/channel", channel)
         self.channel = channel
         u = self.updates
-        if channel == "stable" and u.state == "available" and nightly(u.release.version):
+        if channel == "stable" and u.state in ("available", "waiting") and nightly(u.release.version):
             u.release, u.state, u.failed = None, "none", False
+            if self.checked == "new":
+                self.checked = ""
         if self.auto_check:
             self.check_updates()
         self.refresh()

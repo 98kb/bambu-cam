@@ -239,6 +239,11 @@ def test_nightly_download():
     Handler.nightly = None
     path, error = run(bambu_cam.Downloader(bambu_cam.release_from_json(nightly_json())))
     check(path == "" and error, "a nightly build that is gone gives an installer")
+    Handler.nightly = nightly_json(name="Bambu Cam")  # a release whose title gives no version
+    loader = bambu_cam.Downloader(bambu_cam.release_from_json(nightly_json()))
+    path, error = run(loader)
+    check(path == "" and error and loader.release, f"a nightly build with no version: {loader.release}, {error}")
+    Handler.nightly = None
 
 
 def test_download():
@@ -522,6 +527,18 @@ def test_channel():
     check(app.updates.state == "none" and app.updates.release is None, "the nightly build is still offered")
     wait("the check after the change", lambda: app.checker is None and Handler.requests)
     check(paths() == ["/latest"] and app.updates.state == "none", f"stable after nightly: {paths()}")
+    app.set_channel("nightly")
+    wait("the nightly build", lambda: app.updates.state == "available")
+    app.updates.state = "waiting"  # a nightly build that waits for the print goes too
+    app.set_channel("stable")
+    check(app.updates.state == "none" and app.updates.release is None, "a waiting nightly build is still offered")
+    wait("the check after the change", lambda: app.checker is None)
+    app.set_channel("nightly")
+    wait("the nightly build", lambda: app.updates.state == "available")
+    app.checked = "new"  # Check now found it
+    app.set_channel("stable")
+    check(app.checked == "", f"the words still say a new build: {app.checked}")
+    wait("the check after the change", lambda: app.checker is None)
     app.set_channel("nightly")
     wait("the nightly build", lambda: app.updates.state == "available")
     app.updates.state = "downloading"  # a download that has started goes on
