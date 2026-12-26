@@ -15,10 +15,10 @@ execution: code
 - **Objective:** A Bambu Cam user can give a model file to an AI agent on the same computer and get it ready to print with their own profiles, then let the agent watch the print and tell them only when something needs attention, while the user presses Print and decides every printer action.
 - **Means:** a skill file that leads the dialogue and the watch, and one helper script for the steps that must be exact: find profiles, merge them, slice, name and open the file (KTD1, KTD2).
 - **Product authority:** this Product Contract (owner-confirmed 2026-12-26). It depends on the agent connection, `internal/plans/2026-12-26-1600-feat-agent-connection-build-plan.md`, section `ce-section: work-relationships`. GUI automation of Bambu Studio and printer control are not active scope. The Product Contract wins on behavior; the KTDs win on mechanism.
-- **Open blockers:** the build waits on the three proofs of R24. Only the owner has the printer. The steps are in Outstanding Questions, "Blocking: R24 proofs".
-- **Stop conditions:** stop and change this plan first when a proof of R24 fails. Stop when a step needs a printer action or GUI automation.
+- **Open blockers:** none. On 2026-12-26 the owner directed the build to assume that the three proofs of R24 pass. They are not run. The steps stay in Outstanding Questions, "R24 proofs", for the device check.
+- **Stop conditions:** change this plan first when a later proof of R24 fails. Stop when a step needs a printer action or GUI automation.
 - **Execution profile:** two pull requests. PR1 ships the skill in the app packages. PR2 tells users about it, and merges only when the release with PR1 is public.
-- **Who finishes:** an agent builds PR1 and PR2. The owner runs the R24 proofs before the build, does the device check after it, and merges.
+- **Who finishes:** an agent builds PR1 and PR2. The owner does the device check, with the R24 proofs, after the build, and merges.
 
 ---
 
@@ -175,7 +175,7 @@ This plan covers the design-to-print agent skill. The list below is the current 
 - How the skill knows that its print started, for R18: KTD8.
 - The website text follows `DESIGN.md` exactly and opens no visual decision: KTD10.
 
-**Blocking: R24 proofs** (owner, before the build)
+**R24 proofs** (assumed to pass by owner direction on 2026-12-26; not run)
 
 Each proof uses the printer and Bambu Studio on Linux. A print can stop while it heats: the proofs need only the job name. An agent session runs the CLI parts with the owner. The owner does each step in the Bambu Studio window and on the printer.
 
@@ -183,7 +183,7 @@ Each proof uses the printer and Bambu Studio on Linux. A print can stop while it
 2. Proof 2, open. With Bambu Studio closed, the owner runs `flatpak run com.bambulab.BambuStudio ~/proof.3mf` (or `bambu-studio ~/proof.3mf` for a native install). Then the owner runs the same command again while Bambu Studio is open. Pass: each time, the file opens in the Preview tab with the sliced result and an active Print plate button, and Bambu Studio does not slice again. Write down what each run does.
 3. Proof 1, job name. The owner presses Print plate, writes down the name that the Print dialog shows, keeps it and sends the print. When the printer shows Preparing, the owner reads the job name in the Bambu Cam window, or asks the agent for `print_status` and reads `job`. Then the owner stops the print on the printer. The owner prints the same file again, changes the name to `proof-2` and reads the job name again. Pass: the first name reaches the printer as the dialog showed it, and the second print shows `proof-2`. Write down each exact name, including any "_plate_1".
 
-Write the results here, with the Bambu Studio version and the install type. A failed proof changes this plan before the build (R24).
+The owner runs these steps in the device check. Write the results here, with the Bambu Studio version and the install type. A failed proof changes this plan (R24).
 
 ### Sources / Research
 
@@ -197,14 +197,14 @@ Write the results here, with the Bambu Studio version and the install type. A fa
 
 ## Planning Contract
 
-Product Contract preservation: Product Contract unchanged. The Outstanding Questions deferred to planning are answered in place.
+Product Contract preservation: changed: R24 — on 2026-12-26 the owner directed the build to assume that the proofs pass, so the build no longer waits on them. The Outstanding Questions deferred to planning are answered in place.
 
 ### Key Technical Decisions
 
 - KTD1. **A skill folder with a skill file and one helper script.** `skills/design-to-print/SKILL.md` leads the dialogue and the watch (F1, F2). `skills/design-to-print/slicer.py` does the steps that must be exact. Chosen over a skill file only, where the agent merges profile JSON by itself: R4 needs an exact merge that a test can prove. Slicing stays out of the app (Key Decision "Slicing stays out of Bambu Cam", R4).
 - KTD2. **The helper is one Python 3 file with the standard library only, and it writes JSON.** It has three commands: `profiles`, `slice` and `open`. Each one writes one JSON object to stdout, with `problem` set to a plain sentence when it fails. The merge follows `inherits` by name through the user presets and then the system presets of the same kind. The parent comes first, the child keys win, and `inherits` is removed. The merged presets go in a hidden `.design-to-print` folder in the folder of the sliced file, and the helper removes it after the slice, because the flatpak cannot see `/tmp`. With the flatpak, a model file outside the home folder gets a `problem` that tells the user to move it into the home folder. Linux desktops have `python3`. On Windows, when neither `py` nor `python` runs, the skill tells the user to install Python 3 from python.org.
 - KTD3. **Profiles come from the Bambu Studio config folder, and the suggestion is the set used last.** The helper looks in `~/.config/BambuStudio`, then `~/.var/app/com.bambulab.BambuStudio/config/BambuStudio` (flatpak), and on Windows `%APPDATA%\BambuStudio`. User presets are in `user/<id>/{machine,process,filament}/`, and system presets are in `system/BBL/`. A printer preset matches when its `printer_model` is "Bambu Lab " plus the `printer` of `print_status`. When the printer is not connected, or its model is not a known Bambu Lab model, the helper lists all printer presets for the user to choose. A process or filament preset matches when its merged `compatible_printers` names the chosen printer preset or a preset in its `inherits` chain. An empty list matches all printers. The suggestion is the set and the plate type that `BambuStudio.conf` selected last, with the reason "you used this set last in Bambu Studio". When that set does not match, the suggestion is the first match by name, and the reason says that. The plate type is part of the choice, because with no plate type the CLI uses Cool Plate (R2, R3).
-- KTD4. **The unique name is the model name plus the date and time.** The form is `<model name> <MMDD-HHMM>`, for example `Bracket 1226-1430`. The sliced 3MF has this name and goes in the folder of the model file. When the file exists, the name gets `-2`, `-3`. A job matches when its name is the unique name, or the unique name plus the plate suffix that proof 1 shows (R7, R12).
+- KTD4. **The unique name is the model name plus the date and time.** The form is `<model name> <MMDD-HHMM>`, for example `Bracket 1226-1430`. The sliced 3MF has this name and goes in the folder of the model file. When the file exists, the name gets `-2`, `-3`. A job matches when its name is the unique name, or the unique name plus `_plate_<N>`, the suffix that Bambu Studio adds by default (R7, R12). Proof 1 confirms the suffix.
 - KTD5. **The app installs the skill folder, and the user links it into the agent.** The deb installs it at `/opt/bambu-cam/skills/design-to-print`, and the Windows installer at `{app}\skills\design-to-print`. For Claude Code the user runs one command. On Linux it is `ln -s /opt/bambu-cam/skills/design-to-print ~/.claude/skills/design-to-print`. On Windows it is `mklink /J "%USERPROFILE%\.claude\skills\design-to-print" "%LOCALAPPDATA%\Programs\Bambu Cam\skills\design-to-print"`. A link is chosen over a copy, so that each app update also updates the skill. A junction needs no administrator rights (R22).
 - KTD6. **The helper opens the file with the Bambu Studio program and the file as its argument.** It finds `bambu-studio` on the PATH, then the flatpak `com.bambulab.BambuStudio`, then `%ProgramFiles%\Bambu Studio\bambu-studio.exe` on Windows. The same program slices. The helper starts it detached. The helper waits 5 seconds after the start. When no program is found, or the program exits with an error in those 5 seconds, the answer gives the file path (R8). Otherwise the answer is ok. Proof 2 shows what a running Bambu Studio does.
 - KTD7. **The skill waits 30 minutes for a print, and checks for alerts every 2 minutes.** While it waits, it reads `print_status` every 30 seconds. After 30 minutes it asks the user whether to keep waiting (R14). While it watches, it reads `print_alerts` every 2 minutes. The watch runs in the foreground of the session. The skill waits with a shell wait that is shorter than the command time limit of the agent, such as `sleep 110` in Claude Code. The user interrupts the wait to ask a question (R17). Bambu Cam's own alerts stay faster (R15).
@@ -246,7 +246,7 @@ sequenceDiagram
 
 ### Assumptions
 
-- The R24 proofs pass. The KTDs that depend on them: KTD2 (proof 3), KTD6 (proof 2), KTD4 (proof 1).
+- The R24 proofs pass: the owner directed this assumption on 2026-12-26. The KTDs that depend on them: KTD2 (proof 3), KTD6 (proof 2), KTD4 (proof 1).
 - The plate type number in `BambuStudio.conf` maps to the names that `--curr-bed-type` takes. The build reads the map in the Bambu Studio source.
 - Claude Code finds a skill through a symbolic link on Linux and a junction on Windows. The device check proves it.
 
@@ -268,7 +268,7 @@ Waits on: PR #26 (the agent connection), merge order only.
 
 - **Goal:** `slicer.py profiles` gives the matching printer, process and filament presets and one suggested set with a reason.
 - **Requirements:** R2, R3, R4
-- **Dependencies:** the R24 proofs
+- **Dependencies:** none
 - **Files:** `skills/design-to-print/slicer.py`, `packaging/test_skill.py`
 - **Approach:** KTD2, KTD3. The input is the printer model name from `print_status`. The output lists user presets first and system presets only when no user preset matches. The merge writes the flattened presets to a temporary folder that the `slice` command uses.
 - **Patterns to follow:** the stand-alone test scripts in `packaging/` with a usage line in the docstring, such as `packaging/test_relay.py`.
@@ -373,7 +373,7 @@ Windows stays "check on the device": the owner chose to assume that it works the
 
 ## Definition of Done
 
-- The R24 proofs passed, and their results are in Outstanding Questions.
+- The R24 proofs are assumed by owner direction. Their results go in Outstanding Questions after the device check.
 - U1 to U4 are in PR1, and the helper tests pass on Linux and in the Windows CI.
 - The owner did the device check on Linux.
 - U5 is in PR2 with base and head stills, and PR2 merges only after the release.
