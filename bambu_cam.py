@@ -5363,10 +5363,9 @@ class AgentPane(Pane):
         self.pictures = CheckBox("Camera pictures", self.set_pictures)
         self.pictures_words = indented("")
         self.group(self.pictures, self.pictures_words, gap=0)
-        self.group(Words("What an agent reads goes to its AI provider, so it leaves this computer. Pictures go only "
-                         "with Camera pictures on. Read-only is only for this connection. The agent's own permissions "
-                         "decide what else it can open, such as the settings file with the access code.",
-                         "small", "soft-dark"))
+        self.group(Words("What an agent reads goes to its AI provider, off this computer. Read-only is only for this "
+                         "connection: the agent's own permissions decide what else it opens, such as the settings file "
+                         "with the access code.", "small", "soft-dark"))
         self.add_done()
 
     def set_agent(self, on):
@@ -5385,7 +5384,7 @@ class AgentPane(Pane):
                        else f"On. {agent_sign_words(n, False)}.")
         self.pictures.setEnabled(a.agent_on)
         self.pictures.setChecked(a.agent_pictures)
-        self.pictures_words.say("Agents can also see the camera picture and the timelapse videos." if a.agent_on
+        self.pictures_words.say("Agents also see the camera picture and the videos." if a.agent_on
                                 else "Turn on the agent connection first.")
 
 
