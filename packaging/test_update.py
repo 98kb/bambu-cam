@@ -56,11 +56,14 @@ def test_nightly_versions():
             same = subprocess.run(["dpkg", "--compare-versions", high, "gt", low]).returncode == 0
             check(same, f"dpkg does not sort {high} above {low}")
     root = Path(__file__).resolve().parent.parent
+    bash = "bash"
+    if sys.platform == "win32" and shutil.which("git"):  # not the bash of WSL in System32
+        bash = str(Path(shutil.which("git")).resolve().parents[1] / "bin" / "bash.exe")
     for script in ("build-deb.sh", "build-windows.sh"):
         for version, good in ((NIGHTLY, True), ("1.14.0", True), ("1.14.0+nightly.2026122", False), ("1.14", False)):
             # only the line of the script that checks the version
             line = next(l for l in (root / script).read_text(encoding="utf-8").splitlines() if l.startswith('[[ "$VERSION" =~'))
-            ran = subprocess.run(["bash", "-c", line], env={**os.environ, "VERSION": version}, capture_output=True)
+            ran = subprocess.run([bash, "-c", line], env={**os.environ, "VERSION": version}, capture_output=True)
             check((ran.returncode == 0) == good, f"{script} with {version}: exit {ran.returncode}")
 
 
