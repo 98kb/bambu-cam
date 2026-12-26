@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en" data-lamp="on">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bambu Cam: your 3D printer's camera, always in view</title>
-<meta name="description" content="A small live camera window for Bambu Lab printers. It floats on top of your other work. Free for Windows and Linux.">
-<meta name="theme-color" content="#ff7a1f">
+<title>Bambu Cam: a live camera window for Bambu Lab printers</title>
+<meta name="description" content="A small live camera window for Bambu Lab printers. It stays on top of your other windows. Free for Windows and Linux.">
+<meta name="theme-color" content="#263035">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Bambu Cam">
 <meta property="og:description" content="A small live camera window for Bambu Lab printers. Free for Windows and Linux.">
@@ -14,130 +14,173 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://bambu-cam.98kb.dev/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/b612-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/b612-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<script src="widget.js" type="module"></script>
+<noscript><style>.hold, .strand, .press { display: none; }</style></noscript>
+<script src="demo.js" type="module"></script>
 </head>
-<body>
+<body id="top">
 <svg hidden>
   <symbol id="windows" viewBox="0 0 24 24"><path fill="currentColor" d="M3 3h8.5v8.5H3zM12.5 3H21v8.5h-8.5zM3 12.5h8.5V21H3zM12.5 12.5H21V21h-8.5z"/></symbol>
-  <symbol id="linux" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9 3 3-3 3M13 15h4"/></g></symbol>
+  <symbol id="linux" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" d="M2.5 4.5h19v15h-19ZM7 9l3 3-3 3M13 15h4"/></symbol>
   <symbol id="github" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></symbol>
 </svg>
 
-<header>
-  <a class="brand" href="#top"><img src="icon.svg" alt="" width="36" height="36">Bambu Cam</a>
-  <nav><a href="#install">Install</a><a class="star" href="https://github.com/98kb/bambu-cam" aria-label="Star Bambu Cam on GitHub"><svg aria-hidden="true"><use href="#github"/></svg>Star<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 2.95 5.97 6.59.96-4.77 4.65 1.13 6.56L12 17.54l-5.9 3.1 1.13-6.56-4.77-4.65 6.59-.96z"/></svg></a></nav>
-</header>
+<div class="mat">
+  <svg class="strand" aria-hidden="true"><path class="shade"/><path class="wire"/><path class="shine"/><path class="shade"/><path class="wire"/><path class="shine"/></svg>
+  <header class="top">
+    <a class="brand" href="#top"><img src="icon.svg" alt="" width="34" height="34">Bambu Cam</a>
+    <nav aria-label="Page"><a href="#install">Install</a><a class="star" href="https://github.com/98kb/bambu-cam" aria-label="Star Bambu Cam on GitHub"><svg aria-hidden="true"><use href="#github"/></svg>Star</a></nav>
+  </header>
 
-<main id="top">
+  <main>
   <div class="tour">
-    <div class="stage">
-      <div class="widget" id="widget" role="group" aria-label="Demo of the Bambu Cam window">
-        <canvas width="1280" height="720" role="img" aria-label="Simulated camera view of a printer making an orange vase"></canvas>
-        <p class="printer ui"><b>X1 Carbon</b> Printing
-          <span class="temp"><svg class="hot" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 1h5v4L14 6.5 8 10.5 2 6.5 5.5 5zM4 11.5q2 1 0 2t0 2M12 11.5q2 1 0 2t0 2"/></svg>220°</span>
-          <span class="temp"><svg class="hot" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2q2 1.5 0 3t0 3 0 3M8 2q2 1.5 0 3t0 3 0 3M12.5 2q2 1.5 0 3t0 3 0 3M2 14h12"/></svg>55°</span>
-        </p>
-        <div class="toolbar glass ui">
-          <button data-do="lamp" aria-label="Chamber light" aria-pressed="true"><svg viewBox="0 0 28 28"><g class="bulb"><circle cx="14" cy="12.4" r="4.4"/><path d="M11.8 18.6h4.4M12.8 20.6h2.4"/></g></svg></button>
-          <button data-do="pin" aria-label="Keep on top" aria-pressed="true"><svg viewBox="0 0 28 28"><path d="M9 9h10M14 12.5v7M10.8 15.6 14 12.4l3.2 3.2"/></svg></button>
-          <button data-do="size" aria-label="Change size"><svg viewBox="0 0 28 28"><path d="M15.8 9H19v3.2M12.2 19H9v-3.2"/></svg></button>
-          <button data-do="hide" aria-label="Hide"><svg viewBox="0 0 28 28"><path d="m9.5 9.5 9 9M18.5 9.5l-9 9"/></svg></button>
+    <div class="hold">
+      <section class="cam" id="cam" tabindex="0" hidden>
+        <div class="frame"><video poster="print.jpg" muted loop playsinline preload="none" tabindex="-1" aria-label="Camera picture of the print"></video><img src="failed-print.jpg" alt="Camera picture of a failed print" hidden></div>
+        <div class="ui">
+          <p class="tag at-tl shut"><i class="live"></i><span data-text="left"></span></p>
+          <p class="tag at-tl more"><i class="live"></i><b>Printing</b><span class="job" data-text="job"></span></p>
+          <div class="tag tools at-tr more">
+            <button type="button" data-do="light" aria-label="Chamber light" title="Chamber light"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="body" d="M12 3a6 6 0 0 0-3.7 10.7c.7.6 1 1.3 1 2.1h5.4c0-.8.3-1.5 1-2.1A6 6 0 0 0 12 3Z"/><path d="M9.6 19h4.8M10.6 21.5h2.8"/></svg></button>
+            <button type="button" data-do="pin" aria-label="Keep on top" title="Keep on top"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="body" d="M9 3.5h6l-.8 6.2 3.3 3v1.8h-11v-1.8l3.3-3Z"/><path d="M12 14.5v6"/></svg></button>
+            <button type="button" data-do="size"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
+            <button type="button" data-do="hide" aria-label="Hide to tray" title="Hide to tray (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></svg></button>
+          </div>
+          <p class="tag nums at-bl more"><b data-text="percent"></b><span data-text="left"></span></p>
+          <p class="tag nums temps at-br more">
+            <span class="heat"><span class="vh">Nozzle</span><svg viewBox="0 0 24 24" aria-hidden="true"><path class="body" d="M8 3h8v6l3 2.5-7 5.5-7-5.5L8 9Z"/><path d="M12 19.5v2"/></svg>220°</span>
+            <span class="heat"><span class="vh">Bed</span><svg viewBox="0 0 24 24" aria-hidden="true"><path class="body" d="M3 17.5h18v3H3Z"/><path d="M7 13.5c-2-2 2-4 0-6.5M12 13.5c-2-2 2-4 0-6.5M17 13.5c-2-2 2-4 0-6.5"/></svg>55°</span>
+          </p>
+          <div class="message" hidden><span>Possible spaghetti</span><button type="button" data-do="dismiss">Not a failure</button></div>
+          <div class="bar"><i></i></div>
+          <svg class="head" viewBox="0 0 22 24" aria-hidden="true"><path class="rim" d="M6 2h10a2 2 0 0 1 2 2v9h-3v2l-3 5h-2l-3-5v-2H4V4a2 2 0 0 1 2-2Z"/><path d="M6 2h10a2 2 0 0 1 2 2v8H4V4a2 2 0 0 1 2-2ZM7 13.5h8V15l-3 5h-2l-3-5Z"/><circle class="rim" cx="11" cy="7" r="2"/><circle cx="11" cy="7" r="1.2"/></svg>
         </div>
-        <div class="bar">
-          <span class="live glass">LIVE</span>
-          <span class="job glass ui"><i></i><span>twisted_vase.3mf</span><b></b></span>
-        </div>
-      </div>
-      <button class="button" id="show" hidden>Show the widget</button>
+      </section>
+      <button type="button" class="again" hidden>Show the camera window</button>
     </div>
 
-    <section class="hero">
-      <h1>Your print, always in view.</h1>
-      <p class="lead">A small live camera window for Bambu Lab printers. It floats on top of your other work.</p>
+    <section class="hero" data-demo="hero">
+      <h1>Stop walking to the printer.</h1>
+      <p class="lead">Bambu Cam is a small live camera window for Bambu Lab printers. It stays on top of your other windows.</p>
       <div class="downloads">
-        <a class="button" href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam-setup.exe"><svg aria-hidden="true"><use href="#windows"/></svg><span>Download for Windows<small>Windows 10 or 11, 64-bit, 71 MB</small></span></a>
-        <a class="button" href="#install-linux"><svg aria-hidden="true"><use href="#linux"/></svg><span>Install on Linux<small>Debian or Ubuntu, 64-bit, with apt</small></span></a>
+        <a class="get main" data-system="windows" href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam-setup.exe"><svg aria-hidden="true"><use href="#windows"/></svg><span><b>Download for Windows</b><small>Windows 10 or 11, 64-bit, 72 MB</small></span></a>
+        <a class="get" data-system="linux" href="#install-linux"><svg aria-hidden="true"><use href="#linux"/></svg><span><b>Install on Linux</b><small>Debian or Ubuntu, 64-bit, with apt</small></span></a>
       </div>
       <p>Free and open source. Unofficial, and not affiliated with Bambu Lab.</p>
+      <svg class="spool" viewBox="0 0 300 300" aria-hidden="true"><circle cx="150" cy="150" r="148" fill="#0a0c0d"/><circle cx="150" cy="150" r="146" fill="none" stroke="#3a4448" stroke-width="3"/><circle cx="150" cy="150" r="118" fill="#ff7a1f"/><g fill="none" stroke="#1f0e03" stroke-opacity=".28" stroke-width="1.6"><circle cx="150" cy="150" r="62"/><circle cx="150" cy="150" r="68"/><circle cx="150" cy="150" r="74"/><circle cx="150" cy="150" r="80"/><circle cx="150" cy="150" r="86"/><circle cx="150" cy="150" r="92"/><circle cx="150" cy="150" r="98"/><circle cx="150" cy="150" r="104"/><circle cx="150" cy="150" r="110"/><circle cx="150" cy="150" r="116"/></g><circle cx="150" cy="150" r="58" fill="#14181a"/><circle cx="150" cy="150" r="24" fill="#2b3438"/><g fill="#14181a"><rect x="143" y="6" width="14" height="22" rx="2" transform="rotate(0 150 150)"/><rect x="143" y="6" width="14" height="22" rx="2" transform="rotate(60 150 150)"/><rect x="143" y="6" width="14" height="22" rx="2" transform="rotate(120 150 150)"/><rect x="143" y="6" width="14" height="22" rx="2" transform="rotate(180 150 150)"/><rect x="143" y="6" width="14" height="22" rx="2" transform="rotate(240 150 150)"/><rect x="143" y="6" width="14" height="22" rx="2" transform="rotate(300 150 150)"/></g></svg>
+      <div class="paper squared" aria-hidden="true"><svg class="plan" viewBox="0 0 460 330" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M70 176c8 52 34 78 72 84h150c50-6 84-44 98-104l-86 20Z"/><path d="M150 176v-84h110v84M140 92h130v-14H140ZM196 78V48h26v30M168 110h26v34h-26ZM214 110h30v66M82 200h290"/><circle cx="330" cy="200" r="7"/></g>
+  <g fill="none" stroke="currentColor" stroke-width="1"><path d="M70 270v34M390 166v138M70 296h320M78 292l-8 4 8 4M382 292l8 4-8 4M224 48h-190M66 260h-32M42 48v212M38 56l4-8 4 8M38 252l4 8 4-8"/></g><g fill="currentColor" font-family="B612 Mono" font-size="14"><text x="206" y="290">60.0</text><text transform="rotate(-90 36 154)" x="20" y="154">48.0</text></g></svg></div>
     </section>
 
-    <section data-demo="details">
-      <h2>Point at it to see how the print is going</h2>
-      <p class="lead">The job name, progress and time left appear with the nozzle and bed temperatures. Move away and only the picture stays.</p>
+    <section class="part lined" data-demo="details">
+      <div class="paper">
+        <h2>See how far the print is</h2>
+        <p>The window shows the time left. Point at it to see the job, the percent, and the nozzle and bed temperatures too.</p>
+      </div>
     </section>
-
-    <section data-demo="dark">
-      <h2>Switch the chamber light from your desk</h2>
-      <p class="lead">One click on the bulb turns the light in the printer on or off. Try it on the demo.</p>
+    <section class="part plain" data-demo="light">
+      <div class="paper">
+        <h2>Switch the chamber light</h2>
+        <p>One click on the bulb turns the light in the printer on or off. Try it on the demo.</p>
+      </div>
     </section>
-
-    <section data-demo="small">
-      <h2>Make it as big or as small as you like</h2>
-      <p class="lead">Drag it to any corner. Use the mouse wheel to resize it, or double-click to switch between medium and large.</p>
+    <section class="part squared" data-demo="size">
+      <div class="paper">
+        <h2>Move it and change its size</h2>
+        <p>Drag it to any corner. A double-click makes it large, and a second one puts it back. In the app, the mouse wheel changes the size too.</p>
+        <svg class="sizes" viewBox="0 0 440 262" role="img" aria-label="Three sizes: small, 320 pixels. Medium, 480. Large, 960."><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1" y="20" width="430" height="241"/><rect x="216" y="140" width="215" height="121"/><rect x="288" y="180" width="143" height="81" stroke-width="3"/></g><g fill="currentColor" font-family="B612 Mono" font-size="13"><text x="10" y="42">Large 960</text><text x="224" y="160">Medium 480</text><text x="298" y="202">Small 320</text></g></svg>
+      </div>
     </section>
-
-    <section data-demo="timelapse">
-      <h2>Get a timelapse of every print</h2>
-      <p class="lead">Turn it on once in the menu. Then each print becomes a video in your Videos folder. Just keep the app running and the chamber light on.</p>
+    <section class="part plain" data-demo="timelapse">
+      <div class="paper">
+        <video class="film" poster="print.jpg" muted loop playsinline controls preload="none" aria-label="Timelapse of a small boat, from the first layer to the last"><source src="print.webm" type="video/webm; codecs=vp9"><source src="print.mp4" type="video/mp4"></video>
+        <h2>A timelapse of each print</h2>
+        <p>Turn it on once in the settings. The app then saves a video of each print in your Videos folder. Keep the app running and the chamber light on.</p>
+      </div>
     </section>
-
-    <section>
-      <h2>It stays on your own network</h2>
-      <p class="lead">You need no cloud account. The app connects straight to your printer and remembers its certificate, so your access code goes to that printer only. The only request it makes to the internet on its own asks GitHub for the latest release, once a day. Turn it off in the menu, under <b>Check for updates automatically</b>.</p>
+    <section class="part lined" data-demo="alerts">
+      <div class="paper">
+        <h2>It tells you when a print stops</h2>
+        <p>You get a notification when a print finishes, fails or pauses, or when the app loses contact with the printer during a print.</p>
+        <p>The print watcher can also check the camera picture for a failed print. It is experimental. It can miss a failure, and it can give a false alarm.</p>
+        <div class="toast" role="img" aria-label="A notification: Failed at 58%, Phone stand, with the camera picture">
+          <p><img src="icon.svg" alt="" width="16" height="16">Bambu Cam<svg viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></svg></p>
+          <div><img src="failed-print.jpg" alt="" loading="lazy"><span><b>Failed at 58%</b><span>Phone stand</span></span></div>
+        </div>
+      </div>
+    </section>
+    <section class="part plain" data-demo="network">
+      <div class="paper">
+        <h2>You need no cloud account</h2>
+        <p>The app connects to your printer on your own network. It remembers the certificate of the printer, so your access code goes to that printer only.</p>
+        <p>The detector of the print watcher runs on your computer. If you use your own model instead, the app sends camera pictures to the server of that model.</p>
+        <p>The app asks GitHub for the latest release when it starts, and then once a day. You can turn this off in the settings, under <b>Bambu Cam</b>. It makes no other request to the internet on its own.</p>
+      </div>
     </section>
   </div>
 
-  <section class="install" id="install">
+  <section class="install" id="install" data-demo="install">
     <h2>Install it</h2>
-    <div class="systems">
-      <div>
+    <div class="step" id="install-windows">
+      <div class="paper">
         <h3>Windows</h3>
         <ol>
           <li><a href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam-setup.exe">Download the installer</a> and run it. It needs no administrator rights.</li>
           <li>Windows shows <b>Windows protected your PC</b>, because the installer is not signed. Select <b>More info</b>, then <b>Run anyway</b>.</li>
           <li>Start <b>Bambu Cam</b> from the Start menu.</li>
         </ol>
-        <p>The Windows version is new. It is not yet tested with a real printer, or on Windows 10 and 11. Please <a href="https://github.com/98kb/bambu-cam/issues">report any problem</a>.</p>
+        <p class="quiet">The Windows version is new. It is not yet tested with a real printer, or on Windows 10 and 11. Please <a href="https://github.com/98kb/bambu-cam/issues">report any problem</a>.</p>
       </div>
-      <div id="install-linux">
+    </div>
+    <div class="step squared" id="install-linux">
+      <div class="paper">
         <h3>Debian and Ubuntu</h3>
         <ol>
           <li>In a terminal, add the apt repository and install the package:
-            <pre><code>sudo wget -qO /etc/apt/keyrings/bambu-cam.gpg https://bambu-cam.98kb.dev/bambu-cam.gpg
+            <pre tabindex="0" aria-label="Install commands"><code>sudo wget -qO /etc/apt/keyrings/bambu-cam.gpg https://bambu-cam.98kb.dev/bambu-cam.gpg
 echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/bambu-cam.gpg] https://github.com/98kb/bambu-cam/releases/latest/download /" | sudo tee /etc/apt/sources.list.d/bambu-cam.list
 sudo apt update &amp;&amp; sudo apt install bambu-cam</code></pre>
-            <button class="copy" type="button">Copy</button></li>
+            <button class="copy" type="button" hidden>Copy</button></li>
           <li>Start <b>Bambu Cam</b> from the application menu.</li>
         </ol>
         <p>You get updates with <code>sudo apt update &amp;&amp; sudo apt upgrade</code>.</p>
         <p>Or <a href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam_amd64.deb">download the package</a> (35 MB) and run <code>sudo apt install <span class="file">./bambu-cam_amd64.deb</span></code> in the download folder. It adds the same repository.</p>
-        <p>X1 printers and the timelapse need <code>ffmpeg</code>. The Windows installer already includes it.</p>
+        <p class="quiet">X1 printers and the timelapse need <code>ffmpeg</code>. The Windows installer already includes it.</p>
       </div>
-      <div>
+    </div>
+    <div class="step lined" id="install-connect">
+      <div class="paper">
         <h3>Connect your printer</h3>
         <p>Pick your printer from the list and enter its access code. The code is on the printer screen, under <b>Settings → Network (WLAN) → Access Code</b>. The printer and the computer must be on the same network.</p>
         <p>On X1 printers, also turn on <b>LAN Mode Liveview</b>.</p>
       </div>
-      <div>
+    </div>
+    <div class="step" id="install-printers">
+      <div class="paper">
         <h3>Supported printers</h3>
         <p>X1, X1 Carbon, X1E, P1P, P1S, A1 and A1 mini.</p>
       </div>
     </div>
   </section>
-</main>
+  </main>
+  <div class="press" aria-hidden="true"><i class="bead"></i><svg class="nozzle" viewBox="0 0 96 132"><path fill="#59666b" d="M12 6h72v62H12z"/><path fill="#74838a" d="M12 6h72v5H12z"/><path fill="#3a4448" d="M20 20h56v5H20zM20 31h56v5H20zM20 42h56v5H20zM20 53h56v5H20z"/><path fill="#8b969b" d="M41 68h14v12H41z"/><path fill="#a7b1b5" d="M22 80h52v24H22z"/><path fill="#7f8a8f" d="M22 98h52v6H22z"/><path fill="#c79a4b" d="M34 104h28v8l-10 17h-8l-10-17z"/><path fill="#e3bd74" d="M34 104h9v8l3 17h-2l-10-17z"/><path fill="#14181a" d="M41 0h14v8H41z"/></svg></div>
+</div>
 
 <footer>
-  <div class="closing">
-    <h2>Put your next print in view.</h2>
+  <div class="block">
+    <h2>Download Bambu Cam</h2>
     <div class="downloads">
-      <a class="button" href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam-setup.exe"><svg aria-hidden="true"><use href="#windows"/></svg><span>Download for Windows<small>Windows 10 or 11, 64-bit, 71 MB</small></span></a>
-      <a class="button" href="#install-linux"><svg aria-hidden="true"><use href="#linux"/></svg><span>Install on Linux<small>Debian or Ubuntu, 64-bit, with apt</small></span></a>
+      <a class="get main" data-system="windows" href="https://github.com/98kb/bambu-cam/releases/latest/download/bambu-cam-setup.exe"><svg aria-hidden="true"><use href="#windows"/></svg><span><b>Download for Windows</b><small>Windows 10 or 11, 64-bit, 72 MB</small></span></a>
+      <a class="get" data-system="linux" href="#install-linux"><svg aria-hidden="true"><use href="#linux"/></svg><span><b>Install on Linux</b><small>Debian or Ubuntu, 64-bit, with apt</small></span></a>
     </div>
   </div>
-  <p>Bambu Cam is not affiliated with or endorsed by Bambu Lab.</p>
-  <p><a href="https://github.com/98kb/bambu-cam">Source code</a> <a href="https://github.com/98kb/bambu-cam/blob/main/LICENSE">MIT license</a> <a href="https://github.com/98kb/bambu-cam/releases">All releases</a></p>
+  <div class="plate">
+    <p>Bambu Cam is not affiliated with or endorsed by Bambu Lab.</p>
+    <p class="links"><a href="https://github.com/98kb/bambu-cam">Source code</a> <a href="https://github.com/98kb/bambu-cam/blob/main/LICENSE">MIT license</a> <a href="https://github.com/98kb/bambu-cam/releases">All releases</a></p>
+    <p class="quiet">Camera pictures: <a href="https://huggingface.co/datasets/v2thegreat/bambu-timelapse-dataset">Bambu Timelapse Dataset</a> by Ali Abbas and contributors, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, cut, saved again, and with names blurred.</p>
+  </div>
 </footer>
 </body>
 </html>

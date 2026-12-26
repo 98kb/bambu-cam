@@ -7,6 +7,7 @@ on:
       - bambu_ca.pem
       - fonts/**
       - DESIGN.md
+      - docs/style.css
       - build-windows.sh
       - packaging/**
       - .github/workflows/windows.yml

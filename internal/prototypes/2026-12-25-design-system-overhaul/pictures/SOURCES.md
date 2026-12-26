@@ -3,7 +3,7 @@
 All pictures come from the [Bambu Timelapse Dataset](https://huggingface.co/datasets/v2thegreat/bambu-timelapse-dataset) by Ali Abbas and community contributors (2025), licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 Revision `d53baa782e6924d17cd1f689ab7272a479cbe3fc`. The licence was read in the dataset card on 2026-12-25.
 
-Changes: one frame taken from each video and saved again as JPEG. `entry-level.webm` keeps each sixth frame, without sound, at 2 frames per second.
+Changes: one frame taken from each video and saved again as JPEG. `entry-level.webm` keeps each sixth frame, without sound, at 2 frames per second. The website also has an MP4 copy of it, for browsers that cannot play WebM.
 On 2026-12-26, the name of the manufacturer was blurred on the print head and on the plate in `entry-level.jpg`, `entry-level.webm` and `failed-print.jpg`. The website uses these three.
 The website must show this credit if it uses one of these pictures.
 

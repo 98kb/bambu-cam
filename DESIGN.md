@@ -212,13 +212,13 @@ The desktop draws them. The title is what happened, and the text is the name of 
 ### Website
 The website is the workbench itself. These rules are only for the website. All other rules in this file apply there too.
 
-- **Mat:** the page is a dark cutting mat, `#263035`, with a faint grid. When the chamber light in the demo goes off, it is `#0f1315`, and the papers go dark too.
-- **Papers:** each part of the text is on a `sheet-light` paper with a piece of tape, `#e8dcc0`. A paper is plain, lined or squared, and turned by less than 1 degree. It has a soft shadow, because it lies on the mat.
+- **Mat:** the page is a dark cutting mat, `#263035`, with a faint grid. When the chamber light in the demo goes off, it is `#0f1315`, and the papers go dark too, `#2a3033`, with a `#1b2023` well. Control edges are lighter than `edge-dark`, because the mat and the dark papers are lighter than a dark sheet: `#8b969b` on the mat, and `#7f8a8f` on a dark paper.
+- **Papers:** each part of the text is on a `sheet-light` paper with a piece of tape, `#e8dcc0`, or `#6f6a5c` in the dark. A paper is plain, lined or squared, and turned by less than 1 degree. It has a soft shadow, because it lies on the mat.
 - **Filament:** one orange strand runs from a spool, under the papers, to a nozzle. It moves only with the scroll.
 - **Printed footer:** the nozzle prints an orange block with layer lines and raised dark letters. It stands on a dark plate with the legal text. It stays orange when the light is off.
 - **Orange** is only for the filament, the printed footer and the main button. On the orange, the main button is dark (`on-now`), with white text.
 - **Download buttons:** 56 px high, with a second line in 12 px for the system and the size. They are on the page twice, at the top and in the footer. The main one is for the system of the visitor.
-- **Text:** 16 px, and 18 px for the first paragraph. The page title is 44 to 80 px, a paper title 24 to 30 px, and the letters in the footer 40 to 84 px. The large printed letters have a contrast of at least 3:1.
+- **Text:** 16 px, and 18 px for the first paragraph (17 px on a phone). The header and the button labels are 15 px. The commands, **Copy** and the footer are 14 px. The page title is 44 to 80 px, **Install it** 34 to 58 px, a paper title 24 to 30 px, and the letters in the footer 40 to 84 px. The large printed letters have a contrast of at least 3:1.
 - **Demo:** the camera window of the app, with all its rules. It lies on top of the page and must not cover text.
 - **Pictures:** real prints with a licence, with the credit in the footer. Blur the name of the manufacturer.
 
@@ -250,7 +250,7 @@ One name for each thing, in the window, menus, notifications and website.
 | Chamber light | Lamp |
 | camera window | widget |
 
-Write plain, short sentences. A button names its action. An error says what went wrong, and what to do next.
+Write plain, short sentences. A button names its action. On the website, each title below the page title says what the app does, without a slogan. An error says what went wrong, and what to do next.
 
 ## Do's and Don'ts
 

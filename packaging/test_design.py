@@ -1,4 +1,4 @@
-"""Test that the app has the values of DESIGN.md: its colours, type, corners and sizes, and its fonts.
+"""Test that the app and the website have the values of DESIGN.md: colours, type, corners and sizes, and the fonts.
 
 Usage: uv run --no-project --with PySide6-Essentials==6.12.1 packaging/test_design.py
 """
@@ -41,6 +41,7 @@ def app_values():
     return values | {
         "typography.figures.letterSpacing": f"{b.TRACKING}em",
         "spacing.inset": f"{b.INSET}px", "spacing.tag": f"{b.TAG_PAD}px",
+        "components.field.height": f"{b.BUTTON_HEIGHT}px", "components.alert.height": f"{b.ALERT_HEIGHT}px",
         "spacing.field-gap": f"{b.FIELD_GAP}px", "spacing.section": f"{b.SECTION}px", "spacing.sheet": f"{b.SHEET}px",
         "components.tag.height": f"{b.TAG_HEIGHT}px", "components.tag.padding": f"0 {b.TAG_PAD}px",
         "components.button-main.height": f"{kinds['main'][0]}px", "components.button-main.padding": f"0 {kinds['main'][1]}px",
@@ -74,7 +75,22 @@ def test_fonts():
         check(QFontInfo(f).family() == f.family(), f"{kind}: {f.family()}")
 
 
-TESTS = [test_app, test_fonts]
+def test_website():
+    css = (ROOT / "docs/style.css").read_text(encoding="utf-8")
+    shared = dict(re.findall(r"--([\w-]+): (#\w+);", re.search(r":root \{(.*?)\n\}", css, re.S)[1]))
+    values = {f"colors.{n if f'colors.{n}' in DESIGN else f'{n}-light'}": value for n, value in shared.items()}
+    check(len(values) > 15 and not differences(values), "; ".join(differences(values)) or "no colours in style.css")
+    # the other colours are values of DESIGN.md too, or its text about the website has them
+    website = (ROOT / "DESIGN.md").read_text(encoding="utf-8").split("### Website")[1]
+    others = {(n, c) for n, c in re.findall(r"--([\w-]+): (#\w{6})", css.split("\n}", 1)[1]) if n not in ("hover", "focus", "rule", "line", "fine")}
+    missing = [f"{n}: {c}" for n, c in sorted(others) if c not in DESIGN.values() and f"`{c}`" not in website]
+    check(not missing, f"DESIGN.md does not have {missing}")
+    known = {px(n) for n in DESIGN if n.endswith(".fontSize")} | {int(n) for n in re.findall(r"(\d+)(?= px| to \d+ px)", website)}
+    sizes = {int(n) for value in re.findall(r"font-size: ([^;}]*)", css) for n in re.findall(r"(\d+)px", value)}
+    check(sizes and sizes <= known, f"DESIGN.md does not have the text sizes {sorted(sizes - known)}")
+
+
+TESTS = [test_app, test_fonts, test_website]
 
 
 def main():
