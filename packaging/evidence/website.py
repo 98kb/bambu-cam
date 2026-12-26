@@ -46,6 +46,9 @@ with sync_playwright() as p:
 
         page.goto(f"http://127.0.0.1:{server.server_port}/")
         still("1-first-screen")
+        page.evaluate('document.body.dataset.lamp = "off"')  # the header tag with the chamber light off
+        still("1-first-screen-light-off")
+        page.evaluate('document.body.dataset.lamp = "on"')
         for place, words in PLACES.items():
             heading = page.locator("h2").filter(has_text=re.compile(words))
             if heading.count():
