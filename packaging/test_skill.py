@@ -42,7 +42,7 @@ class Box:
     """A home folder with a Bambu Studio config folder and a fake Bambu Studio program."""
 
     def __init__(self, flatpak=False):
-        self.dir = Path(tempfile.mkdtemp(prefix="bambu-cam-skill-"))
+        self.dir = Path(tempfile.mkdtemp(prefix="bambu-cam-skill-")).resolve()  # the long name: Windows temp can be 8.3, and the helper resolves
         self.home = self.dir / "home"
         if WINDOWS:
             self.config = self.dir / "AppData" / "Roaming" / "BambuStudio"
