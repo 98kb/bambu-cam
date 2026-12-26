@@ -1,0 +1,159 @@
+name: Nightly build
+
+on:
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - name: Build only when main moved, and only once a day
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          stop() { echo "Do not build: $1"; echo build=false >> "$GITHUB_OUTPUT"; exit 0; }
+          [ "$REF" = refs/heads/main ] || stop "$REF is not main"
+          base="$(gh api "repos/$REPO/releases/latest" --jq .tag_name)"
+          base="${base#v}"
+          [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad latest tag: $base" >&2; exit 1; }
+          version="$base+nightly.$(date -u +%Y%m%d)"
+          if nightly="$(gh api "repos/$REPO/releases/tags/nightly" --jq '.name, .body' 2> "$RUNNER_TEMP/err")"; then
+            # The notes name the commit as a link; the tag can lag behind it.
+            built="$(grep -oE "github\.com/$REPO/commit/[0-9a-f]{40}" <<< "$nightly" | head -1 | sed 's|.*/||')" || true
+            [ "$built" != "$SHA" ] || stop "the nightly build is already $SHA"
+            [[ "$(head -1 <<< "$nightly")" != *" $version "* ]] || stop "$version is already published"
+          elif ! grep -q 'HTTP 404' "$RUNNER_TEMP/err"; then
+            cat "$RUNNER_TEMP/err" >&2
+            exit 1
+          fi
+          echo "Build $version from $SHA"
+          { echo build=true; echo "version=$version"; echo "sha=$SHA"; } >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+
+  linux:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          enable-cache: false
+      - name: Build
+        run: ./build-deb.sh
+      - name: Check the version in the package
+        run: |
+          got="$(dpkg-deb -f dist/bambu-cam_amd64.deb Version)"
+          [ "$got" = "$VERSION" ] || { echo "the package has version $got, not $VERSION" >&2; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bambu-cam-${{ env.VERSION }}-deb
+          path: dist/bambu-cam_amd64.deb
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, windows, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: nightly
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      SHA: ${{ needs.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bambu-cam-${{ env.VERSION }}-windows
+          path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bambu-cam-${{ env.VERSION }}-deb
+          path: out
+      - name: Sign the apt files with the nightly key
+        env:
+          NIGHTLY_SIGNING_KEY: ${{ secrets.NIGHTLY_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          command -v apt-ftparchive > /dev/null || { sudo apt-get update -q && sudo apt-get install -y -q apt-utils; }
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$NIGHTLY_SIGNING_KEY" | gpg --batch --quiet --import
+          packaging/linux/apt-repo.sh out docs/bambu-cam-nightly.gpg
+      - name: Write the notes
+        run: |
+          set -euo pipefail
+          {
+            echo "A nightly build. CI makes it from \`main\` each night that \`main\` changed, and it is not tested: only the CI checks ran."
+            echo
+            echo "Built from commit [\`${SHA:0:7}\`](https://github.com/$REPO/commit/$SHA). For the tested release, see [the latest release](https://github.com/$REPO/releases/latest)."
+            echo
+            echo '## SHA-256'
+            echo
+            echo '```'
+            (cd out && sha256sum bambu-cam-setup.exe bambu-cam_amd64.deb)
+            echo '```'
+          } > notes.md
+          cat notes.md
+      - name: Publish
+        run: |
+          set -euo pipefail
+          title="Bambu Cam $VERSION beta"
+          cd out
+          if ! gh release view nightly -R "$REPO" > /dev/null 2>&1; then
+            gh release create nightly -R "$REPO" --prerelease --latest=false --target "$SHA" \
+              --title "$title" --notes-file ../notes.md
+          fi
+          # apt reads Packages and InRelease, so they change only after the files they name.
+          gh release upload nightly -R "$REPO" --clobber bambu-cam-setup.exe bambu-cam_amd64.deb
+          gh release upload nightly -R "$REPO" --clobber Packages
+          gh release upload nightly -R "$REPO" --clobber InRelease
+          gh release edit nightly -R "$REPO" --title "$title" --notes-file ../notes.md --prerelease --latest=false
+          # The notes name the commit, so a tag that does not move is only a warning.
+          gh api -X PATCH "repos/$REPO/git/refs/tags/nightly" -f sha="$SHA" -F force=true > /dev/null ||
+            echo "::warning::The nightly tag did not move to $SHA"

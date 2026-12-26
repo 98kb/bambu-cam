@@ -16,6 +16,12 @@ on:
       version:
         description: Version, for example 1.6.0
         required: true
+  workflow_call:
+    inputs:
+      version:
+        description: Version, for example 1.6.0
+        required: true
+        type: string
 
 permissions:
   contents: read
