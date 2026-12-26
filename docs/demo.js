@@ -27,6 +27,7 @@ function render() {
   cam.style.setProperty("--percent", percent);
   cam.classList.toggle("keep", state.keep);
   cam.classList.toggle("docked", narrow());
+  cam.classList.toggle("loose", !narrow() && !large);
   $(".message", cam).hidden = !failing || state.dismissed;
   video.hidden = failing; still.hidden = !failing;
   for (const name of ["light", "pin"]) $(`[data-do=${name}]`, cam).setAttribute("aria-pressed", state[name]);
@@ -123,7 +124,8 @@ cam.addEventListener("keydown", (e) => {
 });
 let from = null;
 cam.addEventListener("pointerdown", (e) => {
-  if (e.button || e.pointerType === "touch" || narrow() || e.target.closest("button")) return;   // a finger scrolls the page
+  if (e.button || narrow() || e.target.closest("button")) return;
+  if (e.pointerType === "touch" && isLarge()) return;               // a finger scrolls the page there, because little of it is free
   from = { x: e.clientX - box.x, y: e.clientY - box.y };
   cam.setPointerCapture(e.pointerId);
 });
@@ -143,7 +145,7 @@ if (!calm) {
     const percent = clamp(1, Math.round((video.currentTime / video.duration) * 100), 99);
     if (!state.failing && !video.seeking && percent !== state.percent) { state.percent = percent; render(); }
   });
-  const load = () => { video.preload = "auto"; video.src = "print.webm"; };
+  const load = () => { video.preload = "auto"; video.src = video.canPlayType("video/webm; codecs=vp9") ? "print.webm" : "print.mp4"; };
   if (document.readyState === "complete") load(); else addEventListener("load", load, { once: true });
 }
 
