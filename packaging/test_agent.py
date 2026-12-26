@@ -65,19 +65,23 @@ def test_status():
 
 
 def test_alerts():
+    started = int(time.time())
     log = bambu_cam.AgentLog(size=3)
+    first = log.count
+    check(first >= started, "alert numbers start from the clock, so a restart does not reuse them")
     for n in range(1, 5):
         log.add(f"Paused at {n}%", "Benchy", JPG if n == 4 else None, 1767000000 + n)
     got = facts(answer("print_alerts", log=log))
-    check([a["number"] for a in got["alerts"]] == [2, 3, 4], f"the last ones are kept: {got}")
+    check([a["number"] - first for a in got["alerts"]] == [2, 3, 4], f"the last ones are kept: {got}")
     check(got["pictures"] == "off" and not images(answer("print_alerts", log=log)), "pictures off: no image")
-    newer = facts(answer("print_alerts", {"after": 3}, log=log))
-    check([a["number"] for a in newer["alerts"]] == [4], f"after 3: {newer}")
+    newer = facts(answer("print_alerts", {"after": first + 3}, log=log))
+    check([a["number"] - first for a in newer["alerts"]] == [4], f"after 3: {newer}")
     check(newer["alerts"][0]["title"] == "Paused at 4%" and newer["alerts"][0]["text"] == "Benchy"
           and newer["alerts"][0]["time"].startswith("2025-12-2"), f"alert fields: {newer}")
-    on = answer("print_alerts", {"after": 3}, log=log, pictures=True)
+    on = answer("print_alerts", {"after": first + 3}, log=log, pictures=True)
     check(images(on) == [JPG] and facts(on)["pictures"] == "on", "pictures on: the alert has its picture")
-    check(facts(answer("print_alerts", {"after": "x"}, log=log))["alerts"][0]["number"] == 2, "a bad after is 0")
+    check(facts(answer("print_alerts", {"after": "x"}, log=log))["alerts"][0]["number"] == first + 2,
+          "a bad after is 0")
     print("OK: alerts")
 
 

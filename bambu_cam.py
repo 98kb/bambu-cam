@@ -603,12 +603,13 @@ MCP_INSTRUCTIONS = ("Bambu Cam shows a Bambu Lab 3D printer. These tools only re
 
 
 class AgentLog:
-    """The last alerts for agents. Each one has a number, so an agent asks only for newer ones."""
+    """The last alerts for agents. Each one has a number, so an agent asks only for newer ones. The
+    numbers start from the clock, so they do not restart when Bambu Cam restarts under an agent."""
     Alert = collections.namedtuple("Alert", "number time title text jpg")
 
     def __init__(self, size=AGENT_HISTORY):
         self.alerts = collections.deque(maxlen=size)
-        self.count = 0
+        self.count = int(time.time())
 
     def add(self, title, text, jpg, when):
         self.count += 1
@@ -621,9 +622,9 @@ class AgentLog:
         self.alerts.clear()
 
 
+# What an agent can read now: the printer report while it is current, else None; whether camera pictures
+# are on; the newest camera picture while the camera is connected; the alerts; the videos folder.
 AgentView = collections.namedtuple("AgentView", "report pictures jpg log videos")
-"""What an agent can read now: the printer report while it is current, else None; whether camera
-pictures are on; the newest camera picture while the camera is connected; the alerts; the videos folder."""
 
 
 def agent_status(report):
@@ -663,9 +664,12 @@ def image_content(jpg):
     return {"type": "image", "data": base64.b64encode(jpg).decode(), "mimeType": "image/jpeg"}
 
 
+def pictures_state(view):
+    return {"pictures": "on"} if view.pictures else {"pictures": "off", "note": PICTURES_OFF}
+
+
 def agent_answer(tool, args, view):
     """The answer to one tool call, as MCP content."""
-    pictures = "on" if view.pictures else "off"
     if tool == "print_status":
         return {"content": [text_content(agent_status(view.report))]}
     if tool == "print_alerts":
@@ -674,14 +678,14 @@ def agent_answer(tool, args, view):
         content = [text_content({"alerts": [{"number": a.number, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z",
                                                                                       time.localtime(a.time)),
                                              "title": a.title, "text": a.text} for a in alerts],
-                                 "pictures": pictures, **({} if view.pictures else {"note": PICTURES_OFF})})]
+                                 **pictures_state(view)})]
         for a in alerts:
             if view.pictures and a.jpg:
                 content += [text_content(f"The picture of alert {a.number}:"), image_content(a.jpg)]
         return {"content": content}
     if tool == "timelapses":
         return {"content": [text_content({"timelapses": agent_timelapses(view.videos, view.pictures),
-                                          "pictures": pictures, **({} if view.pictures else {"note": PICTURES_OFF})})]}
+                                          **pictures_state(view)})]}
     if tool == "camera_picture":
         if not view.pictures:
             return {"content": [text_content(PICTURES_OFF)]}
@@ -717,9 +721,14 @@ def mcp_reply(message, call):
     return {"jsonrpc": "2.0", "id": message["id"], "result": result}
 
 
+def local_socket_name(stem):
+    """Only this user can open it: a socket in a private directory, or on Windows a named pipe with an
+    ACL for this user only (UserAccessOption)."""
+    return f"{stem}-{getpass.getuser()}" if WINDOWS else str(runtime_dir() / f"{stem}.sock")
+
+
 def agent_socket_name():
-    """Only this user can open it: a private directory, or on Windows a pipe with an ACL for this user."""
-    return f"bambu-cam-agent-{getpass.getuser()}" if WINDOWS else str(runtime_dir() / "bambu-cam-agent.sock")
+    return local_socket_name("bambu-cam-agent")
 
 
 class AgentLink:
@@ -743,8 +752,9 @@ class AgentLink:
         return False
 
     def call(self, name, arguments):
+        off = {"content": [text_content(AGENT_OFF)]}
         if not self.connected():
-            return {"content": [text_content(AGENT_OFF)]}
+            return off
         self.socket.write(json.dumps({"tool": name, "args": arguments}).encode() + b"\n")
         end = time.monotonic() + AGENT_WAIT
         while b"\n" not in self.got:
@@ -752,13 +762,13 @@ class AgentLink:
             if left <= 0 or not self.socket.waitForReadyRead(int(left * 1000)):
                 self.socket.abort()
                 self.socket = None
-                return {"content": [text_content(AGENT_OFF)]}
+                return off
             self.got += bytes(self.socket.readAll())
         line, self.got = self.got.split(b"\n", 1)
         return json.loads(line)
 
 
-def std_pipe(stream, number, mode):
+def std_pipe(stream, number):
     """The binary stdin or stdout. The Windows build has no console, so Python can leave them None,
     although the agent gave the process its pipes."""
     if stream is not None:
@@ -766,7 +776,7 @@ def std_pipe(stream, number, mode):
     import msvcrt
     get = ctypes.windll.kernel32.GetStdHandle
     get.restype = ctypes.c_void_p
-    return os.fdopen(msvcrt.open_osfhandle(get(-10 - number), 0), mode)
+    return os.fdopen(msvcrt.open_osfhandle(get(-10 - number), 0), "wb" if number else "rb")
 
 
 def relay_mcp():
@@ -774,7 +784,7 @@ def relay_mcp():
     QCoreApplication(sys.argv)
     link = AgentLink(agent_socket_name())
     lines = queue.Queue()
-    stdin, stdout = std_pipe(sys.stdin, 0, "rb"), std_pipe(sys.stdout, 1, "wb")
+    stdin, stdout = std_pipe(sys.stdin, 0), std_pipe(sys.stdout, 1)
 
     def read():
         for line in stdin:
@@ -2385,7 +2395,7 @@ ICONS = {  # (SVG path, whether it fills when the function is on), on a 24-unit 
     "eye": (("M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z", False),
             ("M9.2 12a2.8 2.8 0 1 1 5.6 0a2.8 2.8 0 1 1-5.6 0", False)),
     "down": (("M6 9.5l6 6 6-6", False),),
-    "prompt": (("M4.5 7 9.5 12l-5 5M12 17.5h7.5", False),),  # a program on this computer: the agent sign
+    "prompt": (("M4.5 7 9.5 12l-5 5M12 17.5h7.5", False),),
 }
 HEAD_EDGE = "M6 2h10a2 2 0 0 1 2 2v9h-3v2l-3 5h-2l-3-5v-2H4V4a2 2 0 0 1 2-2Z"
 HEAD = "M6 2h10a2 2 0 0 1 2 2v8H4V4a2 2 0 0 1 2-2ZM7 13.5h8V15l-3 5h-2l-3-5Z"
@@ -3573,8 +3583,8 @@ class CamWidget(QWidget):
             p.drawImage(0, 0, self.shadow)
         p.translate(MARGIN.left(), MARGIN.top())
         frame = rounded(self.crect(), ROUNDED["window"])
+        self.agent_place = QRectF()  # set again while the sign is painted
         if self.page:
-            self.agent_place = QRectF()
             p.fillPath(frame, color("sheet-dark"))
         else:
             p.fillPath(frame, color("screen"))
@@ -3617,7 +3627,6 @@ class CamWidget(QWidget):
                                      [("lamp", live), ("text", state, bold, "on-picture", 8),
                                       *([("text", about, small, soft, 8)] if about else []), *sign],
                                      self.blur, room=w - 28 * len(self._tools()) - 22, back=back))
-        self.agent_place = QRectF()
         if sign:  # the sign is at the end of the tag that shows most
             tag, wide = tags[-1] if ui > 0.5 else tags[0], 20 * len(sign) - 7 + TAG_PAD
             self.agent_place = QRectF(tag.right() - wide, tag.top(), wide, tag.height()).translated(
@@ -5916,9 +5925,7 @@ def main():
     qapp.setQuitOnLastWindowClosed(False)
 
     # single instance: a second launch asks the first to show itself
-    # a private directory: no other user can take it. Windows: a named pipe, with an ACL
-    # for this user only (UserAccessOption below)
-    name = f"bambu-cam-{getpass.getuser()}" if WINDOWS else str(runtime_dir() / "bambu-cam.sock")
+    name = local_socket_name("bambu-cam")
     probe = QLocalSocket()
     probe.connectToServer(name)
     if probe.waitForConnected(300):
