@@ -455,3 +455,7 @@ Not checked in this effort: Windows 10 and 11, a real phone, a screen reader, an
 - Both pull requests are open, with stills base beside head and an evidence ledger.
 - The website pull request says that it waits for the release (R25). The app pull request names the Windows Server pictures and the release notes that R28 needs.
 - No abandoned or experimental code is left in the diff.
+
+### Release check (R28)
+
+On 2026-12-26 the owner judged the pictures of the app from the Windows Server build of 1.13.0 ([run 51906796311](https://github.com/98kb/bambu-cam/actions/runs/51906796311), artifact `app-pictures`) and accepted them. The owner also accepted the release notes, which list Windows 10 and 11 as not tested.
