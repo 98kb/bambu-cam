@@ -190,6 +190,23 @@ def relay_without_app(command):
     print("OK: relay without the app")
 
 
+def relay_slow_app():
+    """The app is connected but does not answer: the agent learns that, not that the app is off."""
+    server = bambu_cam.QLocalServer()
+    name = str(RUN / "slow.sock")
+    check(server.listen(name), "a test app listens")
+    wait_was, bambu_cam.AGENT_WAIT = bambu_cam.AGENT_WAIT, 0.3
+    try:
+        link = bambu_cam.AgentLink(name)
+        reply = link.call("print_status", {})
+    finally:
+        bambu_cam.AGENT_WAIT = wait_was
+        server.close()
+    check(texts(reply) == bambu_cam.AGENT_SLOW and reply.get("isError"), f"no answer: the agent learns it ({reply})")
+    check(link.socket is None, "no answer: the next call connects again")
+    print("OK: relay with a slow app")
+
+
 # ---------- the app ----------
 
 def wait(ok, what, seconds=10):
@@ -319,5 +336,6 @@ if __name__ == "__main__":
     test_read_only()
     test_mcp()
     relay_without_app([sys.executable, str(APP), "--mcp"])
+    relay_slow_app()
     relay_and_app()
     app_view()

@@ -566,6 +566,7 @@ AGENT_RETRY = 5  # seconds between two tries of the relay to reach the app
 AGENT_WAIT = 10  # seconds that the relay waits for an answer of the app
 AGENT_OFF = ("Bambu Cam is not running, or its agent connection is off. Ask the user to open Bambu Cam "
              "and turn on Settings → Agent → Agent connection.")
+AGENT_SLOW = f"Bambu Cam did not answer in {AGENT_WAIT} seconds. Try again."
 PICTURES_OFF = ("Camera pictures is off, so agents get no pictures. The user can turn it on in Bambu Cam: "
                 "Settings → Agent → Camera pictures.")
 PRINTER_GONE = "The printer is not connected. Bambu Cam has no current facts about the print."
@@ -761,9 +762,10 @@ class AgentLink:
         while b"\n" not in self.got:
             left = end - time.monotonic()
             if left <= 0 or not self.socket.waitForReadyRead(int(left * 1000)):
+                slow = self.socket.state() == QLocalSocket.ConnectedState  # else the app closed it
                 self.socket.abort()
-                self.socket = None
-                return off
+                self.socket = None  # the next call connects again
+                return {"content": [text_content(AGENT_SLOW)], "isError": True} if slow else off
             self.got += bytes(self.socket.readAll())
         line, self.got = self.got.split(b"\n", 1)
         return json.loads(line)

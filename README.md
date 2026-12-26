@@ -166,7 +166,7 @@ An AI agent that you run on this computer, such as Claude Code, can read the pri
 - What an agent reads goes to its AI provider, so it leaves this computer. Pictures go only with **Camera pictures** on.
 - Read-only is only for this connection. The agent's own permissions decide what else it can open, such as the settings file with the access code, the camera, and the timelapse videos. Set them in the agent.
 - Only programs on this computer, run by you, can use the connection. Nothing on the network and no web page can reach it.
-- Turning off **Agent connection** also turns off **Camera pictures** and ends each agent session.
+- Turning off **Agent connection** also turns off **Camera pictures**, ends each agent session and forgets the alerts kept for agents.
 
 ### Updates
 
