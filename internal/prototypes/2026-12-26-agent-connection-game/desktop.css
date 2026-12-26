@@ -1,0 +1,41 @@
+/* The user's screen around Bambu Cam. It stays plain: nothing here belongs to a look. */
+.desktop { interpolate-size: allow-keywords; position: relative; overflow: hidden; background: #b9c4c9; color: #1f2426; container-type: size; }
+.desktop[data-theme=dark] { background: #20282c; }
+.desktop [hidden] { display: none !important; }
+.desktop button, .desktop input { font: inherit; color: inherit; letter-spacing: inherit; }
+.desktop button { cursor: pointer; }
+.desktop button:disabled { cursor: default; }
+.desktop :where(button) { background: none; border: 0; padding: 0; }
+.desktop :where(h2, h3, p, ul) { margin: 0; padding: 0; }
+.desktop .i { width: 20px; height: 20px; display: block; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+.paper { position: absolute; left: 3%; top: 7%; width: min(620px, 46%); height: 80%; border-radius: 8px; background: #fff; box-shadow: 0 12px 40px #0003; font: 15px/1.6 system-ui, sans-serif; color: #4a5256; }
+[data-theme=dark] .paper { background: #2b3236; color: #a9b3b7; }
+.paper-bar { height: 34px; display: flex; gap: 7px; align-items: center; padding: 0 13px; border-bottom: 1px solid #00000014; }
+.paper-bar i { width: 11px; height: 11px; border-radius: 50%; background: #0000001f; }
+[data-theme=dark] .paper-bar i { background: #ffffff24; }
+.paper-text { padding: 28px 44px; display: grid; gap: 14px; }
+.paper-text h3 { font-size: 22px; }
+
+.cam { position: absolute; z-index: 2; left: 5%; top: 24%; width: var(--w); aspect-ratio: 16 / 9; cursor: grab; user-select: none; touch-action: none; outline: 0; container-type: inline-size; transition: width .4s cubic-bezier(.16, 1, .3, 1); }
+.cam:active { cursor: grabbing; }
+.frame { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; background: #17181b; }
+.frame :is(img, video) { width: 100%; height: 100%; object-fit: cover; display: block; -webkit-user-drag: none; pointer-events: none; transition: filter .5s; }
+[data-light=off] .frame :is(img, video) { filter: brightness(.3) saturate(.7); }
+[data-status=offline] .frame :is(img, video) { visibility: hidden; }
+.ui { position: absolute; inset: 0; border-radius: inherit; }
+
+.dialog { position: absolute; z-index: 3; right: 3.5%; top: 50%; margin: 0; transform: translateY(-50%); touch-action: none; }
+.dialog .field { position: relative; }
+.dialog .well { display: flex; align-items: center; }
+.dialog input { flex: 1; min-width: 0; border: 0; background: none; outline: 0 !important; align-self: stretch; }
+.dialog .list { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); list-style: none; }
+.dialog .list button { width: 100%; text-align: left; }
+.dialog .preview { position: relative; overflow: hidden; }
+.dialog .preview img { display: none; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; }
+[data-step=done] .dialog .preview img { display: block; }
+
+.again { position: absolute; bottom: 20px; left: 5%; font: 600 14px system-ui, sans-serif; padding: 10px 14px !important; border-radius: 8px; background: #1f2426 !important; color: #fff !important; }
+.again.second { left: auto; right: 3.5%; }
+
+@media (prefers-reduced-motion: reduce) { .desktop *, .desktop *::before, .desktop *::after { transition-duration: 1ms !important; animation: none !important; } }

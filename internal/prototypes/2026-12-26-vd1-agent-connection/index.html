@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VD1 Agent connection: directions</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../2026-12-26-agent-connection-game/desktop.css">
+<link rel="stylesheet" href="../2026-12-26-agent-connection-game/look.css">
+<link rel="stylesheet" href="../2026-12-26-agent-connection-game/camera.css">
+<link rel="stylesheet" href="../2026-12-26-agent-connection-game/setup.css">
+<link rel="stylesheet" href="../2026-12-26-agent-connection-game/settings.css">
+<link rel="stylesheet" href="../2026-12-26-agent-connection-game/around.css">
+<link rel="stylesheet" href="directions/common.css">
+<link rel="stylesheet" id="direction-css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; display: grid; grid-template-rows: auto 1fr; background: #fff; color: #1c2124; font: 14px/1.35 system-ui, sans-serif; }
+  .controls { display: grid; gap: 8px; padding: 10px 14px; border-bottom: 1px solid #d4d8da; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .row h1 { font-size: 15px; margin: 0 6px 0 0; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; } .tabs a { padding: 6px 11px; border-radius: 4px; color: inherit; text-decoration: none; box-shadow: inset 0 0 0 1px #b9c0c3; } .tabs a:hover { background: #eef1f2; }
+  .tabs a[aria-current] { background: #1c2124; color: #fff; box-shadow: none; } .tabs .wild { font-size: 12px; opacity: .8; }
+  .line { margin: 0; color: #4c565b; max-width: 80ch; }
+  label { display: flex; align-items: center; gap: 6px; } select, button { font: inherit; } select { padding: 4px; }
+  .row button { padding: 5px 10px; border: 0; border-radius: 4px; background: #eef1f2; box-shadow: inset 0 0 0 1px #b9c0c3; cursor: pointer; } .row button:hover { background: #e2e6e8; }
+  :focus-visible { outline: 2px solid #1a5fd0; outline-offset: 1px; }
+  .stage { min-height: 0; position: relative; overflow: hidden; } main { height: 100%; } .desktop { height: 100%; }
+  @media (max-width: 600px) { .controls { padding: 8px 10px; gap: 6px; } .row { gap: 6px 10px; } .row h1 { width: 100%; } .line { font-size: 13px; } }
+</style>
+</head>
+<body>
+<div class="controls">
+  <div class="row"><h1>VD1 Agent connection</h1><nav class="tabs" aria-label="Directions"></nav></div>
+  <p class="line"></p>
+  <div class="row">
+    <label>Agent sessions <select data-world="agents"><option value="0">None</option><option value="1">One</option><option value="2">Two</option></select></label>
+    <label>Print <select name="status"><option value="printing">Printing</option><option value="paused">Paused</option><option value="failed">Failed</option><option value="idle">Idle</option><option value="offline">No connection</option></select></label>
+    <label>Picture <select name="picture"><option value="bright">Bright</option><option value="dark">Dark</option><option value="pale">Pale print</option><option value="entry">Entry-level</option></select></label>
+    <label>Window <select name="width"><option value="240">Smallest</option><option value="320">Small</option><option value="480">Medium</option><option value="960">Large</option></select></label>
+    <button type="button" data-open>Open the Agent settings</button>
+  </div>
+</div>
+<div class="stage"><main></main></div>
+<script type="module">
+import { play, fit } from "../2026-12-26-agent-connection-game/game.js";
+import { extra } from "../2026-12-26-agent-connection-game/look.js";
+
+const KEYS = ["a", "b", "c"], q = new URLSearchParams(location.search), key = KEYS.includes(q.get("d")) ? q.get("d") : "a";
+const all = await Promise.all(KEYS.map((k) => import(`./directions/${k}/look.js`)));
+const d = all[KEYS.indexOf(key)];
+document.getElementById("direction-css").href = `directions/${key}/style.css`;
+document.querySelector(".tabs").innerHTML = all.map(({ meta: m }) => `<a href="?d=${m.key}" ${m.key === key ? 'aria-current="page"' : ""}>${m.key.toUpperCase()}. ${m.name}${m.wildcard ? ' <span class="wild">(wildcard)</span>' : ""}</a>`).join("");
+document.querySelector(".line").textContent = d.meta.line;
+extra.pages.push(...d.pages); Object.assign(extra.bodies, d.bodies);
+
+const kept = JSON.parse(sessionStorage.vd1 || "{}");
+const state = { width: 480, theme: "light", ...kept.state }, world = { agents: 1, ...kept.world }, saved = kept.saved || {};
+const bar = document.querySelector(".controls"), main = document.querySelector("main");
+fit(main);
+const keep = () => { const p = desk.app.p; sessionStorage.vd1 = JSON.stringify({ state: { status: desk.state.status, picture: desk.state.picture, width: desk.state.width }, world: { agents: desk.world.agents }, saved: { agent: p.agent, pictures: p.pictures } }); };
+const show = (s) => { for (const f of bar.querySelectorAll("[name]")) f.value = f.name === "width" ? [240, 320, 480, 960].reduce((a, b) => Math.abs(b - s.width) < Math.abs(a - s.width) ? b : a) : s[f.name]; bar.querySelector("[data-world]").value = world.agents; if (window.desk) keep(); };
+const el = document.createElement("div"); main.append(el);
+const desk = window.desk = play(el, d.look, { state, world, saved, onchange: show });
+d.look.install?.(desk);
+const change = desk.app.change; desk.app.change = () => { change(); keep(); };
+show(desk.state);
+bar.addEventListener("change", ({ target: f }) => {
+  if (f.dataset.world) { world.agents = +f.value; desk.refresh(); return keep(); }
+  if (f.name === "width") desk.resize(+f.value, true); else if (f.name) desk.set({ [f.name]: f.value });
+});
+bar.querySelector("[data-open]").onclick = () => { desk.act("options"); desk.app.set({ page: "agent" }); };
+</script>
+</body>
+</html>

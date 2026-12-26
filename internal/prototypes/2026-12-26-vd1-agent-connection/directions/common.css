@@ -1,0 +1,4 @@
+/* Parts that all three directions share, in the values of DESIGN.md. */
+.panel .check.off label { color: var(--soft); cursor: default; } .panel [type=checkbox]:disabled { background: none; box-shadow: inset 0 0 0 1px var(--soft); cursor: default; }
+.panel-inside .check .small .is { color: var(--ink); }
+.panel-inside .check:has([data-set=agent], [data-agent-ask=agent]) .small, .panel-inside [data-legend=agents] .small { white-space: normal; }

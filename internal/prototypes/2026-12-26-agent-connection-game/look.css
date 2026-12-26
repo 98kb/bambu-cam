@@ -1,0 +1,47 @@
+/* The look of Bambu Cam, signed off in VD1. The values are the ones in DESIGN.md. */
+@font-face { font-family: B612; src: url(fonts/b612-400.woff2) format("woff2"); font-weight: 400; }
+@font-face { font-family: B612; src: url(fonts/b612-700.woff2) format("woff2"); font-weight: 700; }
+@font-face { font-family: "B612 Mono"; src: url(fonts/b612-mono-400.woff2) format("woff2"); font-weight: 400; }
+@font-face { font-family: "B612 Mono"; src: url(fonts/b612-mono-700.woff2) format("woff2"); font-weight: 700; }
+
+.look-bambu { --now: #ff7a1f; --now-hover: #ff9147; --on-now: #1f0e03; --alert: #b3170e; --on-alert: #fff; --glass: #0c0f10b3; --track: #0c0f10cc; --outline: #0c0f10; --screen: #0a0c0d; --screen-soft: #a7b1b5;
+  --sheet: #14181a; --ink: #eef1f2; --soft: #a7b1b5; --well: #0a0c0d; --edge: #6f7a7f; --hover: #ffffff1a; --focus: #ff7a1f; font-family: B612, sans-serif; }
+.look-bambu[data-sheet=light] { --sheet: #f4f6f6; --ink: #14181a; --soft: #545f64; --well: #fff; --edge: #7c878c; --hover: #14181a14; --focus: #14181a; }
+.look-bambu :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.look-bambu .i { width: 16px; height: 16px; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
+.look-bambu .lamp { width: 7px; height: 7px; flex: none; background: var(--now); }
+
+/* camera window: tags and buttons. camera.css has the rest. */
+.look-bambu .cam { border-radius: 6px; box-shadow: 0 1px 3px #0005, 0 12px 28px -4px #0007; font-size: 12px; line-height: 1; color: #fff; }
+.look-bambu .cam :focus-visible { outline-color: #fff; outline-offset: -2px; }
+.look-bambu .ui { overflow: hidden; }
+.look-bambu .cam b { font-weight: 700; } .look-bambu .cam [data-t] { white-space: nowrap; flex: none; } .look-bambu .cam [data-t]:empty { display: none; }
+.look-bambu .cam :is(.percent, .timeleft, .glance, .nozzle, .bed) { font-family: "B612 Mono", monospace; letter-spacing: -.03em; }
+.look-bambu .cam .job { color: #ffffffd9; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
+
+.look-bambu .tag { position: absolute; height: 24px; padding: 0 9px; display: flex; align-items: center; gap: 8px; border-radius: 3px; background: var(--glass); backdrop-filter: blur(12px); }
+.look-bambu .tools { padding: 0; gap: 0; overflow: hidden; }
+.look-bambu .tools button { width: 28px; height: 24px; display: grid; place-items: center; color: #ffffffd9; } .look-bambu .tools button:hover { background: #ffffff33; color: #fff; }
+.look-bambu .tools [aria-pressed=true] .body { fill: currentColor; }
+
+.look-bambu .dismiss { height: 24px; padding: 0 10px; border-radius: 2px; background: #fff; color: #8a0d06; font-weight: 700; } .look-bambu .dismiss:hover { background: #ffe1de; }
+
+/* dialog */
+.look-bambu .dialog { width: 580px; padding: 20px 22px 18px; border-radius: 6px; background: var(--sheet); color: var(--ink); box-shadow: 0 1px 3px #0005, 0 20px 48px -6px #0008; font-size: 13px; line-height: 1.5; }
+.look-bambu[data-sheet=dark] .dialog { box-shadow: inset 0 0 0 1px #ffffff1f, 0 20px 48px -6px #0008; }
+.look-bambu h2 { font-size: 18px; font-weight: 700; line-height: 1.25; } .look-bambu .sub { color: var(--soft); margin: 3px 0 18px; }
+.look-bambu .split { display: grid; grid-template-columns: 1fr 236px; gap: 22px; }
+.look-bambu label { display: block; margin-bottom: 4px; } .look-bambu .code { margin-top: 13px; }
+.look-bambu .well { height: 34px; border-radius: 3px; background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); } .look-bambu .well:focus-within { box-shadow: inset 0 0 0 2px var(--focus); }
+.look-bambu .well input { padding: 0 10px; } .look-bambu ::placeholder { color: var(--soft); opacity: 1; }
+.look-bambu .well button { width: 34px; height: 34px; display: grid; place-items: center; color: var(--soft); } .look-bambu .well button:hover { color: var(--ink); }
+.look-bambu .hint { font-size: 12px; color: var(--soft); margin-top: 7px; }
+.look-bambu .preview { border-radius: 3px; background: var(--screen); display: grid; place-items: center; min-height: 172px; } .look-bambu .preview img { position: absolute; inset: 0; }
+.look-bambu .preview p { padding: 0 24px; text-align: center; color: var(--screen-soft); position: relative; }
+.look-bambu[data-step=wrong] .preview p { margin: 0 14px; padding: 7px 11px; border-radius: 3px; background: var(--alert); color: var(--on-alert); font-weight: 700; }
+.look-bambu[data-step=done] .preview p { position: absolute; left: 8px; bottom: 8px; height: 24px; display: flex; align-items: center; gap: 8px; padding: 0 9px; border-radius: 3px; background: var(--glass); backdrop-filter: blur(12px); color: #fff; font-size: 12px; }
+.look-bambu[data-step=done] .preview p::before { content: ""; width: 7px; height: 7px; background: var(--now); }
+.look-bambu .actions { display: flex; gap: 8px; margin-top: 18px; } .look-bambu .actions i { flex: 1; } .look-bambu .rescan { margin-left: -14px; }
+.look-bambu .actions button { height: 34px; padding: 0 14px; border-radius: 3px; } .look-bambu .actions button:hover { background: var(--hover); } .look-bambu .actions button:disabled { color: var(--soft); background: none; }
+.look-bambu .actions .connect { background: var(--now); color: var(--on-now); font-weight: 700; padding: 0 20px; } .look-bambu .actions .connect:hover { background: var(--now-hover); } .look-bambu .actions .connect:disabled { background: var(--hover); color: var(--soft); }
+.look-bambu .list { background: var(--sheet); border-radius: 3px; padding: 3px; box-shadow: 0 0 0 1px var(--edge), 0 10px 24px #0005; } .look-bambu .list button { padding: 8px 7px; border-radius: 2px; } .look-bambu .list button:hover { background: var(--hover); }

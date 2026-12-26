@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bambu Cam: agent connection game</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="desktop.css">
+<link rel="stylesheet" href="look.css">
+<link rel="stylesheet" href="camera.css">
+<link rel="stylesheet" href="setup.css">
+<link rel="stylesheet" href="settings.css">
+<link rel="stylesheet" href="around.css">
+<link rel="stylesheet" href="agent.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; min-width: 1180px; display: grid; grid-template-rows: auto 1fr; background: #fff; color: #222; font: 13px/1.3 system-ui, sans-serif; }
+  .set { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 14px; border-bottom: 1px solid #ccc; }
+  .set label { display: flex; align-items: center; gap: 6px; } .set select { font: inherit; padding: 4px; max-width: 150px; } .set [type=range] { width: 100px; }
+  .set :focus-visible { outline: 2px solid #1a5fd0; outline-offset: 1px; }
+  main { min-height: 0; position: relative; } .desktop { height: 100%; }
+  .bare > .set, .bare :is(.paper, .shell) { display: none; } .bare { grid-template-rows: 1fr; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="set">
+  <b>Agent connection game</b>
+  <button type="button" data-agent-page>Agent settings</button>
+  <label>Agent sessions <select data-world="agents"><option value="0">None</option><option value="1">One</option><option value="2">Two</option></select></label>
+  <label>Picture <select name="picture"></select></label>
+  <label>Print <select name="status"></select></label>
+  <label>Reason <select name="why"></select></label>
+  <label>Progress <input type="range" name="percent" min="1" max="99"></label>
+  <label>Printer settings <select data-world="visit"></select></label>
+  <label>Search finds <select data-world="finds"></select></label>
+  <label>Test gives <select data-world="test"></select></label>
+  <label><input type="checkbox" data-world="slicer"> Bambu Studio has the code</label>
+  <label>Model <select data-world="machine"></select></label>
+  <label>System <select data-world="system"><option value="windows">Windows</option><option value="linux">Linux</option></select></label>
+  <label>Bar <select data-world="bar"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+  <label>Make this happen <select data-event></select></label>
+  <label>Check now gives <select data-check><option value="none">Latest version</option><option value="available">New version</option><option value="fails">No answer</option></select></label>
+  <label><input type="checkbox" data-world="started"> A print starts during the download</label>
+  <label><input type="checkbox" data-world="broken"> The next download fails</label>
+  <label>Detector download <select data-world="download"></select></label>
+  <label>Own model gives <select data-world="own"></select></label>
+  <label><input type="checkbox" data-world="ffmpeg"> ffmpeg</label>
+  <label>Desktop <select name="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  <label>Window <select name="width"><option value="240">Smallest</option><option value="320">Small</option><option value="480">Medium</option><option value="960">Large</option></select></label>
+  <label><input type="checkbox" name="light"> Chamber light</label>
+  <label><input type="checkbox" name="keep"> Keep controls open</label>
+</div>
+<main></main>
+<script type="module">
+import { OPTIONS } from "./desktop.js";
+import { STATUSES, WHY, defaults } from "./camera.js";
+import { VISITS, FINDS, TESTS } from "./setup.js";
+import { MACHINES, DOWNLOADS, MODELS } from "./settings.js";
+import { world as fresh } from "./around.js";
+import { play } from "./game.js";
+import { events, GROUPS } from "./words.js";
+import { agentLook as look } from "./agent.js";
+
+const state = { ...defaults, ...JSON.parse(sessionStorage.agentGame || "{}") };
+const world = { ...fresh, agents: 1 };
+const query = new URLSearchParams(location.search);
+for (const [k, v] of query) if (k in state) state[k] = typeof state[k] === "boolean" ? v === "1" : typeof state[k] === "number" ? +v : v; else if (k in world) world[k] = typeof world[k] === "boolean" ? v === "1" : v;
+document.body.classList.toggle("bare", query.has("bare"));  // only the product, for a comparison with Qt
+const set = document.querySelector(".set"), options = (all) => Object.entries(all).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+for (const [key, all] of [["picture", OPTIONS.picture], ["status", STATUSES], ["why", WHY]]) set.querySelector(`[name=${key}]`).innerHTML = options(all);
+for (const [key, all] of [["visit", { none: "Closed", ...VISITS }], ["finds", FINDS], ["test", TESTS], ["machine", MACHINES], ["download", DOWNLOADS], ["own", MODELS]]) set.querySelector(`[data-world=${key}]`).innerHTML = options(all);
+set.querySelector("[data-event]").innerHTML = '<option value="">Choose…</option><option value="start">A print starts</option><option value="clip">A print starts, with a timelapse</option>' + Object.entries(GROUPS).map(([g, n]) => `<optgroup label="${n}">${Object.entries(events).filter(([id, e]) => e.group === g && !["loading", "waits", "broke"].includes(id)).map(([id, e]) => `<option value="${id}">${e.label}</option>`).join("")}</optgroup>`).join("");
+function panel(s) {
+  // while the settings are open, they are the camera window: its own controls wait
+  const form = document.querySelector(".setup"), busy = Boolean(form && !form.hidden);
+  for (const f of set.querySelectorAll("[name]:not([name=theme])")) f.disabled = busy || (f.name === "why" && s.status !== "offline");
+  for (const f of set.querySelectorAll("[data-world]")) if (f.type === "checkbox") f.checked = world[f.dataset.world]; else f.value = f.dataset.world === "visit" ? (busy ? form.dataset.visit : "none") : world[f.dataset.world];
+  sessionStorage.agentGame = JSON.stringify({ ...s, dismissed: false });
+  for (const f of set.querySelectorAll("[name]")) if (f.type === "checkbox") f.checked = s[f.name]; else f.value = f.name === "width" ? [240, 320, 480, 960].reduce((a, b) => Math.abs(b - s.width) < Math.abs(a - s.width) ? b : a) : s[f.name];
+}
+const el = document.createElement("div");
+document.querySelector("main").append(el);
+const desktop = window.desktop = play(el, look, { state, world, onchange: panel });
+panel(desktop.state);
+set.querySelector("[data-agent-page]").onclick = () => { desktop.act("options"); desktop.app.set({ page: "agent" }); };
+set.oninput = ({ target: f }) => {
+  const key = f.dataset.world;
+  if ("event" in f.dataset) { const id = f.value; f.value = ""; if (id) desktop.happen(id); return; }
+  if ("check" in f.dataset) { world.check = f.value === "fails" ? "fails" : "works"; if (["none", "available"].includes(world.update)) world.update = f.value === "available" ? "available" : "none"; desktop.app.p.checked = ""; return desktop.app.change(); }
+  if (key) {
+    world[key] = f.type === "checkbox" ? f.checked : key === "agents" ? +f.value : f.value;
+    if (key === "agents") return desktop.refresh();
+    if (["machine", "download", "own", "ffmpeg", "system", "bar", "started", "broken"].includes(key)) { desktop.app.failed = false; return desktop.app.change(); }
+    if (key === "visit" && f.value === "none") desktop.shut(); else if (key === "visit") desktop.begin(f.value); else if (!desktop.form.hidden) desktop.begin(desktop.setup.m.visit);
+    return;
+  }
+  f.name === "width" ? desktop.resize(+f.value, true) : desktop.set({ [f.name]: f.type === "checkbox" ? f.checked : ["percent", "width"].includes(f.name) ? +f.value : f.value });
+};
+</script>
+</body>
+</html>
