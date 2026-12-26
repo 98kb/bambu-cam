@@ -31,7 +31,7 @@ Not tested: Qt, Windows, a real tray, and a screen reader. On a phone, the stand
 
 ## Proposed changes outside this directory
 
-The owner answered "accept all" on 2026-12-26. Not yet written into DESIGN.md.
+The owner answered "accept all" on 2026-12-26. All five are written into DESIGN.md.
 
 - [accepted] DESIGN.md, Words: "Agent connection", "Camera pictures", and "Agent connected" or "2 agents connected". Use "connected", not "reading".
 - [accepted] DESIGN.md, Layout: the settings pages are Window, Timelapse, Alerts, Agent, Bambu Cam.
