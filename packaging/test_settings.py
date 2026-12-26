@@ -311,6 +311,7 @@ def test_program_page():
           "no remove command")
     body = page.body.parentWidget()
     need = body.layout().totalHeightForWidth(body.width())  # a wrapped label's sizeHint guesses its width
+    print("DIAG", body.width(), app.widget.size(), page.width(), page.minimumSizeHint(), app.widget.page.width(), [(type(c).__name__, c.width(), c.minimumSizeHint().width()) for c in app.widget.page.findChildren(bambu_cam.QWidget) if c.parent() is app.widget.page], [(type(c).__name__, c.minimumSizeHint().width(), c.sizeHint().width()) for c in page.findChildren(bambu_cam.QWidget) if c.isVisibleTo(page)], flush=True)
     check(need <= body.height() + 1 and page.copy.height() == page.command.height() == 28,
           f"the page does not fit: {need} > {body.height()}, width {body.width()}, window {app.widget.size()}, "
           f"screen dpr {app.widget.devicePixelRatio()}, font {bambu_cam.QApplication.font().pointSizeF()}; groups: "
