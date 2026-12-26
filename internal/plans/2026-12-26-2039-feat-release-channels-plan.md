@@ -14,7 +14,7 @@ execution: code
 
 - **Objective:** Users know that Bambu Cam is beta software, and a user who wants changes early gets each night's build of `main` through the normal update path, while all other users stay on stable releases.
 - **Product authority:** the owner. This plan owns two parts: the Beta label and the Nightly channel.
-- **Open blockers:** two visual decisions go to the prototyper before build planning: the look and place of the Beta label, and the Updates setting with its Linux commands (see `internal/visual-decisions.md`).
+- **Open blockers:** VD1 and VD2 (see Visual Decisions) go to the prototyper before build planning.
 
 ---
 
@@ -66,6 +66,15 @@ The website and the app also do not tell users that the product is young, so the
 - R12. On Linux, choosing Nightly shows the one-time command that adds the nightly apt source and key. The update message stays "run apt upgrade".
 - R13. On Linux, choosing Stable while the nightly apt source is in use shows the command that removes it. The README tells apt users the same two commands.
 
+### Visual Decisions
+
+The directories are under `internal/prototypes/`. Build planning starts only when each decision is signed off or dropped, per `internal/visual-decisions.md`. VD1 comes first.
+
+| ID | Decision | Surfaces that each need a verdict | Directory |
+|---|---|---|---|
+| VD1 | Beta label | The label on the app's Bambu Cam page, on the website and in the README, its words and its place (R1) | `2026-12-26-vd1-beta-label/` |
+| VD2 | Updates setting | The Stable / Nightly choice on the settings page, and the Linux add and remove commands (R9, R12, R13) | `2026-12-26-vd2-updates-setting/` |
+
 ### Acceptance Examples
 
 - AE1. **Covers R10, R11.** Given a Windows user on 1.14.0 who chooses Nightly, when a nightly build `1.14.0+nightly.20261228` exists, then the app offers that update and installs it after the SHA-256 check.
@@ -93,8 +102,7 @@ The website and the app also do not tell users that the product is young, so the
 
 **Resolve Before Planning**
 
-- The look and place of the Beta label in the app and on the website. This is a visual decision for the prototyper.
-- The look of the Updates setting and of the Linux commands on the settings page. This is a visual decision for the prototyper.
+- VD1 and VD2 (see Visual Decisions).
 
 **Deferred to Planning**
 
