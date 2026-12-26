@@ -34,6 +34,34 @@ def test_version():
     check(bambu_cam.app_version(folder) == "1.12.0", "the version file is not read")
     (folder / "version").write_text("junk\n")
     check(bambu_cam.app_version(folder) is None, "a bad version file gives a version")
+    (folder / "version").write_text(f"{NIGHTLY}\n")
+    check(bambu_cam.app_version(folder) == NIGHTLY, "the version file of a nightly build is not read")
+
+
+NIGHTLY = "1.14.0+nightly.20261228"
+
+
+def test_nightly_versions():
+    newer = bambu_cam.newer
+    pairs = [("1.14.0+nightly.20261228", "1.14.0"), ("1.15.0", "1.14.0+nightly.20261228"),
+             ("1.14.0+nightly.20261229", "1.14.0+nightly.20261228"), ("1.14.1", "1.14.0+nightly.20261231")]
+    for high, low in pairs:
+        check(newer(high, low) and not newer(low, high), f"{high} is not newer than {low}")
+    check(not newer(NIGHTLY, NIGHTLY), "a nightly build is newer than itself")
+    for bad in ("1.14.0+nightly.2026122", "1.14.0+beta.20261228", "1.14.0+nightly", "1.14.0-nightly.20261228",
+                "1.14.0+nightly.20261228x", "nightly"):
+        check(bambu_cam.parse_version(bad) is None, f"a version: {bad}")
+    if shutil.which("dpkg"):  # apt must sort the versions as the app does
+        for high, low in pairs:
+            same = subprocess.run(["dpkg", "--compare-versions", high, "gt", low]).returncode == 0
+            check(same, f"dpkg does not sort {high} above {low}")
+    root = Path(__file__).resolve().parent.parent
+    for script in ("build-deb.sh", "build-windows.sh"):
+        for version, good in ((NIGHTLY, True), ("1.14.0", True), ("1.14.0+nightly.2026122", False), ("1.14", False)):
+            # only the line of the script that checks the version
+            line = next(l for l in (root / script).read_text(encoding="utf-8").splitlines() if l.startswith('[[ "$VERSION" =~'))
+            ran = subprocess.run(["bash", "-c", line], env={**os.environ, "VERSION": version}, capture_output=True)
+            check((ran.returncode == 0) == good, f"{script} with {version}: exit {ran.returncode}")
 
 
 def release_json(tag="v1.12.0", installer=True, notes=None, **extra):
@@ -428,7 +456,7 @@ def test_quit():
     check(not left, f"a stopped download leaves files: {left}")
 
 
-TESTS = [test_version, test_rules, test_check, test_download, test_installer_command, test_no_version,
+TESTS = [test_version, test_nightly_versions, test_rules, test_check, test_download, test_installer_command, test_no_version,
          test_app, test_quit, test_linux]
 
 

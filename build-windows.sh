@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION="${VERSION:-1.0.0}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad VERSION: $VERSION" >&2; exit 1; }
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\+nightly\.[0-9]{8})?$ ]] || { echo "bad VERSION: $VERSION" >&2; exit 1; }
 ISCC="${ISCC:-iscc}"
 # Exact interpreter build. Bump deliberately; the build stops if the bundled versions differ.
 PY_VERSION="3.12.11"

@@ -2163,9 +2163,10 @@ CHECK_EVERY = 24 * 3600  # seconds between two automatic checks
 
 
 def parse_version(text):
-    """(1, 12, 0) for "1.12.0" or "v1.12.0", else None."""
-    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", text) if isinstance(text, str) else None
-    return tuple(map(int, m.groups())) if m else None
+    """(1, 12, 0, 0) for "1.12.0" or "v1.12.0", and (1, 12, 0, 20261228) for the nightly build
+    "1.12.0+nightly.20261228", which sorts above 1.12.0 and below the next version. Else None."""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)(?:\+nightly\.(\d{8}))?", text) if isinstance(text, str) else None
+    return tuple(int(part or 0) for part in m.groups()) if m else None
 
 
 def newer(version, than):

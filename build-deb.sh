@@ -5,7 +5,7 @@ set -euo pipefail
 umask 022  # package files must not be group- or world-writable
 cd "$(dirname "$0")"
 VERSION="${VERSION:-1.0.0}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad VERSION: $VERSION" >&2; exit 1; }
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\+nightly\.[0-9]{8})?$ ]] || { echo "bad VERSION: $VERSION" >&2; exit 1; }
 PY="3.12"
 # Exact interpreter build (python-build-standalone via uv, which checks its SHA-256).
 # Bump deliberately; the build stops if the bundled versions differ.
