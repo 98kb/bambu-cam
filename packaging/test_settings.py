@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_timelapse as tl  # noqa: E402  (its folders and settings)
 from PySide6.QtCore import QRect, Qt  # noqa: E402
-from PySide6.QtGui import QContextMenuEvent  # noqa: E402
+from PySide6.QtGui import QContextMenuEvent, QImage  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 bambu_cam, check, pause, settings = tl.bambu_cam, tl.check, tl.pause, tl.settings
@@ -110,6 +110,63 @@ def test_timelapse_page():
     bambu_cam.ffmpeg_path = real
 
 
+def test_agent_page():
+    app = start()
+    check(list(bambu_cam.SettingsPage.PANES) == ["window", "timelapse", "alerts", "agent", "program"],
+          "the pages are Window, Timelapse, Alerts, Agent, Bambu Cam")
+    page = settings(app, "agent")
+    check(not page.connection.isChecked() and page.state.said == "Off." and not page.pictures.isEnabled()
+          and page.pictures_words.said == "Turn on the agent connection first.", "off by default")
+    page.connection.click()
+    check(app.agent_on and page.state.said == "On. No agent is connected." and page.pictures.isEnabled(), "on")
+    check(page.pictures_words.said == "Agents get pictures and videos only with this on.",
+          f"pictures go only with Camera pictures on: {page.pictures_words.said}")
+    note = " ".join(w.text() for w in page.findChildren(bambu_cam.Words))
+    check("AI provider" in note and all(s in note for s in ("access code", "the camera", "the videos")),
+          f"what leaves the computer, and what read-only does not cover: {note}")
+    page.pictures.click()
+    check(app.agent_pictures and page.pictures.isChecked(), "pictures on")
+    app.on_agent_sessions(1)
+    check(page.state.said == "On. An agent is connected.", page.state.said)
+    app.on_agent_sessions(2)
+    check(page.state.said == "On. 2 agents are connected.", page.state.said)
+    page.connection.click()
+    check(not app.agent_on and not app.agent_pictures and not page.pictures.isChecked()
+          and not page.pictures.isEnabled(), "off also turns pictures off")
+    page.pictures.click()
+    check(not app.agent_pictures, "a check box that is not available does nothing")
+    app.close_settings()
+    stop(app)
+
+
+def test_agent_sign():
+    app = start()
+    w = app.widget
+    w._put(QRect(200, 150, 480, 270))
+    w.image, w.printer, w.data, w.link = QImage(480, 270, QImage.Format_RGB32), dict(REPORT), True, "live"
+    w._rebuild()
+    w.set_agent(0, False)
+    check(w.agent_items() == [] and "agent" not in w.accessibleName(), "no sign without a session")
+    w.grab()
+    check(w.agent_place.isEmpty(), "no place for a tooltip")
+    w.set_agent(1, False)
+    check(w.agent_items() == [("icon", "prompt", False)], "a session: the prompt icon")
+    check(w.accessibleName().endswith("An agent is connected"), w.accessibleName())
+    w.grab()
+    place = w.agent_place
+    check(place.width() == 13 + bambu_cam.TAG_PAD and place.top() == bambu_cam.MARGIN.top() + bambu_cam.INSET,
+          f"the sign is at the end of the state tag: {place}")
+    w.set_agent(1, True)
+    check(w.agent_items() == [("icon", "prompt", False), ("icon", "eye", False)], "pictures: and the eye")
+    check(w.accessibleName().endswith("An agent is connected. It can see the camera pictures"), w.accessibleName())
+    w.image = None  # no picture: the sign has its own tag
+    w._rebuild()
+    w.grab()
+    check(w.agent_place.left() == bambu_cam.MARGIN.left() + bambu_cam.INSET + bambu_cam.TAG_PAD,
+          f"its own tag at top left: {w.agent_place}")
+    stop(app)
+
+
 def test_needs():
     app = start()
     w = app.widget
@@ -205,7 +262,7 @@ def test_mouse():
     stop(app)
 
 
-TESTS = [test_open_and_close, test_keyboard, test_mouse, test_window_page, test_timelapse_page, test_needs, test_without_tray, test_tray_icons]
+TESTS = [test_open_and_close, test_keyboard, test_mouse, test_window_page, test_timelapse_page, test_agent_page, test_agent_sign, test_needs, test_without_tray, test_tray_icons]
 
 
 def main():

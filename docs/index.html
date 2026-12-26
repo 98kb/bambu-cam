@@ -157,6 +157,17 @@ sudo apt update &amp;&amp; sudo apt install bambu-cam</code></pre>
         <p>On X1 printers, also turn on <b>LAN Mode Liveview</b>.</p>
       </div>
     </div>
+    <div class="step lined" id="install-agent">
+      <div class="paper">
+        <h3>Connect an AI agent</h3>
+        <p>An AI agent on your computer, such as Claude Code, can read how the print is going. It cannot change anything. Turn on <b>Agent connection</b> in the settings, under <b>Agent</b>, then add Bambu Cam to the agent:</p>
+        <pre tabindex="0" aria-label="Command for Claude Code"><code>claude mcp add bambu-cam -- bambu-cam --mcp</code></pre>
+        <p>On Windows, use the full path of the app:</p>
+        <pre tabindex="0" aria-label="Command for Claude Code on Windows"><code>claude mcp add bambu-cam -- "%LOCALAPPDATA%\Programs\Bambu Cam\bambu-cam.exe" --mcp</code></pre>
+        <p>Camera pictures are a second setting.</p>
+        <p class="quiet">What an agent reads goes to its AI provider, so it leaves this computer. Pictures go only with Camera pictures on. Read-only is only for this connection. The agent's own permissions decide what else it can open, such as the settings file with the access code, the camera, and the timelapse videos.</p>
+      </div>
+    </div>
     <div class="step" id="install-printers">
       <div class="paper">
         <h3>Supported printers</h3>

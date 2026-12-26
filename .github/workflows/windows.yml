@@ -76,6 +76,10 @@ jobs:
         run: PATH="$PWD/build/windows/dist/bambu-cam:$PATH" build/windows/venv/Scripts/python.exe packaging/test_timelapse.py
       - name: Steady the bed in a timelapse
         run: PATH="$PWD/build/windows/dist/bambu-cam:$PATH" build/windows/venv/Scripts/python.exe packaging/test_steady.py
+      - name: Connect an agent to the app
+        run: build/windows/venv/Scripts/python.exe packaging/test_agent.py
+      - name: Serve MCP from the built app, which has no console
+        run: build/windows/venv/Scripts/python.exe packaging/test_agent.py build/windows/dist/bambu-cam/bambu-cam.exe --mcp
       - name: Send print alerts
         run: build/windows/venv/Scripts/python.exe packaging/test_alerts.py
       - name: Watch a print
