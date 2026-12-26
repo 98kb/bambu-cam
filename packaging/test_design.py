@@ -42,6 +42,7 @@ def app_values():
         "typography.figures.letterSpacing": f"{b.TRACKING}em",
         "spacing.inset": f"{b.INSET}px", "spacing.tag": f"{b.TAG_PAD}px",
         "components.field.height": f"{b.BUTTON_HEIGHT}px", "components.alert.height": f"{b.ALERT_HEIGHT}px",
+        "spacing.field-gap": f"{b.FIELD_GAP}px", "spacing.section": f"{b.SECTION}px", "spacing.sheet": f"{b.SHEET}px",
         "components.tag.height": f"{b.TAG_HEIGHT}px", "components.tag.padding": f"0 {b.TAG_PAD}px",
         "components.button-main.height": f"{kinds['main'][0]}px", "components.button-main.padding": f"0 {kinds['main'][1]}px",
         "components.button-main.backgroundColor": f"{{colors.{kinds['main'][5]}}}",

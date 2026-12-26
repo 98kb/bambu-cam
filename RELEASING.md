@@ -34,7 +34,7 @@ Start from the notes of the previous release (`gh release view --json body -q .b
 gh release create v$V --draft --target $C --title "Bambu Cam $V" --notes-file notes.md $OUT/*
 ```
 
-Done when the draft has the four files, and the digests of the installer and the package equal the SHA-256 block. Show the draft to the owner.
+Done when the draft has the four files, and the digests of the installer and the package equal the SHA-256 block. Show the draft to the owner, together with the pictures of the app from Windows Server: the artifact `app-pictures` of the run in step 1. If nobody tested on Windows 10 and 11, the notes say so.
 
 ## 3. Publish when the owner says so
 

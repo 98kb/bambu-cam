@@ -2038,6 +2038,7 @@ TYPE = {"title": (18, True), "body": (13, False), "small": (12, False), "figures
 TRACKING = -0.03  # letter spacing of the figures, in em
 ROUNDED = {"inner": 2, "control": 3, "window": 6}
 INSET, TAG_PAD = 8, 9
+FIELD_GAP, SECTION, SHEET = 10, 14, 16  # between fields, between groups, at the sides of a page
 TAG_HEIGHT, ALERT_HEIGHT, BUTTON_HEIGHT = 24, 30, 34
 SHADOW_LAYERS = ((1, 3, 0, 0x55), (12, 28, -4, 0x77))  # y offset, blur, spread, alpha
 MARGIN = QMargins(24, 14, 24, 36)  # room for the shadow
@@ -4400,7 +4401,7 @@ class SetupPage(Page):
             grid.addWidget(field, 3 * row, 1)
             below.setContentsMargins(0, 4, 0, 0)
             grid.addWidget(below, 3 * row + 1, 1)
-        grid.setRowMinimumHeight(2, 10)
+        grid.setRowMinimumHeight(2, FIELD_GAP)
 
         self.search_button = Button("Search again", "plain", self.search)
         self.save_button = Button("Save without a picture", "plain", self.save_anyway)
@@ -4429,7 +4430,7 @@ class SetupPage(Page):
         for b in (self.save_button, self.cancel_button, self.go):
             actions.addWidget(b)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(4, 14, 16, 12)  # the words of the first button start at the edge of the form
+        lay.setContentsMargins(4, 14, SHEET, 12)  # the words of the first button start at the edge of the form
         lay.setSpacing(0)
         lay.addWidget(self.form, 1)
         lay.addLayout(actions)
@@ -4776,7 +4777,7 @@ class Pane(QWidget):
         self.strips.hide()
         self.shown_strips = None
         body = QWidget()
-        self.body = column(body, 14)
+        self.body = column(body, SECTION)
         self.body.setContentsMargins(0, 10, 0, 0)
         self.actions = QHBoxLayout()
         self.actions.setSpacing(6)
@@ -5073,6 +5074,7 @@ class UpdatePane(Pane):
 
 class WatcherPane(Pane):
     """The setup of the print watcher: choose a source, then download or test it, and turn it on."""
+    DOWNLOADING = "Downloading… {}%. It stops if you leave this page."
 
     def __init__(self, page):
         super().__init__(page, "Print watcher")
@@ -5258,11 +5260,11 @@ class WatcherPane(Pane):
             worker.progress.connect(self.on_progress)
             worker.done.connect(self.on_installed, Qt.QueuedConnection)
             self.load.setValue(0)
-            self.start(worker, "Downloading… 0%")
+            self.start(worker, self.DOWNLOADING.format(0))
 
     def on_progress(self, percent):
         self.load.setValue(percent)
-        self.message.say(f"Downloading… {percent}%")
+        self.message.say(self.DOWNLOADING.format(percent))
 
     def end_worker(self):
         worker, self.worker = self.worker, None

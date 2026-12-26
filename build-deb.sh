@@ -122,4 +122,8 @@ chmod 0755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
 
 mkdir -p dist
 dpkg-deb --root-owner-group --build -Zxz "$PKG" "dist/bambu-cam_amd64.deb" >/dev/null
+# Without its fonts the app starts and looks wrong, so nothing else would show that they are missing.
+mkdir "$STAGE/built"
+dpkg-deb --fsys-tarfile dist/bambu-cam_amd64.deb | tar x -C "$STAGE/built" ./opt/bambu-cam/fonts
+diff -r fonts "$STAGE/built/opt/bambu-cam/fonts"
 echo "dist/bambu-cam_amd64.deb"
