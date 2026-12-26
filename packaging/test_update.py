@@ -58,7 +58,8 @@ def test_nightly_versions():
     root = Path(__file__).resolve().parent.parent
     bash = "bash"
     if sys.platform == "win32" and shutil.which("git"):  # not the bash of WSL in System32
-        bash = str(Path(shutil.which("git")).resolve().parents[1] / "bin" / "bash.exe")
+        bash = next((str(p / "bin" / "bash.exe") for p in Path(shutil.which("git")).resolve().parents
+                     if (p / "bin" / "bash.exe").exists()), bash)
     for script in ("build-deb.sh", "build-windows.sh"):
         for version, good in ((NIGHTLY, True), ("1.14.0", True), ("1.14.0+nightly.2026122", False), ("1.14", False)):
             # only the line of the script that checks the version
