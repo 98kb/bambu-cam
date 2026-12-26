@@ -51,6 +51,12 @@ with sync_playwright() as p:
             if heading.count():
                 heading.first.evaluate(CENTRE)
                 still(place)
+                if place == "3-light":   # the ring on the bulb: with the keyboard focus on the next button, then after a click
+                    bulb = page.locator("[data-do=light]")
+                    bulb.press("Tab")
+                    still("3-light-focus")
+                    bulb.click()
+                    still("3-light-used")
         page.evaluate('scrollTo({top: 1e6, behavior: "instant"})')
         still("7-end")
     browser.close()
