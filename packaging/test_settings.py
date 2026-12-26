@@ -309,11 +309,11 @@ def test_program_page():
           and page.command_words.said == "Run this once, so that apt stops nightly builds:"
           and page.copy.text() == "Copy" and page.command.accessibleName() == "Remove the nightly apt source",
           "no remove command")
-    check(page.copy.height() == page.command.height() == 28, "the command row is not 28 px high")
     if sys.platform != "win32":  # the command shows only on Linux; Windows CI draws all text wider, also the list
         body = page.body.parentWidget()
         need = body.layout().totalHeightForWidth(body.width())  # a wrapped label's sizeHint guesses its width
-        check(need <= body.height() + 1, f"the page does not fit: {need} > {body.height()}")
+        check(need <= body.height() + 1 and page.copy.height() == page.command.height() == 28,
+              f"the page does not fit: {need} > {body.height()}, or the command row is not 28 px high")
     bambu_cam.NIGHTLY_SOURCE.unlink()
     settings(app, "window")
     check(not [w for w in app.widget.page.findChildren(bambu_cam.QLabel) if w.text() == "Beta" and w.isVisible()],
