@@ -2156,6 +2156,9 @@ class Awake:
 # ---------- updates ----------
 
 RELEASES_URL = "https://api.github.com/repos/98kb/bambu-cam/releases/latest"
+NIGHTLY_URL = "https://api.github.com/repos/98kb/bambu-cam/releases/tags/nightly"  # one rolling pre-release
+NIGHTLY_SOURCE = Path("/etc/apt/sources.list.d/bambu-cam-nightly.list")  # the app only reads it
+CHANNELS = (("Stable", "stable"), ("Nightly", "nightly"))
 RELEASES_PAGE = "https://github.com/98kb/bambu-cam/releases"
 INSTALLER = "bambu-cam-setup.exe"  # the name in every release (RELEASING.md)
 APT_COMMAND = "sudo apt update && sudo apt upgrade"
@@ -2173,6 +2176,15 @@ def newer(version, than):
     return parse_version(version) > parse_version(than)
 
 
+def nightly(version):
+    return "+nightly." in version
+
+
+def nightly_source():
+    """Linux: apt gets nightly builds."""
+    return NIGHTLY_SOURCE.exists()
+
+
 def app_version(folder=None):
     """The version that the build wrote next to the app. None for a run from source."""
     try:
@@ -2186,18 +2198,25 @@ Release = collections.namedtuple("Release", "version page installer notes")
 
 
 def release_from_json(data):
-    """The release in GitHub's answer, or None when it is not a normal release with a version."""
-    if not isinstance(data, dict) or data.get("draft") or data.get("prerelease"):
+    """The release in GitHub's answer, or None when it is not a normal release with a version, or the
+    nightly pre-release. Its tag is always "nightly", so its title has the version: "Bambu Cam 1.14.0+nightly.20261228 beta"."""
+    if not isinstance(data, dict) or data.get("draft"):
         return None
-    if not parse_version(data.get("tag_name")):
+    if data.get("prerelease"):
+        m = re.match(r"Bambu Cam (\S+)", data.get("name") or "") if data.get("tag_name") == "nightly" else None
+        version = m and m.group(1)
+        if not version or not parse_version(version) or not nightly(version):
+            return None
+    elif parse_version(data.get("tag_name")):
+        version = data["tag_name"].removeprefix("v")
+    else:
         return None
     page = data.get("html_url")
     page = page if isinstance(page, str) and page.startswith(RELEASES_PAGE + "/") else RELEASES_PAGE
     installer = next((a.get("browser_download_url") for a in data.get("assets") or ()
                       if isinstance(a, dict) and a.get("name") == INSTALLER), None)
     notes = data.get("body")
-    return Release(data["tag_name"].removeprefix("v"), page, installer if isinstance(installer, str) else None,
-                   notes if isinstance(notes, str) else "")
+    return Release(version, page, installer if isinstance(installer, str) else None, notes if isinstance(notes, str) else "")
 
 
 def installer_digest(notes):
@@ -2276,18 +2295,35 @@ class Updates:
         return None
 
 
+def read_release(url):
+    with http_get(url, "application/vnd.github+json") as answer:
+        return release_from_json(json.loads(answer.read(1 << 20)))
+
+
 class Checker(QThread):
+    """Reads the latest release and, with `nightly`, also the nightly build. Gives the newer of the two."""
     done = Signal(object, str)  # the release, or None and why
+
+    def __init__(self, nightly=False):
+        super().__init__()
+        self.nightly = nightly
 
     def run(self):
         try:
-            with http_get(RELEASES_URL, "application/vnd.github+json") as answer:
-                release = release_from_json(json.loads(answer.read(1 << 20)))
+            release = read_release(RELEASES_URL)
             if release is None:
                 raise ValueError("no normal release")
-            self.done.emit(release, "")
         except (OSError, ValueError, http.client.HTTPException) as e:
             self.done.emit(None, str(e) or type(e).__name__)
+            return
+        if self.nightly:
+            try:
+                build = read_release(NIGHTLY_URL)
+            except (OSError, ValueError, http.client.HTTPException):
+                build = None  # no nightly build yet: the stable release is the answer
+            if build and newer(build.version, release.version):
+                release = build
+        self.done.emit(release, "")
 
 
 class Downloader(QThread):
@@ -2303,6 +2339,10 @@ class Downloader(QThread):
     def run(self):
         folder = Path(tempfile.mkdtemp(prefix="bambu-cam-update-"))
         try:
+            if nightly(self.release.version):  # its files change each night under the same names
+                self.release = read_release(NIGHTLY_URL)
+                if self.release is None:
+                    raise ValueError("The nightly build is not available now.")
             digest = installer_digest(self.release.notes)
             if not digest:
                 raise ValueError("The release notes give no SHA-256 for the installer.")
@@ -3988,6 +4028,8 @@ class App:
         version = app_version()  # None for a run from source: no checks
         self.updates = Updates(version, settings.value("update/notified", "", type=str)) if version else None
         self.auto_check = settings.value("update/auto", True, type=bool)
+        channel = settings.value("update/channel", "stable", type=str)
+        self.channel = channel if channel in dict(CHANNELS).values() else "stable"
         self.installs = WINDOWS  # on Linux, apt installs the update
         self.checker = self.downloader = None
         self.manual_check = False
@@ -4341,6 +4383,17 @@ class App:
         self.widget.settings.setValue("update/auto", on)
         self.auto_check = on
 
+    def set_channel(self, channel):
+        """Stable or Nightly. It works at once: an offered build of the other channel goes, and a check starts."""
+        self.widget.settings.setValue("update/channel", channel)
+        self.channel = channel
+        u = self.updates
+        if channel == "stable" and u.state == "available" and nightly(u.release.version):
+            u.release, u.state, u.failed = None, "none", False
+        if self.auto_check:
+            self.check_updates()
+        self.refresh()
+
     def check_updates(self, manual=False):
         self.manual_check |= manual
         if manual:
@@ -4349,7 +4402,7 @@ class App:
         if self.checker:
             return
         self.last_check = time.time()
-        self.checker = Checker()
+        self.checker = Checker(self.channel == "nightly" and (self.installs or nightly_source()))
         self.checker.done.connect(self.on_checked, Qt.QueuedConnection)
         self.checker.start()
 
@@ -4409,8 +4462,9 @@ class App:
 
     def on_downloaded(self, path, error):
         self.downloader.wait()
-        self.downloader = None
         u = self.updates
+        u.target = self.downloader.release  # a nightly build can be newer than the offer
+        self.downloader = None
         if error:
             u.state, u.failed, self.failed_page = "available", True, u.target.page
             self.notify("Update failed", f"Bambu Cam {u.target.version} was not installed. "
