@@ -1,4 +1,4 @@
-// The agent connection game (plan 2026-12-26-1333) starts from the shared prototype of the design-system overhaul.
+// The agent connection game (plan 2026-12-26-1333) starts from the shared prototype of the design-system overhaul. agent.js adds VD1.
 // The look of Bambu Cam, signed off in VD1, with the camera window from VD2, the first run from VD3 the settings from VD4 and the desktop around it from VD5. DESIGN.md has the rules.
 import { lamp, heat, flag, head, bar, nothing } from "./camera.js";
 import { says, asked } from "./words.js";
