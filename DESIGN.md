@@ -218,7 +218,7 @@ The website is the workbench itself. These rules are only for the website. All o
 - **Printed footer:** the nozzle prints an orange block with layer lines and raised dark letters. It stands on a dark plate with the legal text. It stays orange when the light is off.
 - **Orange** is only for the filament, the printed footer and the main button. On the orange, the main button is dark (`on-now`), with white text.
 - **Download buttons:** 56 px high, with a second line in 12 px for the system and the size. They are on the page twice, at the top and in the footer. The main one is for the system of the visitor.
-- **Text:** 16 px, and 18 px for the first paragraph. The page title is 44 to 80 px, a paper title 24 to 30 px, and the letters in the footer 40 to 84 px. The large printed letters have a contrast of at least 3:1.
+- **Text:** 16 px, and 18 px for the first paragraph (17 px on a phone). The header and the button labels are 15 px. The commands, **Copy** and the footer are 14 px. The page title is 44 to 80 px, **Install it** 34 to 58 px, a paper title 24 to 30 px, and the letters in the footer 40 to 84 px. The large printed letters have a contrast of at least 3:1.
 - **Demo:** the camera window of the app, with all its rules. It lies on top of the page and must not cover text.
 - **Pictures:** real prints with a licence, with the credit in the footer. Blur the name of the manufacturer.
 

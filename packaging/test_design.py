@@ -85,6 +85,9 @@ def test_website():
     others = {(n, c) for n, c in re.findall(r"--([\w-]+): (#\w{6})", css.split("\n}", 1)[1]) if n not in ("hover", "focus", "rule", "line", "fine")}
     missing = [f"{n}: {c}" for n, c in sorted(others) if c not in DESIGN.values() and f"`{c}`" not in website]
     check(not missing, f"DESIGN.md does not have {missing}")
+    known = {px(n) for n in DESIGN if n.endswith(".fontSize")} | {int(n) for n in re.findall(r"(\d+)(?= px| to \d+ px)", website)}
+    sizes = {int(n) for value in re.findall(r"font-size: ([^;}]*)", css) for n in re.findall(r"(\d+)px", value)}
+    check(sizes and sizes <= known, f"DESIGN.md does not have the text sizes {sorted(sizes - known)}")
 
 
 TESTS = [test_app, test_fonts, test_website]
