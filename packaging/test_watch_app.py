@@ -298,16 +298,19 @@ def test_app():
     class Slow(Source):
         def __call__(self, jpg):
             time.sleep(0.5)
-            return "spaghetti"
+            return bambu_cam.DARK  # one such result is enough for a message
 
     bambu_cam.make_source = lambda settings: Slow() if settings["source"] else None
     app.reset_watch()
     wait("a slow check", lambda: app.checking and isinstance(app.checking.source, Slow))
     watch_box(app).click()
     app.hide()
-    pause(1)
-    check(not app.watching and app.checking is None and app.watch.failure is None and len(app.messages) == 4,
-          "a result after the watcher was turned off")
+    check(not app.watching, "the check box did not turn the watcher off")
+    wait("end of the check that ran when the watcher was turned off", lambda: app.checking is None)
+    check(len(app.messages) == 4, f"a message from a result after the watcher was turned off: {texts_of(app)[4:]}")
+    check(app.watch.failure is None, f"a failure after the watcher was turned off: {app.watch.failure}")
+    pause(0.3)
+    check(app.checking is None, "a new check after the watcher was turned off")
     check(ta.connections(app) == (False, False), "connections with everything off")
     app.set_watching(True)
     wait("a check at the end", lambda: app.checking)
