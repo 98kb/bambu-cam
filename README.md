@@ -27,6 +27,7 @@
 - **Automatic timelapse.** Get one video of each print. You start and stop nothing.
 - **Print alerts.** Get a desktop notification with a camera picture when a print finishes, fails, pauses or the printer goes silent.
 - **Print watcher (experimental).** A model looks at the camera picture during a print and alerts you to possible spaghetti.
+- **Agent connection (optional).** An AI agent on this computer, such as Claude Code, can read how the print is going. It cannot change anything.
 - **Always in view.** Keep it on top of other windows, at any size.
 - **Updates.** Learn when a new version is out. On Windows, the app can install it for you.
 
@@ -139,6 +140,33 @@ A model checks the camera picture while the printer prints. When two checks in a
 - The watcher stops while the computer sleeps. Without a tray, it works only while the camera window is open.
 - The detector needs the Windows or Debian package. A copy run from source needs Python 3.12.
 - To delete the detector, select **Remove** in the settings. The Windows uninstaller also deletes it.
+
+### Agent connection
+
+An AI agent that you run on this computer, such as Claude Code, can read the print status, the alerts and the list of timelapses. It cannot start, pause or stop a print, switch the light or change a setting. Only you do these.
+
+1. In the settings, under **Agent**, turn on **Agent connection**. It is off by default.
+2. Add Bambu Cam to the agent. For Claude Code, run this command in a terminal:
+
+   ```sh
+   claude mcp add bambu-cam -- bambu-cam --mcp
+   ```
+
+   On Windows, use the full path of the app: `claude mcp add bambu-cam -- "%LOCALAPPDATA%\Programs\Bambu Cam\bambu-cam.exe" --mcp`. Other agents that use MCP servers start the same command, `bambu-cam --mcp`.
+3. Ask the agent, for example: *How is my print?*
+
+| The agent reads | Notes |
+|---|---|
+| Print status | Printer model, state, job, progress, time left, nozzle and bed temperatures. When the printer is not connected, the agent learns that, and gets no old facts |
+| Print alerts | Finished, failed, paused, no connection, and possible failures of the print watcher, with the time. Also when **Print alerts** is off. Bambu Cam keeps the last 50 |
+| Timelapses | The print and the date of each saved video |
+| Camera pictures | Only when you also turn on **Camera pictures**: the newest picture, the picture of an alert, and the path of each timelapse video |
+
+- While an agent is connected, a `>_` sign shows in the state tag of the camera window, with an eye while **Camera pictures** is on. While the window is hidden, the tooltip of the tray icon says *Agent connected*.
+- What an agent reads goes to its AI provider, so it leaves this computer. Pictures go only with **Camera pictures** on.
+- Read-only is only for this connection. The agent's own permissions decide what else it can open, such as the settings file with the access code, the camera, and the timelapse videos. Set them in the agent.
+- Only programs on this computer, run by you, can use the connection. Nothing on the network and no web page can reach it.
+- Turning off **Agent connection** also turns off **Camera pictures** and ends each agent session.
 
 ### Updates
 
