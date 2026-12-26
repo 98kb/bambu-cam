@@ -190,7 +190,7 @@ The owner runs these steps in the device check. Write the results here, with the
 - `internal/plans/2026-12-26-1600-feat-agent-connection-build-plan.md`, `ce-section: work-relationships`: the place of this skill.
 - `internal/plans/2026-12-26-1333-feat-agent-connection-plan.md`: the read-only rule, the firmware limit and the unproven job-name assumption.
 - `bambu_cam.py`: the four tools and their answers; `print_alerts` has a `latest` field; alert pictures and their age.
-- Bambu Studio CLI: https://github.com/bambulab/BambuStudio/wiki/Command-Line-Usage. Its `result.json` gives a return code per problem: -50 too big, -52 partly outside the plate, -61 plate and filament do not match, -5 incompatible profile. With no plate type, the CLI uses Cool Plate.
+- Bambu Studio CLI: https://github.com/bambulab/BambuStudio/wiki/Command-Line-Usage. Its `result.json` gives a return code per problem: -50 too big, -52 partly outside the plate, -61 plate and filament do not match, -5 a profile file it cannot read, -15 to -17 profiles that do not suit the printer (`src/libslic3r/Utils.hpp`). With no plate type, the CLI uses Cool Plate.
 - Similar work: `DMontgomery40/bambu-printer-mcp` slices with the Bambu Studio CLI and controls printers in Developer Mode.
 
 ---
@@ -296,12 +296,13 @@ Waits on: PR #26 (the agent connection), merge order only.
   - -50: the model is too big for the plate.
   - -52: part of the model is outside the plate.
   - -61: the filament does not suit the plate type.
-  - -5: the profile does not suit this printer.
+  - -5: Bambu Studio cannot read the profiles.
+  - -15 to -17: the profiles do not suit this printer.
   - Other codes: the `error_string`, and that the user can open the model in Bambu Studio to see the problem.
 - **Test scenarios:** a fake CLI, a small script that writes `result.json` and the output file.
   - Return code 0: the answer has the file path and the unique name, and the CLI got the merged presets and the plate type.
   - Covers AE1. Return code -50: `problem` says that the model is too big and what to do, and no file path is given.
-  - Return codes -52, -61 and -5: each gives its sentence.
+  - Return codes -52, -61, -5 and -16: each gives its sentence.
   - An unknown code: `problem` has the `error_string`.
   - The CLI exits with no `result.json`: `problem` says that the slice failed.
   - Two slices of one model in one minute: the second name ends in `-2`.
