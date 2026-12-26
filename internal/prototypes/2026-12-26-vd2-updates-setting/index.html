@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VD2 Updates setting: directions</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../2026-12-26-release-channels-game/app/desktop.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/look.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/camera.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/setup.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/settings.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/around.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/agent.css">
+<link rel="stylesheet" href="../2026-12-26-release-channels-game/channels.css">
+<link rel="stylesheet" href="../2026-12-26-release-channels-game/beta.css">
+<style id="direction-css"></style>
+<style>
+  * { box-sizing: border-box; } html, body { height: 100%; }
+  body { margin: 0; display: grid; grid-template-rows: auto 1fr; background: #fff; color: #1c2124; font: 14px/1.35 system-ui, sans-serif; }
+  .controls { display: grid; gap: 8px; padding: 10px 14px; border-bottom: 1px solid #d4d8da; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; } .row h1 { font-size: 15px; margin: 0 6px 0 0; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; } .tabs a, .tabs button { padding: 6px 11px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-decoration: none; cursor: pointer; box-shadow: inset 0 0 0 1px #b9c0c3; } .tabs :is(a, button):hover { background: #eef1f2; }
+  .tabs [aria-current], .tabs [aria-pressed=true] { background: #1c2124 !important; color: #fff; box-shadow: none; } .tabs .wild { font-size: 12px; opacity: .8; }
+  .line { margin: 0; color: #4c565b; max-width: 90ch; }
+  .world { font-size: 13px; color: #4c565b; } .world b { color: #1c2124; font-weight: 600; }
+  label { display: flex; align-items: center; gap: 6px; } select { font: inherit; padding: 4px; }
+  .run { padding: 6px 11px; border: 0; border-radius: 4px; background: #1c2124; color: #fff; font: inherit; cursor: pointer; } .run:disabled { background: #e3e7e8; color: #5d686d; cursor: default; }
+  :focus-visible { outline: 2px solid #1a5fd0; outline-offset: 1px; }
+  .stage { min-height: 0; position: relative; overflow: hidden; } main { height: 100%; }
+  [hidden] { display: none !important; }
+  @media (max-width: 600px) { .controls { padding: 8px 10px; gap: 6px; } .row { gap: 6px 10px; } .row h1 { width: 100%; } .line { font-size: 13px; } .tabs a, .tabs button { padding: 6px 8px; } }
+</style>
+</head>
+<body>
+<div class="controls">
+  <div class="row"><h1>VD2 Updates setting</h1><nav class="tabs directions" aria-label="Directions"></nav></div>
+  <p class="line"></p>
+  <div class="row"><nav class="tabs surfaces" aria-label="Surfaces"></nav>
+    <span class="world" data-for="app">Computer</span><div class="tabs systems" data-for="app" role="group" aria-label="Computer"></div>
+    <label class="world" data-for="app">Running <select name="version"><option value="1.14.0">1.14.0</option><option value="1.14.0+nightly.20261228">1.14.0+nightly.20261228</option></select></label>
+  </div>
+  <div class="row" data-for="linux"><button type="button" class="run" disabled>Run the copied command in a terminal</button><span class="world" role="status">Nightly apt source: <b class="source"></b></span></div>
+</div>
+<div class="stage"><main></main></div>
+<script type="module">
+import { show } from "../2026-12-26-release-channels-game/channels.js";
+import { beta } from "../2026-12-26-release-channels-game/beta.js";
+import { readme, NIGHTLY } from "./directions/common.js";
+
+const KEYS = ["a", "b", "c"], q = new URLSearchParams(location.search);
+const st = { d: KEYS.includes(q.get("d")) ? q.get("d") : "a", s: q.get("s") === "readme" ? "readme" : "app", sys: q.get("sys") === "linux" ? "linux" : "windows", ch: q.get("ch") === "nightly" ? "nightly" : "stable", v: q.get("v") === NIGHTLY ? NIGHTLY : "1.14.0", src: q.get("src") === "1" };
+const url = (o) => "?" + new URLSearchParams({ ...st, src: st.src ? "1" : "0", ...o });
+const all = await Promise.all(KEYS.map((k) => import(`./directions/${k}/channel.js`)));
+const d = all[KEYS.indexOf(st.d)];
+document.querySelector(".directions").innerHTML = all.map(({ meta: m }) => `<a href="${url({ d: m.key })}" ${m.key === st.d ? 'aria-current="page"' : ""}>${m.key.toUpperCase()}. ${m.name}${m.wildcard ? ' <span class="wild">(wildcard)</span>' : ""}</a>`).join("");
+document.querySelector(".surfaces").innerHTML = [["app", "App"], ["readme", "README"]].map(([k, l]) => `<a href="${url({ s: k })}" ${k === st.s ? 'aria-current="page"' : ""}>${l}</a>`).join("");
+document.querySelector(".line").textContent = d.meta.line;
+document.getElementById("direction-css").textContent = d.css || "";
+for (const n of document.querySelectorAll("[data-for=app]")) n.hidden = st.s !== "app";
+document.querySelector("[data-for=linux]").hidden = st.s !== "app" || st.sys !== "linux";
+
+// the label of VD1 stays; VD2 changes the Bambu Cam page and adds the two commands to the README
+const label = { ...beta, app: (look) => d.look(beta.app(look)), readme: (md) => readme(beta.readme(md)) };
+const main = document.querySelector("main");
+const desk = window.desk = await show(main, label, st.s, { world: { system: st.sys, version: st.v, source: st.src } });
+if (st.s !== "app") throw 0;
+
+const sync = () => { const p = desk.app.p; st.ch = p.channel || "stable"; history.replaceState(null, "", url({})); document.querySelector(".source").textContent = desk.world.source ? "added" : "not added"; pick.value = desk.world.version; };
+const pick = document.querySelector("[name=version]");
+desk.app.p.channel = st.ch; d.mount(main, desk);
+const change = desk.app.change; desk.app.change = () => { change(); sync(); };
+desk.app.change();
+
+document.querySelector(".systems").innerHTML = [["windows", "Windows"], ["linux", "Linux"]].map(([k, l]) => `<button type="button" data-sys="${k}" aria-pressed="${k === st.sys}">${l}</button>`).join("");
+document.querySelector(".systems").onclick = (e) => { const b = e.target.closest("[data-sys]"); if (b && b.dataset.sys !== st.sys) location.search = url({ sys: b.dataset.sys, src: "0" }); };
+pick.onchange = () => { desk.world.version = st.v = pick.value; desk.app.change(); };
+// the terminal: what the copied command does to this computer. The add command ends with apt upgrade, so it also installs the nightly build. Remove never downgrades.
+const run = document.querySelector(".run"); let copied = "";
+addEventListener("vd2-copied", (e) => { copied = e.detail; run.disabled = false; run.textContent = `Run the copied ${copied} command in a terminal`; });
+run.onclick = () => {
+  if (copied === "add") Object.assign(desk.world, { source: true, version: st.v = NIGHTLY });
+  if (copied === "remove") desk.world.source = false;
+  st.src = desk.world.source; copied = ""; run.disabled = true; run.textContent = "Run the copied command in a terminal";
+  desk.app.p.vd2copied = ""; desk.app.change();
+};
+</script>
+</body>
+</html>
