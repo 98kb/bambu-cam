@@ -207,8 +207,8 @@ footer.waits { position: sticky; bottom: 0; }
 
 /* the failure message does not move when the controls open, so the button stays under the pointer */
 .message { position: absolute; left: 8px; bottom: 49px; display: flex; align-items: center; gap: 14px; height: 30px; padding: 0 3px 0 11px; border-radius: 3px; background: var(--alert); color: var(--on-alert); font-weight: 700; white-space: nowrap; }
-.message button { height: 24px; padding: 0 10px; border-radius: 2px; background: #fff; color: #8a0d06; }
-.message button:hover { background: #ffe1de; }
+.message button { height: 24px; padding: 0 10px; border-radius: 2px; background: var(--on-alert); color: var(--alert); }
+.message button:hover { background: var(--on-picture-soft); }
 .message button:focus-visible { outline-color: var(--outline); }
 @container (max-width: 300px) {
   .temps, .job { display: none; }
