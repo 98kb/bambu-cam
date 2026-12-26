@@ -69,3 +69,17 @@ The links need no change. The file sizes in MB are in these places. Update them 
 - the installer: both **Download for Windows** buttons in `docs/index.html`;
 - the package: the steps for Debian and Ubuntu in `docs/index.html`;
 - the installer: `.github/readme/windows.png`. Change `SAYS` in `internal/prototypes/2026-12-25-design-system-overhaul/site.js`, open `website.html?button&system=windows` there over HTTP, and save a picture of the button at double size.
+
+## Nightly builds
+
+`.github/workflows/nightly.yml` runs at 02:30 UTC each night. When `main` changed since the last nightly build, it builds `main` with `windows.yml`, which runs every test of a stable build, and with `build-deb.sh`. Then it replaces the files of the one pre-release with the tag `nightly`. The version is the version of the latest release with `+nightly.YYYYMMDD`, for example `1.14.0+nightly.20261228`, and the notes name the commit. It never changes a stable release, `releases/latest` or the website.
+
+To run it at another time: `gh workflow run nightly.yml --ref main`. It builds nothing when the notes already name the newest commit of `main`, or when the build of today is already published.
+
+The apt files of the nightly build are signed with the nightly key, not with the key of `docs/bambu-cam.gpg`. Its public half is `docs/bambu-cam-nightly.gpg`. Its private half is only in the secret `NIGHTLY_SIGNING_KEY` of the GitHub environment `nightly`, which only `main` can use. `packaging/linux/nightly-key.sh` makes both, once.
+
+If the nightly key leaks:
+
+1. Delete the secret, and delete the files of the `nightly` release, so that nothing signed with the key is offered.
+2. Delete `docs/bambu-cam-nightly.gpg`, run `packaging/linux/nightly-key.sh` again and commit the new public key.
+3. Tell the users of nightly builds, in the README and in the notes, to run the remove command and then the add command of the README again.

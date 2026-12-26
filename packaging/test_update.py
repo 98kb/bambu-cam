@@ -87,6 +87,14 @@ def test_nightly_rules():
         check(bambu_cam.release_from_json(bad) is None, f"not a nightly release: {bad}")
 
 
+def test_readme_commands():
+    """The README gives apt users the same two commands as the app."""
+    text = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+    part = text.split("#### Nightly builds", 1)[1].split("\n#", 1)[0]
+    blocks = [b.split("\n", 1)[1].replace(" \\\n  ", " ").strip() for b in part.split("```")[1::2]]
+    check(blocks == [bambu_cam.NIGHTLY_ADD, bambu_cam.NIGHTLY_REMOVE], f"the README commands differ: {blocks}")
+
+
 def test_rules():
     newer = bambu_cam.newer
     check(newer("1.12.0", "1.11.0") and newer("1.10.0", "1.9.9") and newer("2.0.0", "1.99.99"),
@@ -565,7 +573,7 @@ def test_quit():
     check(not left, f"a stopped download leaves files: {left}")
 
 
-TESTS = [test_version, test_nightly_versions, test_nightly_rules, test_rules, test_check, test_nightly_check,
+TESTS = [test_version, test_nightly_versions, test_nightly_rules, test_readme_commands, test_rules, test_check, test_nightly_check,
          test_nightly_download, test_download, test_installer_command, test_no_version, test_app, test_quit, test_linux,
          test_channel]
 

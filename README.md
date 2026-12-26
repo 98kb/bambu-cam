@@ -61,6 +61,23 @@ Or [download the package](https://github.com/98kb/bambu-cam/releases/latest/down
 and run `sudo apt install ./bambu-cam_amd64.deb` in the download folder. It adds the same repository.
 In both cases, you get updates with `sudo apt update && sudo apt upgrade`.
 
+#### Nightly builds
+
+Nightly builds are made from `main` each night that it changed. They are not tested. To get them with apt, set **Updates** to **Nightly** in the settings, or run this once:
+
+```sh
+sudo wget -qO /etc/apt/keyrings/bambu-cam-nightly.gpg https://bambu-cam.98kb.dev/bambu-cam-nightly.gpg \
+  && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/bambu-cam-nightly.gpg] https://github.com/98kb/bambu-cam/releases/download/nightly /" \
+  | sudo tee /etc/apt/sources.list.d/bambu-cam-nightly.list \
+  && sudo apt update && sudo apt upgrade
+```
+
+To go back to stable releases, run this. You keep the nightly build until a newer stable release is out.
+
+```sh
+sudo rm /etc/apt/sources.list.d/bambu-cam-nightly.list /etc/apt/keyrings/bambu-cam-nightly.gpg && sudo apt update
+```
+
 X1 printers and the [timelapse](#timelapse) need `ffmpeg`. The Windows installer already includes it.
 
 ### Connect your printer
@@ -147,6 +164,7 @@ The app asks GitHub for the latest release when it starts and then once a day. I
 - When a newer version exists, one notification tells you, and **Update to X…** stays at the top of the tray menu.
 - On Windows, **Update to X…** opens the update page. Select **Update** there. The app then downloads the installer, checks it against the SHA-256 in the release notes, installs it and starts the new version. During a print, the page also offers **After this print**, because an update ends the timelapse early.
 - On Linux, **Update to X…** shows the command that installs the update: `sudo apt update && sudo apt upgrade`.
+- **Updates** chooses **Stable**, the tested releases, or **Nightly**, a build of `main` each night that it changed. Stable is the default. On Linux, Nightly shows the command that adds the nightly apt source, and Stable shows the command that removes it. When you go back to Stable, you keep the nightly build until a newer stable release is out.
 
 ## Configuration
 
