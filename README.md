@@ -168,6 +168,29 @@ An AI agent that you run on this computer, such as Claude Code, can read the pri
 - Only programs on this computer, run by you, can use the connection. Nothing on the network and no web page can reach it.
 - Turning off **Agent connection** also turns off **Camera pictures**, ends each agent session and forgets the alerts kept for agents.
 
+#### Get a model file ready to print
+
+Bambu Cam comes with a skill for agents that read skill files, Claude Code first. Give the agent a model file. It shows your Bambu Studio profiles that suit the printer, and slices only after you choose. Then it opens the sliced file in Bambu Studio and watches the print through the agent connection. You press Print, and you decide each pause or stop. The agent tells you only of the alerts of this print and of its end, and only while its session is open.
+
+1. Connect the agent as above.
+2. Add the skill to the agent. For Claude Code on Linux, run this command in a terminal:
+
+   ```sh
+   mkdir -p ~/.claude/skills && ln -s /opt/bambu-cam/skills/design-to-print ~/.claude/skills/
+   ```
+
+   On Windows, run this command in Command Prompt:
+
+   ```bat
+   mkdir "%USERPROFILE%\.claude\skills" 2>nul & mklink /J "%USERPROFILE%\.claude\skills\design-to-print" "%LOCALAPPDATA%\Programs\Bambu Cam\skills\design-to-print"
+   ```
+
+   The link keeps the skill current with each update of Bambu Cam. On Windows, the skill also needs Python 3 from [python.org](https://www.python.org/downloads/).
+3. Ask the agent, for example: *Get bracket.stl ready to print.*
+
+- Do painting, per-object settings and the AMS slots in Bambu Studio, before you press Print. The skill does not set them.
+- Agents that do not read skill files still read the print status, the alerts, the timelapses and the camera pictures through the agent connection, without the skill.
+
 ### Updates
 
 The app asks GitHub for the latest release when it starts and then once a day. It is the only request the app makes to the internet on its own, and it sends no printer data and no data about you. To stop it, turn off **Check for updates automatically** in the settings, under **Bambu Cam**. **Check now** checks at once. A copy run from source does not check.

@@ -166,6 +166,11 @@ sudo apt update &amp;&amp; sudo apt install bambu-cam</code></pre>
         <pre tabindex="0" aria-label="Command for Claude Code on Windows"><code>claude mcp add bambu-cam -- "%LOCALAPPDATA%\Programs\Bambu Cam\bambu-cam.exe" --mcp</code></pre>
         <p>Camera pictures are a second setting.</p>
         <p class="quiet">What an agent reads goes to its AI provider, so it leaves this computer. Pictures go only with Camera pictures on. Read-only is only for this connection. The agent's own permissions decide what else it can open, such as the settings file with the access code, the camera, and the timelapse videos.</p>
+        <p>To get a model file ready to print, add the Bambu Cam skill to an agent that reads skill files, such as Claude Code:</p>
+        <pre tabindex="0" aria-label="Command to add the skill to Claude Code"><code>mkdir -p ~/.claude/skills &amp;&amp; ln -s /opt/bambu-cam/skills/design-to-print ~/.claude/skills/</code></pre>
+        <p>On Windows, in Command Prompt:</p>
+        <pre tabindex="0" aria-label="Command to add the skill to Claude Code on Windows"><code>mkdir "%USERPROFILE%\.claude\skills" 2&gt;nul &amp; mklink /J "%USERPROFILE%\.claude\skills\design-to-print" "%LOCALAPPDATA%\Programs\Bambu Cam\skills\design-to-print"</code></pre>
+        <p class="quiet">The agent slices with your Bambu Studio profiles, and you press Print in Bambu Studio. On Windows, the skill needs Python 3 from python.org. Other agents read the print without the skill.</p>
       </div>
     </div>
     <div class="step" id="install-printers">

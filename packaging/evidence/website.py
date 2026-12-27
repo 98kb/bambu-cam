@@ -54,6 +54,8 @@ with sync_playwright() as p:
                 if place == "3-light":
                     page.locator("[data-do=light]").click()
                     still("3-light-used")
+        # the whole agent step, also where it is taller than the screen
+        page.locator("#install-agent").screenshot(path=OUT / f"{name}-9-agent-step.png")
         page.evaluate('scrollTo({top: 1e6, behavior: "instant"})')
         still("7-end")
         # with motion: the light in the bulb at the start, the middle and the top of its pulse, close up
