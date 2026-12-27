@@ -187,7 +187,7 @@ An AI agent that you run on this computer, such as Claude Code, can read the pri
 
 #### Get a model file ready to print
 
-Bambu Cam comes with a skill for agents that read skill files, Claude Code first. Give the agent a model file. It shows your Bambu Studio profiles that suit the printer, and slices only after you choose. Then it opens the sliced file in Bambu Studio and watches the print through the agent connection. You press Print, and you decide each pause or stop. The agent tells you only of the alerts of this print and of its end, and only while its session is open.
+Bambu Cam comes with a skill for agents that read skill files, Claude Code first. Give the agent a model file. It suggests a set of your Bambu Studio profiles that suits the printer, and slices only after you choose. Then it opens the sliced file in Bambu Studio and watches the print through the agent connection. You press Print, and you decide each pause or stop. The agent tells you only of the alerts of this print and of its end, and only while its session is open.
 
 1. Connect the agent as above.
 2. Add the skill to the agent. For Claude Code on Linux, run this command in a terminal:

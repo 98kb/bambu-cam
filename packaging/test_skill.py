@@ -184,6 +184,25 @@ def test_user_printer_preset():
         box.close()
 
 
+def test_other_nozzle():
+    """The system preset of a 0.2 nozzle inherits the one of the 0.4 nozzle, but the profiles of the 0.4 nozzle do not suit it."""
+    box = a1_box()
+    try:
+        box.preset("machine", "Bambu Lab A1 0.2 nozzle", inherits="Bambu Lab A1 0.4 nozzle", instantiation="true",
+                   nozzle_diameter=["0.2"])
+        box.preset("process", "0.10mm Standard @BBL A1 0.2 nozzle", inherits="fdm_process_common", instantiation="true",
+                   compatible_printers=["Bambu Lab A1 0.2 nozzle"])
+        box.preset("process", "Fine @A1", user=True, inherits="0.20mm Standard @BBL A1")
+        box.preset("machine", "My A1 0.2", user=True, inherits="Bambu Lab A1 0.2 nozzle")
+        box.preset("machine", "My A1 0.2 copy", user=True, inherits="My A1 0.2")
+        for machine in ("Bambu Lab A1 0.2 nozzle", "My A1 0.2", "My A1 0.2 copy"):
+            found = box.run("profiles", "--machine", machine)
+            assert found["processes"] == ["0.10mm Standard @BBL A1 0.2 nozzle"], found
+            assert found["filaments"] == ["Generic PLA"], found
+    finally:
+        box.close()
+
+
 def test_unknown_printer():
     box = a1_box()
     try:
@@ -355,7 +374,7 @@ def test_open():
 
 
 TESTS = [test_merged_files, test_match_printer, test_user_printer_preset,
-         test_unknown_printer, test_suggestion, test_suggestion_last_used_system_set, test_profile_problems, test_slice, test_slice_3mf,
+         test_other_nozzle, test_unknown_printer, test_suggestion, test_suggestion_last_used_system_set, test_profile_problems, test_slice, test_slice_3mf,
          test_slice_problems, test_flatpak_outside_home, test_open]
 
 
