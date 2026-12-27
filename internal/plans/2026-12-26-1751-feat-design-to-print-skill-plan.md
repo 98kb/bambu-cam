@@ -15,7 +15,7 @@ execution: code
 - **Objective:** A Bambu Cam user can give a model file to an AI agent on the same computer and get it ready to print with their own profiles, then let the agent watch the print and tell them only when something needs attention, while the user presses Print and decides every printer action.
 - **Means:** a skill file that leads the dialogue and the watch, and one helper script for the steps that must be exact: find profiles, merge them, slice, name and open the file (KTD1, KTD2).
 - **Product authority:** this Product Contract (owner-confirmed 2026-12-26). It depends on the agent connection, `internal/plans/2026-12-26-1600-feat-agent-connection-build-plan.md`, section `ce-section: work-relationships`. GUI automation of Bambu Studio and printer control are not active scope. The Product Contract wins on behavior; the KTDs win on mechanism.
-- **Open blockers:** none. On 2026-12-26 the owner directed the build to assume that the three proofs of R24 pass. They are not run. On 2026-12-27 the owner directed that the device check is also assumed to pass, and it is not run. The steps stay in Outstanding Questions, "R24 proofs", for a later check.
+- **Open blockers:** none. On 2026-12-26 the owner directed the build to assume that the three proofs of R24 pass. On 2026-12-27 proof 3 ran and passed; proofs 1 and 2 are not run. On 2026-12-27 the owner directed that the device check is also assumed to pass, and it is not run. The steps stay in Outstanding Questions, "R24 proofs", for a later check.
 - **Stop conditions:** change this plan first when a later proof of R24 fails. Stop when a step needs a printer action or GUI automation.
 - **Execution profile:** two pull requests. PR1 ships the skill in the app packages. PR2 tells users about it, and merges only when the release with PR1 is public.
 - **Who finishes:** an agent builds PR1 and PR2. The device check, with the R24 proofs, is assumed to pass by owner direction (2026-12-27). The owner merges.
@@ -175,7 +175,7 @@ This plan covers the design-to-print agent skill. The list below is the current 
 - How the skill knows that its print started, for R18: KTD8.
 - The website text follows `DESIGN.md` exactly and opens no visual decision: KTD10.
 
-**R24 proofs** (assumed to pass by owner direction on 2026-12-26; not run)
+**R24 proofs** (assumed to pass by owner direction on 2026-12-26; proof 3 ran on 2026-12-27, proofs 1 and 2 are not run)
 
 Each proof uses the printer and Bambu Studio on Linux. A print can stop while it heats: the proofs need only the job name. An agent session runs the CLI parts with the owner. The owner does each step in the Bambu Studio window and on the printer.
 
@@ -183,7 +183,13 @@ Each proof uses the printer and Bambu Studio on Linux. A print can stop while it
 2. Proof 2, open. With Bambu Studio closed, the owner runs `flatpak run com.bambulab.BambuStudio ~/proof.3mf` (or `bambu-studio ~/proof.3mf` for a native install). Then the owner runs the same command again while Bambu Studio is open. Pass: each time, the file opens in the Preview tab with the sliced result and an active Print plate button, and Bambu Studio does not slice again. Write down what each run does.
 3. Proof 1, job name. The owner presses Print plate, writes down the name that the Print dialog shows, keeps it and sends the print. When the printer shows Preparing, the owner reads the job name in the Bambu Cam window, or asks the agent for `print_status` and reads `job`. Then the owner stops the print on the printer. The owner prints the same file again, changes the name to `proof-2` and reads the job name again. Pass: the first name reaches the printer as the dialog showed it, and the second print shows `proof-2`. Write down each exact name, including any "_plate_1".
 
-The device check is assumed to pass by owner direction (2026-12-27), so no results are written. When the owner runs these steps later, write the results here, with the Bambu Studio version and the install type. A failed proof changes this plan (R24).
+The device check is assumed to pass by owner direction (2026-12-27). When the owner runs the other steps later, write the results here, with the Bambu Studio version and the install type. A failed proof changes this plan (R24).
+
+Results on 2026-12-27, Linux, Bambu Cam 1.15.0 (deb), Bambu Studio 2.9.2.65 (flatpak), with the installed skill helper and no printer:
+
+- Proof 3, profiles: **pass.** The model was a 20 mm cube STL in the home folder. The profiles were the owner's user process "Pill Pod - 0.12mm @BBL A1 PETG Basic" (it inherits "0.20mm Standard @BBL A1" and sets the layer height to 0.12), the user filament "Pill Pod - Bambu PETG Basic @BBL A1", the system printer "Bambu Lab A1 0.4 nozzle" and the Textured PEI Plate. `slice` gave `Proof cube 1227-1815.3mf` with no `problem` in 2 s. In the sliced file, `layer_height` is 0.12, `wall_loops` is 4, the profile names are the chosen ones, the plate is Textured PEI Plate, and the G-code has 166 layers.
+- AE1, model too big: **pass.** A 400 mm cube with the system A1 set gave the `problem` "The model is too big for the plate. Make it smaller in Bambu Studio, or choose a printer with a bigger plate." No sliced file was made.
+- Proofs 1 and 2, AE2 to AE7, and R5 with a painted 3MF: not run. They need a real printer, the owner in the Bambu Studio window, or a painted 3MF.
 
 ### Sources / Research
 
