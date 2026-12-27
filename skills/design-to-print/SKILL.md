@@ -53,7 +53,7 @@ You prepare a model file for the user's Bambu Lab printer, and then you watch th
 
 ## 3. Watch the print
 
-1. Every 2 minutes, read `print_alerts` with `after` set to the last number that you saw. The first time, that is the `latest` that you kept in step 1.7. Then read `print_status`. Wait between reads with a shell command that ends before the time limit of a command, such as `sleep 110`.
+1. Every 2 minutes, read `print_alerts` with `after` set to the last number that you saw. The first time, that is the `latest` that you kept in step 1.7 when the job has the name `<name>`, and the start number of the job when it has another name, because an earlier print can have that name too. Then read `print_status`. Wait between reads with a shell command that ends before the time limit of a command, such as `sleep 110`.
 2. Report an alert only when its `text` is the job name, or starts with the job name and a comma. An alert with the title "The print is not watched" has the reason in its `text` and no job name: report it only when its `number` is higher than the start number of your print. Ignore all other alerts: they are of another print.
 3. Report each alert in one or two sentences: its title, its time, and what the user can do. Give no progress reports.
 4. When the alert comes with a picture, show the picture and call it "the picture at the time of the alert". Do not describe it as the print now: the picture can be older than the alert. With Camera pictures off, report the alert with no picture.
