@@ -34,7 +34,7 @@ You prepare a model file for the user's Bambu Lab printer, and then you watch th
    Then say in one line how many choices there are, from the lengths of `printers`, `processes` and `filaments`: "You can choose from 1 printer, 2 process and 2 filament profiles. Name a line to see its choices."
 5. Ask the user to say yes, or to name the line to change. For a change, show the choices of that line (`printers`, `processes`, `filaments` or `plates`) and ask again. When the user changes the printer, run `slicer.py profiles --machine "<printer preset>"` again, because the process and filament choices depend on it. Slice only after a yes.
 6. Run `slicer.py slice "<model>" --machine "<printer preset>" --process "<process>" --filament "<filament>" --plate "<plate>"`. On a `problem`, tell it to the user and stop: do not open Bambu Studio.
-7. Keep `name`, the unique name of this print. Read `print_alerts` and keep `latest`. Read `print_status` and keep its `job`, if any.
+7. Keep `name`, the unique name of this print. Read `print_alerts` and keep `latest`. Read `print_status` and keep its `job`, if any, and its `state`.
 8. Run `slicer.py open "<file>"`. When `opened` is false, give the user the path in `file` to open in Bambu Studio.
 9. Tell the user:
    - The file is open in Bambu Studio.
@@ -46,7 +46,7 @@ You prepare a model file for the user's Bambu Lab printer, and then you watch th
 
 1. Say in one line: "I watch this print only while this session is open. If it closes, Bambu Cam's own alerts still work."
 2. Read `print_status` every 30 seconds. Wait between reads with a shell command, such as `sleep 30`.
-3. Look only at a new job: a `job` that is not the one that you kept in step 1.7, while the state is Preparing or Printing. When you first see it, read `print_alerts` and keep its `latest` as the start number of that job. Do this before you ask the user anything.
+3. Look only at a new job: a `job` that is not the one that you kept in step 1.7, while the state is Preparing or Printing. The job that you kept is also new when you saw it as Finished or Failed, or saw Idle, in step 1.7 or later: the user can give the print that name again. When you first see a new job, read `print_alerts` and keep its `latest` as the start number of that job. Do this before you ask the user anything.
    - When the job is `<name>`, or `<name>` and a plate part such as `<name>_plate_1`, it is your print.
    - When the job has another name, ask: "Is this the print I prepared?" Watch it only after yes. After no, wait for your print again.
 4. After 30 minutes with no print, ask the user whether to keep waiting. After no, say that you do not watch the print, and that Bambu Cam's own alerts still work. Then stop.

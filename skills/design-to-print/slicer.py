@@ -107,12 +107,15 @@ class Studio:
         out.pop("include", None)
         return out
 
-    def chain(self, kind, name):
-        """The names of the preset and of each parent."""
+    def printer_names(self, name):
+        """The names that a profile can list to suit this printer preset: its own, and for a user preset its parents up to the system preset.
+
+        The parent of a system preset can be another nozzle, so it does not count."""
         names = []
-        while name in self.presets[kind] and name not in names:
+        while name in self.presets["machine"] and name not in names:
             names.append(name)
-            name = self.presets[kind][name][0].get("inherits")
+            data, user = self.presets["machine"][name]
+            name = data.get("inherits") if user else None
         return names
 
     def choices(self, kind, fits, last=None):
@@ -152,7 +155,7 @@ def profiles(studio, printer, machine):
         chosen = printers[0]
     else:
         raise Problem(NO_STUDIO)
-    names = set(studio.chain("machine", chosen))
+    names = set(studio.printer_names(chosen))
 
     def fits(preset):
         listed = preset.get("compatible_printers") or []
