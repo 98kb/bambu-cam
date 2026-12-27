@@ -53,7 +53,7 @@ You prepare a model file for the user's Bambu Lab printer, and then you watch th
 
 ## 3. Watch the print
 
-1. Every 2 minutes, read `print_alerts` with `after` set to the last number that you saw. The first time, that is the `latest` that you kept in step 1.7. Wait between reads with a shell command that ends before the time limit of a command, such as `sleep 110`.
+1. Every 2 minutes, read `print_alerts` with `after` set to the last number that you saw. The first time, that is the `latest` that you kept in step 1.7. Then read `print_status`. Wait between reads with a shell command that ends before the time limit of a command, such as `sleep 110`.
 2. Report an alert only when its `text` is the job name, or starts with the job name and a comma. An alert with the title "The print is not watched" has the reason in its `text` and no job name: report it only when its `number` is higher than the start number of your print. Ignore all other alerts: they are of another print.
 3. Report each alert in one or two sentences: its title, its time, and what the user can do. Give no progress reports.
 4. When the alert comes with a picture, show the picture and call it "the picture at the time of the alert". Do not describe it as the print now: the picture can be older than the alert. With Camera pictures off, report the alert with no picture.
@@ -61,6 +61,7 @@ You prepare a model file for the user's Bambu Lab printer, and then you watch th
 6. "No connection since" does not end the watch. Go on.
 7. The watch ends:
    - at a "Finished" or "Failed at" alert of the job: say "The print is Finished." or "The print Failed at N%.";
+   - when `print_status` shows your job as Finished or Failed, also with no such alert, for example after Bambu Cam restarted: say the same, with the `progress` for N%;
    - when `print_status` shows Idle or another job: say "The print ended with no alert.".
 
    Then say that the watch is over.
