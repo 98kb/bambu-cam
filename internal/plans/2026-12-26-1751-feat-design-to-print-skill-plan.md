@@ -73,7 +73,7 @@ This plan covers the design-to-print agent skill. The list below is the current 
 **Starting and slicing**
 
 - R1. The skill starts from a model file that the user gives, in a format the Bambu Studio CLI accepts.
-- R2. The skill shows the user's printer, process and filament profiles that match, suggests one set with a reason, and slices only after the user chooses.
+- R2. The skill suggests one set of the user's printer, process and filament profiles that match, with a reason, says how many profiles the user can choose from and shows them when the user asks, and slices only after the user chooses.
 - R3. When the user has no matching user profiles, the skill shows matching system profiles under the rule of R2.
 - R4. The skill slices with the Bambu Studio CLI, and the chosen user profiles keep the values that the user set.
 - R5. When the input is a 3MF, the sliced file keeps its painting.
@@ -115,7 +115,7 @@ This plan covers the design-to-print agent skill. The list below is the current 
 - F1. Prepare a print
   - **Trigger:** the user gives the agent a model file and asks to print it.
   - **Actors:** A1, A2, A3
-  - **Steps:** the skill shows matching profiles and suggests one; the user chooses; the CLI slices; the skill names the file and opens it in Bambu Studio; it asks the user to keep the name and to do painting, per-object settings and AMS slots there.
+  - **Steps:** the skill suggests one set of matching profiles and says how many there are; the user chooses; the CLI slices; the skill names the file and opens it in Bambu Studio; it asks the user to keep the name and to do painting, per-object settings and AMS slots there.
   - **Outcome:** the sliced file is open in Bambu Studio, or the user has its path, or the user knows what went wrong.
   - **Covered by:** R1 to R11
 - F2. Confirm and watch the print
@@ -192,6 +192,11 @@ Results on 2026-12-27, Linux, Bambu Cam 1.15.0 (deb), Bambu Studio 2.9.2.65 (fla
 - R5, painting: **pass.** The models were 3MF projects of a 20 mm cube that Bambu Studio wrote, with the paint attributes added to the triangles in the file, not with the brushes in the window. The profiles were the system A1 set. With `paint_supports` on two triangles and `paint_seam` on one, the sliced file has the same three attributes. With `paint_color` for filament 2 on two triangles of a two-filament project, the sliced file has the same two attributes and both filaments, and the G-code changes to filament 2 49 times. The helper passes one filament, and the project kept its two. A 3MF that a person painted in Bambu Studio is not tested.
 - Proofs 1 and 2, and AE2 to AE7: not run. They need a real printer, or the owner in the Bambu Studio window.
 
+**Changes after the release of 1.15.0** (2026-12-27, by owner direction)
+
+- R2: the skill shows the suggested set and the number of choices, not each matching profile. A list of all profiles can be long, and the user can still see each choice.
+- R18: the skill checks that "The print is not watched" is from its own print (KTD8).
+
 ### Sources / Research
 
 - `internal/plans/2026-12-26-1600-feat-agent-connection-build-plan.md`, `ce-section: work-relationships`: the place of this skill.
@@ -215,7 +220,7 @@ Product Contract preservation: changed: R24 — on 2026-12-26 the owner directed
 - KTD5. **The app installs the skill folder, and the user links it into the agent.** The deb installs it at `/opt/bambu-cam/skills/design-to-print`, and the Windows installer at `{app}\skills\design-to-print`. For Claude Code the user runs one command. On Linux it is `ln -s /opt/bambu-cam/skills/design-to-print ~/.claude/skills/design-to-print`. On Windows it is `mklink /J "%USERPROFILE%\.claude\skills\design-to-print" "%LOCALAPPDATA%\Programs\Bambu Cam\skills\design-to-print"`. A link is chosen over a copy, so that each app update also updates the skill. A junction needs no administrator rights (R22).
 - KTD6. **The helper opens the file with the Bambu Studio program and the file as its argument.** It finds `bambu-studio` on the PATH, then the flatpak `com.bambulab.BambuStudio`, then `%ProgramFiles%\Bambu Studio\bambu-studio.exe` on Windows. The same program slices. The helper starts it detached. The helper waits 5 seconds after the start. When no program is found, or the program exits with an error in those 5 seconds, the answer gives the file path (R8). Otherwise the answer is ok. Proof 2 shows what a running Bambu Studio does.
 - KTD7. **The skill waits 30 minutes for a print, and checks for alerts every 2 minutes.** While it waits, it reads `print_status` every 30 seconds. After 30 minutes it asks the user whether to keep waiting (R14). While it watches, it reads `print_alerts` every 2 minutes. The watch runs in the foreground of the session. The skill waits with a shell wait that is shorter than the command time limit of the agent, such as `sleep 110` in Claude Code. The user interrupts the wait to ask a question (R17). Bambu Cam's own alerts stay faster (R15).
-- KTD8. **The skill takes `latest` of `print_alerts` at the handoff, and reads only newer alerts of its job.** Right before it opens Bambu Studio, the skill reads `print_alerts` and keeps `latest`. During the watch it asks with `after` set to that number. It reports an alert only when the alert text is its job name, or starts with its job name and a comma, as "Connected again" does. Bambu Cam puts the job name in the alert text (R18).
+- KTD8. **The skill takes `latest` of `print_alerts` at the handoff, and reads only newer alerts of its job.** Right before it opens Bambu Studio, the skill reads `print_alerts` and keeps `latest`. During the watch it asks with `after` set to that number. It reports an alert only when the alert text is its job name, or starts with its job name and a comma, as "Connected again" does. Bambu Cam puts the job name in the alert text (R18). The alert "The print is not watched" has no job name. When the skill first sees a new job, it keeps `latest` as the start number of that job, and it reports this alert only when its number is higher, so that an alert of a print that still ran after the handoff is not reported.
 - KTD9. **The watch ends at a "Finished" or "Failed at" alert of the job, or when `print_status` shows another job or Idle.** "No connection since" is an alert, and the watch continues after it (R16).
 - KTD10. **The help in README and on the website follows the agent connection help and `DESIGN.md` exactly.** It adds one step with one command box for Linux and one for Windows, as the agent command boxes do (commit 4c777d4). It opens no visual decision under `internal/visual-decisions.md`. The change gets base and head stills from `packaging/evidence/website.py` (R22, R23).
 - KTD11. **The help merges only when the release with the skill is public.** A merge to `main` publishes the website and README at once, but users get the skill only with the next release. This is the rule of the agent connection help (commit c5bee20).
@@ -233,7 +238,7 @@ sequenceDiagram
     A->>C: print_status (printer)
     A->>H: profiles
     H-->>A: matching sets + suggestion
-    A->>U: sets, suggestion, reason
+    A->>U: suggestion, reason, number of choices
     U->>A: chosen set + plate
     A->>H: slice
     H->>S: CLI slice (merged profiles)
@@ -327,7 +332,7 @@ Waits on: PR #26 (the agent connection), merge order only.
 - **Files:** `skills/design-to-print/SKILL.md`
 - **Approach:**
   1. The frontmatter has `name: design-to-print` and a description that names a model file and printing with Bambu Cam.
-  2. Prepare (F1): read `print_status` and run `profiles`. Show the suggested set as one line each for printer, process, filament and plate type, with the reason. The user says yes, or names the line to change, and the skill lists the matches for that line. It slices only after a yes. Then run `slice`, keep `latest` of `print_alerts` (KTD8), run `open`. Then tell the user to keep the name, and to do painting, per-object settings and AMS slots in Bambu Studio (R9, R10).
+  2. Prepare (F1): read `print_status` and run `profiles`. Show the suggested set as one line each for printer, process, filament and plate type, with the reason and the number of choices. The user says yes, or names the line to change, and the skill lists the matches for that line. It slices only after a yes. Then run `slice`, keep `latest` of `print_alerts` (KTD8), run `open`. Then tell the user to keep the name, and to do painting, per-object settings and AMS slots in Bambu Studio (R9, R10).
   3. Confirm (F2): the one line of R15, then KTD7 and KTD4 to match the job. At the handoff the skill keeps the job name of `print_status`, so that only a new job starts the match. For another name it asks the question of R13. After no, it waits again for its job, and the 30-minute limit continues. After no to the question of R14, it stops and says that it does not watch and that Bambu Cam's own alerts still work.
   4. Watch: KTD7, KTD8 and KTD9. Show an alert picture only when it comes, and call it the picture at alert time (R19, R20). Answer a question about the print with `print_status` and continue (R17). At the end, say in one sentence that the print is Finished, Failed at N%, or ended with no alert, and that the watch is over.
   5. A rule section: no printer action, no GUI automation, on trouble only tell the user (R11, R21).
