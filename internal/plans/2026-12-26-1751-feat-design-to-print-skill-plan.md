@@ -189,7 +189,8 @@ Results on 2026-12-27, Linux, Bambu Cam 1.15.0 (deb), Bambu Studio 2.9.2.65 (fla
 
 - Proof 3, profiles: **pass.** The model was a 20 mm cube STL in the home folder. The profiles were the owner's user process "Pill Pod - 0.12mm @BBL A1 PETG Basic" (it inherits "0.20mm Standard @BBL A1" and sets the layer height to 0.12), the user filament "Pill Pod - Bambu PETG Basic @BBL A1", the system printer "Bambu Lab A1 0.4 nozzle" and the Textured PEI Plate. `slice` gave `Proof cube 1227-1815.3mf` with no `problem` in 2 s. In the sliced file, `layer_height` is 0.12, `wall_loops` is 4, the profile names are the chosen ones, the plate is Textured PEI Plate, and the G-code has 166 layers.
 - AE1, model too big: **pass.** A 400 mm cube with the system A1 set gave the `problem` "The model is too big for the plate. Make it smaller in Bambu Studio, or choose a printer with a bigger plate." No sliced file was made.
-- Proofs 1 and 2, AE2 to AE7, and R5 with a painted 3MF: not run. They need a real printer, the owner in the Bambu Studio window, or a painted 3MF.
+- R5, painting: **pass.** The models were 3MF projects of a 20 mm cube that Bambu Studio wrote, with the paint attributes added to the triangles in the file, not with the brushes in the window. The profiles were the system A1 set. With `paint_supports` on two triangles and `paint_seam` on one, the sliced file has the same three attributes. With `paint_color` for filament 2 on two triangles of a two-filament project, the sliced file has the same two attributes and both filaments, and the G-code changes to filament 2 49 times. The helper passes one filament, and the project kept its two. A 3MF that a person painted in Bambu Studio is not tested.
+- Proofs 1 and 2, and AE2 to AE7: not run. They need a real printer, or the owner in the Bambu Studio window.
 
 ### Sources / Research
 
