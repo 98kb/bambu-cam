@@ -1,6 +1,6 @@
 """Evidence recipe: the settings, the setup of the print watcher and the update. In the old app they
 are a menu and separate windows. evidence.py runs it."""
-from stage import OLD, bambu_cam, end, grab, live, old_menu, show_menu, show_window, start
+from stage import OLD, TMP, bambu_cam, end, grab, live, old_menu, show_menu, show_window, start
 
 app = start()
 w = app.widget
@@ -82,4 +82,24 @@ app.close_settings()
 app.watch.failure, w.link = "spaghetti", "lost"
 w.stream = w.stream or bambu_cam.Stream(w.cfg)
 still("12-needs-you", "window")
+app.close_settings()
+app.watch.failure, w.link = None, "live"
+if hasattr(bambu_cam, "NIGHTLY_ADD"):  # Updates: Stable / Nightly; the old app has no such states
+    bambu_cam.NIGHTLY_SOURCE = TMP / "bambu-cam-nightly.list"
+    u, version = app.updates, app.updates.version
+    u.release, u.state, u.failed, app.checked = None, "none", False, ""
+    app.installs = True
+    app.set_channel("nightly")
+    still("14-updates-nightly", "program")
+    app.set_channel("stable")
+    u.version = f"{version}+nightly.20261228"
+    app.refresh()
+    grab("15-updates-keep-nightly", w.geometry())
+    u.version, app.installs = version, False
+    app.set_channel("nightly")
+    app.refresh()
+    grab("16-updates-linux-add", w.geometry())
+    bambu_cam.NIGHTLY_SOURCE.write_text("deb …\n")
+    app.set_channel("stable")
+    grab("17-updates-linux-remove", w.geometry())
 end()

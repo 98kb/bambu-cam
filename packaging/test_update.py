@@ -34,6 +34,38 @@ def test_version():
     check(bambu_cam.app_version(folder) == "1.12.0", "the version file is not read")
     (folder / "version").write_text("junk\n")
     check(bambu_cam.app_version(folder) is None, "a bad version file gives a version")
+    (folder / "version").write_text(f"{NIGHTLY}\n")
+    check(bambu_cam.app_version(folder) == NIGHTLY, "the version file of a nightly build is not read")
+
+
+NIGHTLY = "1.14.0+nightly.20261228"
+
+
+def test_nightly_versions():
+    newer = bambu_cam.newer
+    pairs = [("1.14.0+nightly.20261228", "1.14.0"), ("1.15.0", "1.14.0+nightly.20261228"),
+             ("1.14.0+nightly.20261229", "1.14.0+nightly.20261228"), ("1.14.1", "1.14.0+nightly.20261231")]
+    for high, low in pairs:
+        check(newer(high, low) and not newer(low, high), f"{high} is not newer than {low}")
+    check(not newer(NIGHTLY, NIGHTLY), "a nightly build is newer than itself")
+    for bad in ("1.14.0+nightly.2026122", "1.14.0+beta.20261228", "1.14.0+nightly", "1.14.0-nightly.20261228",
+                "1.14.0+nightly.20261228x", "nightly"):
+        check(bambu_cam.parse_version(bad) is None, f"a version: {bad}")
+    if shutil.which("dpkg"):  # apt must sort the versions as the app does
+        for high, low in pairs:
+            same = subprocess.run(["dpkg", "--compare-versions", high, "gt", low]).returncode == 0
+            check(same, f"dpkg does not sort {high} above {low}")
+    root = Path(__file__).resolve().parent.parent
+    bash = "bash"
+    if sys.platform == "win32" and shutil.which("git"):  # not the bash of WSL in System32
+        bash = next((str(p / "bin" / "bash.exe") for p in Path(shutil.which("git")).resolve().parents
+                     if (p / "bin" / "bash.exe").exists()), bash)
+    for script in ("build-deb.sh", "build-windows.sh"):
+        for version, good in ((NIGHTLY, True), ("1.14.0", True), ("1.14.0+nightly.2026122", False), ("1.14", False)):
+            # only the line of the script that checks the version
+            line = next(l for l in (root / script).read_text(encoding="utf-8").splitlines() if l.startswith('[[ "$VERSION" =~'))
+            ran = subprocess.run([bash, "-c", line], env={**os.environ, "VERSION": version}, capture_output=True)
+            check((ran.returncode == 0) == good, f"{script} with {version}: exit {ran.returncode}")
 
 
 def release_json(tag="v1.12.0", installer=True, notes=None, **extra):
@@ -42,6 +74,29 @@ def release_json(tag="v1.12.0", installer=True, notes=None, **extra):
             "body": f"Notes\n\n```\n{DIGEST}  bambu-cam-setup.exe\n```\n" if notes is None else notes,
             "assets": [{"name": "bambu-cam-setup.exe", "browser_download_url": url}] if installer else [],
             **extra}
+
+
+def nightly_json(version=NIGHTLY, **extra):
+    """The rolling pre-release of the nightly builds: the tag is always "nightly", the title has the version."""
+    return release_json(**{"tag": "nightly", "prerelease": True, "name": f"Bambu Cam {version} beta", **extra})
+
+
+def test_nightly_rules():
+    release = bambu_cam.release_from_json(nightly_json())
+    check(release and release.version == NIGHTLY and release.installer.endswith("/bambu-cam-setup.exe"),
+          f"nightly release: {release}")
+    stable_title = nightly_json(name="Bambu Cam 1.14.0 beta")
+    for bad in (release_json(tag="v1.14.0", prerelease=True, name=f"Bambu Cam {NIGHTLY} beta"), stable_title,
+                nightly_json(name=None), nightly_json(prerelease=False), nightly_json(draft=True)):
+        check(bambu_cam.release_from_json(bad) is None, f"not a nightly release: {bad}")
+
+
+def test_readme_commands():
+    """The README gives apt users the same two commands as the app."""
+    text = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
+    part = text.split("#### Nightly builds", 1)[1].split("\n#", 1)[0]
+    blocks = [b.split("\n", 1)[1].replace(" \\\n  ", " ").strip() for b in part.split("```")[1::2]]
+    check(blocks == [bambu_cam.NIGHTLY_ADD, bambu_cam.NIGHTLY_REMOVE], f"the README commands differ: {blocks}")
 
 
 def test_rules():
@@ -86,6 +141,7 @@ def test_rules():
 
 class Handler(http.server.BaseHTTPRequestHandler):
     release = None
+    nightly = None  # the nightly pre-release, or None for a 404
     status = 200
     body = INSTALLER
     requests = []
@@ -97,7 +153,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if Handler.broken:
             self.wfile.write(b"nonsense\n\n")
             return
-        data = json.dumps(Handler.release).encode() if self.path == "/latest" else Handler.body
+        if self.path == "/nightly" and Handler.nightly is None:
+            self.send_error(404)
+            return
+        data = (json.dumps(Handler.release).encode() if self.path == "/latest"
+                else json.dumps(Handler.nightly).encode() if self.path == "/nightly" else Handler.body)
         self.send_response(Handler.status)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -118,6 +178,7 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 SERVER = f"http://127.0.0.1:{server.server_address[1]}"
 bambu_cam.RELEASES_URL = SERVER + "/latest"
+bambu_cam.NIGHTLY_URL = SERVER + "/nightly"
 
 
 def run(thread):
@@ -147,6 +208,46 @@ def test_check():
     release, error = run(bambu_cam.Checker())
     check(release is None and error, "an answer that is not HTTP counts as a success")
     Handler.broken = False
+
+
+def test_nightly_check():
+    paths = lambda: [path for path, _ in Handler.requests]
+    Handler.status, Handler.release, Handler.nightly = 200, release_json(tag="v1.14.0"), nightly_json()
+    Handler.requests = []
+    release, error = run(bambu_cam.Checker())
+    check(release.version == "1.14.0" and paths() == ["/latest"], f"stable reads the nightly build: {paths()}")
+    release, error = run(bambu_cam.Checker(nightly=True))
+    check(error == "" and release.version == NIGHTLY, f"nightly: {release}, {error}")
+    Handler.release = release_json(tag="v1.15.0")
+    release, error = run(bambu_cam.Checker(nightly=True))
+    check(release.version == "1.15.0", f"a newer stable release is not offered: {release}")
+    Handler.release, Handler.nightly = release_json(tag="v1.14.0"), None
+    release, error = run(bambu_cam.Checker(nightly=True))
+    check(error == "" and release.version == "1.14.0", f"no nightly build fails the check: {release}, {error}")
+    Handler.nightly, Handler.release = nightly_json(), {"draft": True}
+    release, error = run(bambu_cam.Checker(nightly=True))
+    check(release is None and error, "a check with no stable release counts as a success")
+    Handler.release, Handler.nightly = release_json(), None
+
+
+def test_nightly_download():
+    """The files of the nightly build change each night under the same names, so the download reads the
+    release again: an offer from yesterday gets today's build, and its SHA-256 check passes."""
+    Handler.status, Handler.body = 200, INSTALLER
+    Handler.nightly = nightly_json("1.14.0+nightly.20261229")
+    loader = bambu_cam.Downloader(bambu_cam.release_from_json(nightly_json(notes="the notes of yesterday")))
+    path, error = run(loader)
+    check(error == "" and Path(path).read_bytes() == INSTALLER, f"nightly download: {path}, {error}")
+    check(loader.release.version == "1.14.0+nightly.20261229", f"the old build: {loader.release}")
+    shutil.rmtree(Path(path).parent)
+    Handler.nightly = None
+    path, error = run(bambu_cam.Downloader(bambu_cam.release_from_json(nightly_json())))
+    check(path == "" and error, "a nightly build that is gone gives an installer")
+    Handler.nightly = nightly_json(name="Bambu Cam")  # a release whose title gives no version
+    loader = bambu_cam.Downloader(bambu_cam.release_from_json(nightly_json()))
+    path, error = run(loader)
+    check(path == "" and error and loader.release, f"a nightly build with no version: {loader.release}, {error}")
+    Handler.nightly = None
 
 
 def test_download():
@@ -400,6 +501,71 @@ def test_linux():
     stop(app)
 
 
+def test_channel():
+    """Updates: Stable / Nightly. Stable is the default, the choice persists, and it works at once."""
+    settings = bambu_cam.QSettings("bambu-cam", "widget")
+    settings.setValue("update/auto", True)
+    settings.setValue("update/notified", "")
+    settings.remove("update/channel")
+    bambu_cam.NIGHTLY_SOURCE = tl.TMP / "bambu-cam-nightly.list"
+    Handler.status, Handler.release, Handler.nightly = 200, release_json(tag="v1.14.0"), nightly_json()
+    paths = lambda: [path for path, _ in Handler.requests]
+
+    def checked(app):
+        wait("the check before", lambda: app.checker is None)
+        Handler.requests = []
+        app.check_updates()
+        wait("a check", lambda: app.checker is None and Handler.requests)
+        return paths()
+
+    app = start("1.14.0")
+    wait("the check at the start", lambda: Handler.requests)
+    check(app.channel == "stable" and checked(app) == ["/latest"] and app.updates.state == "none",
+          f"a new install: {app.channel}, {paths()}")
+    app.set_channel("nightly")
+    wait("the nightly build", lambda: app.updates.state == "available")
+    check(app.updates.release.version == NIGHTLY and settings.value("update/channel") == "nightly",
+          f"nightly: {app.updates.release}")
+    Handler.requests = []
+    app.set_channel("stable")
+    check(app.updates.state == "none" and app.updates.release is None, "the nightly build is still offered")
+    wait("the check after the change", lambda: app.checker is None and Handler.requests)
+    check(paths() == ["/latest"] and app.updates.state == "none", f"stable after nightly: {paths()}")
+    app.set_channel("nightly")
+    wait("the nightly build", lambda: app.updates.state == "available")
+    app.updates.state = "waiting"  # a nightly build that waits for the print goes too
+    app.set_channel("stable")
+    check(app.updates.state == "none" and app.updates.release is None, "a waiting nightly build is still offered")
+    wait("the check after the change", lambda: app.checker is None)
+    app.set_channel("nightly")
+    wait("the nightly build", lambda: app.updates.state == "available")
+    app.checked = "new"  # Check now found it
+    app.set_channel("stable")
+    check(app.checked == "", f"the words still say a new build: {app.checked}")
+    wait("the check after the change", lambda: app.checker is None)
+    app.set_channel("nightly")
+    wait("the nightly build", lambda: app.updates.state == "available")
+    app.updates.state = "downloading"  # a download that has started goes on
+    app.set_channel("stable")
+    check(app.updates.state == "downloading", "the change stopped a download")
+    app.updates.state = "none"
+
+    app.installs = False  # Linux: apt gets a nightly build only with the nightly apt source
+    app.set_channel("nightly")
+    check(checked(app) == ["/latest"], f"a nightly check with no nightly apt source: {paths()}")
+    bambu_cam.NIGHTLY_SOURCE.write_text("deb …\n")
+    check(checked(app) == ["/latest", "/nightly"], f"no nightly check with the nightly apt source: {paths()}")
+    bambu_cam.NIGHTLY_SOURCE.unlink()
+    stop(app)
+
+    settings.setValue("update/channel", "weekly")
+    app = start("1.14.0")
+    check(app.channel == "stable", f"an unknown channel: {app.channel}")
+    stop(app)
+    settings.remove("update/channel")
+    Handler.release, Handler.nightly = release_json(), None
+
+
 def test_live():
     """The real latest release: its version, its installer and the digest in its notes."""
     bambu_cam.RELEASES_URL = "https://api.github.com/repos/98kb/bambu-cam/releases/latest"
@@ -428,8 +594,9 @@ def test_quit():
     check(not left, f"a stopped download leaves files: {left}")
 
 
-TESTS = [test_version, test_rules, test_check, test_download, test_installer_command, test_no_version,
-         test_app, test_quit, test_linux]
+TESTS = [test_version, test_nightly_versions, test_nightly_rules, test_readme_commands, test_rules, test_check, test_nightly_check,
+         test_nightly_download, test_download, test_installer_command, test_no_version, test_app, test_quit, test_linux,
+         test_channel]
 
 
 def main():

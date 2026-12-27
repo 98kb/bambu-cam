@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bambu Cam: release channels game</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app/desktop.css"><link rel="stylesheet" href="app/look.css"><link rel="stylesheet" href="app/camera.css"><link rel="stylesheet" href="app/setup.css"><link rel="stylesheet" href="app/settings.css"><link rel="stylesheet" href="app/around.css"><link rel="stylesheet" href="app/agent.css">
+<link rel="stylesheet" href="channels.css">
+<link rel="stylesheet" href="beta.css">
+<link rel="stylesheet" href="updates.css">
+<style>
+  * { box-sizing: border-box; } html, body { height: 100%; }
+  body { margin: 0; display: grid; grid-template-rows: auto 1fr; background: #fff; color: #1c2124; font: 14px/1.35 system-ui, sans-serif; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; border-bottom: 1px solid #d4d8da; } .bar h1 { font-size: 15px; margin: 0; }
+  .tabs { display: flex; gap: 4px; } .tabs a { padding: 6px 11px; border-radius: 4px; color: inherit; text-decoration: none; box-shadow: inset 0 0 0 1px #b9c0c3; } .tabs a[aria-current] { background: #1c2124; color: #fff; box-shadow: none; }
+  :focus-visible { outline: 2px solid #1a5fd0; outline-offset: 1px; }
+  .src { display: flex; align-items: center; gap: 6px; font-size: 13px; } [hidden] { display: none !important; }
+  main { min-height: 0; position: relative; overflow: hidden; }
+</style>
+</head>
+<body>
+<div class="bar"><h1>Release channels game</h1><nav class="tabs" aria-label="Surfaces"></nav><nav class="tabs systems" aria-label="Computer"></nav><label class="src"><input type="checkbox"> Nightly apt source added</label></div>
+<main></main>
+<script type="module">
+import { show, SURFACES } from "./channels.js";
+import { beta } from "./beta.js";
+import * as updates from "./updates.js";
+// VD1 signed off the beta tag (beta.js, beta.css). VD2 signed off the Updates choice with the Linux commands under it (updates.js, updates.css).
+const label = { ...beta, app: (look) => updates.look(beta.app(look)), readme: (md) => updates.readme(beta.readme(md)) };
+const q = new URLSearchParams(location.search), what = SURFACES.some(([k]) => k === q.get("s")) ? q.get("s") : "app", sys = q.get("sys") === "linux" ? "linux" : "windows";
+document.querySelector(".tabs").innerHTML = SURFACES.map(([k, l]) => `<a href="?s=${k}&sys=${sys}" ${k === what ? 'aria-current="page"' : ""}>${l}</a>`).join("");
+document.querySelector(".systems").innerHTML = [["windows", "Windows"], ["linux", "Linux"]].map(([k, l]) => `<a href="?s=${what}&sys=${k}" ${k === sys ? 'aria-current="page"' : ""}>${l}</a>`).join("");
+document.querySelector(".systems").hidden = what !== "app";
+const main = document.querySelector("main"), src = document.querySelector(".src");
+src.hidden = what !== "app" || sys !== "linux";
+window.desk = await show(main, label, what, { world: { system: sys } });
+if (what === "app") {
+  updates.mount(main, desk);
+  // the user ran the add command (it ends with apt upgrade, so the nightly build is installed), or the remove command (no downgrade)
+  src.querySelector("input").onchange = (e) => { desk.world.source = e.target.checked; if (e.target.checked) desk.world.version = updates.NIGHTLY; desk.app.change(); };
+}
+</script>
+</body>
+</html>

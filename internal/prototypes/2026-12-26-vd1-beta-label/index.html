@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VD1 Beta label: directions</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../2026-12-26-release-channels-game/app/desktop.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/look.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/camera.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/setup.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/settings.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/around.css"><link rel="stylesheet" href="../2026-12-26-release-channels-game/app/agent.css">
+<link rel="stylesheet" href="../2026-12-26-release-channels-game/channels.css">
+<style id="direction-css"></style>
+<style>
+  * { box-sizing: border-box; } html, body { height: 100%; }
+  body { margin: 0; display: grid; grid-template-rows: auto 1fr; background: #fff; color: #1c2124; font: 14px/1.35 system-ui, sans-serif; }
+  .controls { display: grid; gap: 8px; padding: 10px 14px; border-bottom: 1px solid #d4d8da; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; } .row h1 { font-size: 15px; margin: 0 6px 0 0; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; } .tabs a { padding: 6px 11px; border-radius: 4px; color: inherit; text-decoration: none; box-shadow: inset 0 0 0 1px #b9c0c3; } .tabs a:hover { background: #eef1f2; }
+  .tabs a[aria-current] { background: #1c2124; color: #fff; box-shadow: none; } .tabs .wild { font-size: 12px; opacity: .8; }
+  .surfaces a { border-radius: 4px 4px 0 0; }
+  .line { margin: 0; color: #4c565b; max-width: 90ch; }
+  label { display: flex; align-items: center; gap: 6px; } select { font: inherit; padding: 4px; }
+  :focus-visible { outline: 2px solid #1a5fd0; outline-offset: 1px; }
+  .stage { min-height: 0; position: relative; overflow: hidden; } main { height: 100%; }
+  [hidden] { display: none !important; }
+  @media (max-width: 600px) { .controls { padding: 8px 10px; gap: 6px; } .row { gap: 6px 10px; } .row h1 { width: 100%; } .line { font-size: 13px; } .tabs a { padding: 6px 8px; } }
+</style>
+</head>
+<body>
+<div class="controls">
+  <div class="row"><h1>VD1 Beta label</h1><nav class="tabs directions" aria-label="Directions"></nav></div>
+  <p class="line"></p>
+  <div class="row"><nav class="tabs surfaces" aria-label="Surfaces"></nav><label data-for="readme">GitHub <select name="theme"><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
+</div>
+<div class="stage"><main></main></div>
+<script type="module">
+import { show, SURFACES } from "../2026-12-26-release-channels-game/channels.js";
+
+const KEYS = ["a", "b", "c"], q = new URLSearchParams(location.search);
+const key = KEYS.includes(q.get("d")) ? q.get("d") : "a", what = SURFACES.some(([k]) => k === q.get("s")) ? q.get("s") : "app", theme = q.get("t") === "dark" ? "dark" : "light";
+const all = await Promise.all(KEYS.map((k) => import(`./directions/${k}/label.js`)));
+const d = all[KEYS.indexOf(key)];
+const url = (o) => "?" + new URLSearchParams({ d: key, s: what, ...(theme === "dark" ? { t: "dark" } : {}), ...o });
+document.querySelector(".directions").innerHTML = all.map(({ meta: m }) => `<a href="${url({ d: m.key })}" ${m.key === key ? 'aria-current="page"' : ""}>${m.key.toUpperCase()}. ${m.name}${m.wildcard ? ' <span class="wild">(wildcard)</span>' : ""}</a>`).join("");
+document.querySelector(".surfaces").innerHTML = SURFACES.map(([k, l]) => `<a href="${url({ s: k })}" ${k === what ? 'aria-current="page"' : ""}>${l}</a>`).join("");
+document.querySelector(".line").textContent = d.meta.line;
+document.getElementById("direction-css").textContent = d.appCss || "";
+const pick = document.querySelector("[name=theme]"); pick.value = theme; pick.closest("label").hidden = what !== "readme";
+pick.onchange = () => { location.search = url({ t: pick.value }); };
+window.desk = await show(document.querySelector("main"), d.label, what, { theme });
+</script>
+</body>
+</html>

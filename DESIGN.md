@@ -7,6 +7,7 @@ colors:
   on-now: "#1f0e03"
   alert: "#b3170e"
   on-alert: "#ffffff"
+  tape: "#e8dcc0"
   glass: "#0c0f10b3"
   track: "#0c0f10cc"
   outline: "#0c0f10"
@@ -86,7 +87,7 @@ components:
 
 # Design System: Bambu Cam
 
-These rules come from eight sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`, the desktop around the window, `internal/prototypes/2026-12-25-vd5-desktop/signoff.md`, the website, `internal/prototypes/2026-12-25-vd6-website/signoff.md`, the agent connection, `internal/prototypes/2026-12-26-vd1-agent-connection/signoff.md`, and the bulb on the website, `internal/prototypes/2026-12-27-vd1-bulb/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
+These rules come from ten sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`, the desktop around the window, `internal/prototypes/2026-12-25-vd5-desktop/signoff.md`, the website, `internal/prototypes/2026-12-25-vd6-website/signoff.md`, the agent connection, `internal/prototypes/2026-12-26-vd1-agent-connection/signoff.md`, the beta label, `internal/prototypes/2026-12-26-vd1-beta-label/signoff.md`, the updates setting, `internal/prototypes/2026-12-26-vd2-updates-setting/signoff.md`, and the bulb on the website, `internal/prototypes/2026-12-27-vd1-bulb/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
 
 ## Overview
 
@@ -100,10 +101,11 @@ The picture is always the main thing. At rest, the camera window shows one small
 
 ## Colors
 
-Neutral greys, one orange and one red.
+Neutral greys, one orange, one red and the colour of masking tape.
 
 - **Orange (`now`)** means "this is happening now, or do this next": the live light, the progress tip, the print head, the top layer of the app and tray icons, and the main button. Use it for nothing else. There is one main button on a page. The website has its own exceptions, under **Website**.
 - **Red (`alert`)** is only for a possible failure or an error. Always put words with it.
+- **Tape (`tape`)** is the masking tape on the website papers, and the beta tag in the app, on the website and in the README. It is not a state, so it never means "now" or a failure. Put `ink-light` text on it.
 - **Glass, track and outline** lie on the camera picture. They are the same on a light and a dark desktop.
 - **Sheet, ink, soft, well and edge** are for forms and settings. The app uses only the dark set. The light set is for the website.
 - Put dark text (`on-now`) on orange, never white: white does not have enough contrast.
@@ -131,7 +133,7 @@ B612 is a typeface made for cockpit screens. It stays clear at small sizes. Use 
 - In the camera window, a form is 480 px wide. Labels are on the left of the fields, and the buttons are at the bottom, with the main button at the far right.
 - The settings are 480 by 348 px, in the place of the camera window. On the left are the small camera picture, the list of pages, **Printer settings…** and **Quit Bambu Cam**. On the right is one page. This page is small, so its fields are 28 px high.
 - The pages are **Window**, **Timelapse**, **Alerts**, **Agent** and **Bambu Cam**, in this order.
-- An update has a page in the settings, under **Bambu Cam**. The questions, the download, a failure and the Linux command are all there. Do not open another window or a message box.
+- An update has a page in the settings, under **Bambu Cam**. The questions, the download, a failure and the Linux command are all there. Do not open another window or a message box. One exception: the command that adds or removes the nightly apt source is under the **Updates** choice, on the **Bambu Cam** page.
 - The camera window has no right-click menu. A right-click, the Menu key or Shift+F10 opens the settings.
 - The pages are small. Leave 10 px between fields, 14 px between groups, and 16 px at the sides of a page (14 px at the right of the settings). Parts of one group are 5 or 6 px apart.
 - Do not divide a sheet with lines or boxes.
@@ -169,6 +171,14 @@ It shows only while an agent session keeps the agent connection open. It does no
 - When the window has no picture, the state tag is not there, so the sign has its own small tag at top left.
 - It does not move, and it has no colour. Its name and tooltip are "An agent is connected", and "It can see the camera pictures" is added while pictures are on.
 
+### Beta tag
+It says that Bambu Cam is beta software. It is a label only: the app works the same with it.
+
+- The word "Beta" on a piece of tape (`tape`), with `ink-light` text, B612 regular 12 px, 6 px at the sides and 2 px corners. It follows the name, and it is quieter than the name: smaller, not bold and low in colour.
+- **App:** at the right of the title of the **Bambu Cam** page, 8 px after it, 18 px high and centred on the title. It lies flat. It is not in the camera window, the tray or a notification.
+- **Website:** in the header, in the link with the name, after "Bambu Cam". It is 20 px high and turned by −1 degree, as the papers are. When the chamber light is off, the tape is `#6f6a5c` and the text is `#eef1f2`.
+- **README:** a 40 by 20 px badge, `.github/readme/beta.svg`, at the start of the line that says what the app is. Its alternative text is "Beta". GitHub cannot load B612 into an image, so its letters are Verdana.
+
 ### Live light
 An orange square with a 1 px `outline` line around it when the picture is live. A white outline when there is no connection.
 
@@ -190,6 +200,7 @@ A filled part means that it is on, as in the icons. Settings never use orange fo
 - **Check box:** 16 px square with 2 px corners and an `edge` line. When it is on, it is filled with `ink` and has a tick in the colour of the sheet. When it is not available, its label is `soft` text and its edge is a `soft` line.
 - **Choice row:** two to four short choices in one row, 28 px high. The chosen one is filled with `ink`.
 - **Page list:** the open page is filled with `ink`.
+- **Command:** a command for a terminal that a setting needs. It is in the place of the line below the setting: one line that says why, then a 28 px read-only field in B612 Mono 12 px, and an outlined **Copy** of the same height. After a click, **Copy** says **Copied**. The command goes away when it is no longer necessary.
 - Each change works at once. Only a setup that must download or test something has a main button.
 - One line in `soft` text below a setting says what it does. The present state is in `ink`.
 
@@ -261,6 +272,9 @@ One name for each thing, in the window, menus, notifications and website.
 | camera window | widget |
 | Agent connection, Camera pictures (the settings) | |
 | Agent connected, 2 agents connected | Agent reading |
+| Beta (the tag), and "Bambu Cam 1.15.0 beta" (a release title) | BETA, Preview |
+| Updates, Stable, Nightly (the setting) | |
+| nightly apt source | |
 
 Write plain, short sentences. A button names its action. On the website, each title below the page title says what the app does, without a slogan. An error says what went wrong, and what to do next.
 
