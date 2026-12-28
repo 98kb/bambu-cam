@@ -70,7 +70,6 @@ find "$OPT/python" -type f \( -name '*.so' -o -name '*.so.*' \) -exec strip --st
 
 install -m 0644 bambu_cam.py bambu_ca.pem "$OPT/"
 install -D -m 0644 -t "$OPT/fonts" fonts/*  # with their licence
-install -D -m 0644 -t "$OPT/skills/design-to-print" skills/design-to-print/*  # the agent skill, for users to link
 printf '%s\n' "$VERSION" > "$OPT/version"  # the app reads it to check for updates
 cat > "$PKG/usr/bin/bambu-cam" <<'SH'
 #!/bin/sh
