@@ -1,6 +1,6 @@
 ---
 name: design-to-print
-description: Get a 3D model file ready to print on a Bambu Lab printer, then watch the print through Bambu Cam. Use when the user gives a model file (STL, 3MF, STEP, OBJ) and asks to print it, slice it, or get it ready for their printer.
+description: Get a 3D model file ready to print on a Bambu Lab printer, then watch the print through Bambu Cam. Use when the user gives a model file (STL, 3MF, OBJ) and asks to print it, slice it, or get it ready for their printer.
 ---
 
 # Design to print
@@ -22,7 +22,7 @@ You prepare a model file for the user's Bambu Lab printer, and then you watch th
 
 ## 1. Prepare the print
 
-1. Get the path of the model file from the user. Bambu Studio reads STL, 3MF, STEP and OBJ files. You do not design or change the model.
+1. Get the path of the model file from the user. The helper slices STL, 3MF and OBJ files. It cannot slice a STEP file (`.step`, `.stp`): ask the user to export it as STL or 3MF, and go on with the exported file. You do not design or change the model.
 2. Read `print_status`. Keep `printer` (for example `A1`) when it is there.
 3. Run `slicer.py profiles --printer <printer>`. With no printer, run it with no `--printer`.
 4. Show the suggested set to the user, one line each, and then the reason that the helper gave:

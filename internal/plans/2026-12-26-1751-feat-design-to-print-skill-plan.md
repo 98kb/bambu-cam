@@ -189,11 +189,13 @@ Results on 2026-12-27, Linux, Bambu Cam 1.15.0 (deb), Bambu Studio 2.9.2.65 (fla
 
 - Proof 3, profiles: **pass.** The model was a 20 mm cube STL in the home folder. The profiles were the owner's user process "Pill Pod - 0.12mm @BBL A1 PETG Basic" (it inherits "0.20mm Standard @BBL A1" and sets the layer height to 0.12), the user filament "Pill Pod - Bambu PETG Basic @BBL A1", the system printer "Bambu Lab A1 0.4 nozzle" and the Textured PEI Plate. `slice` gave `Proof cube 1227-1815.3mf` with no `problem` in 2 s. In the sliced file, `layer_height` is 0.12, `wall_loops` is 4, the profile names are the chosen ones, the plate is Textured PEI Plate, and the G-code has 166 layers.
 - AE1, model too big: **pass.** A 400 mm cube with the system A1 set gave the `problem` "The model is too big for the plate. Make it smaller in Bambu Studio, or choose a printer with a bigger plate." No sliced file was made.
+- R1, formats (2026-12-28): **pass** for STL, OBJ and 3MF. A generated 20 mm cube with the system A1 set sliced from each format, with 100 layers and a height of 20 mm. A STEP file does not slice: the CLI answers "Unknown file format. Input file must have .stl, .obj, .amf(.xml), .gltf, .glb, .fbx extension." The CLI on Windows is not tested.
 - R5, painting: **pass.** The models were 3MF projects of a 20 mm cube that Bambu Studio wrote, with the paint attributes added to the triangles in the file, not with the brushes in the window. The profiles were the system A1 set. With `paint_supports` on two triangles and `paint_seam` on one, the sliced file has the same three attributes. With `paint_color` for filament 2 on two triangles of a two-filament project, the sliced file has the same two attributes and both filaments, and the G-code changes to filament 2 49 times. The helper passes one filament, and the project kept its two. A 3MF that a person painted in Bambu Studio is not tested.
 - Proofs 1 and 2, and AE2 to AE7: not run. They need a real printer, or the owner in the Bambu Studio window.
 
 **Changes after the release of 1.15.0** (2026-12-27, by owner direction)
 
+- R1: the skill offers STL, 3MF and OBJ, and asks the user to export a STEP file as STL or 3MF. In 1.15.0 it also offered STEP, which the Bambu Studio CLI cannot read.
 - R2: the skill shows the suggested set and the number of choices, not each matching profile. A list of all profiles can be long, and the user can still see each choice.
 - R18: the skill checks that "The print is not watched" is from its own print (KTD8).
 - R16: the watch also ends when `print_status` shows the job as Finished or Failed, so that it stops when the end alert is lost (KTD9).
