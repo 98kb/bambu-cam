@@ -12,12 +12,13 @@ You prepare a model file for the user's Bambu Lab printer, and then you watch th
 - Do no printer action. Do not start, pause or stop a print, and do not switch the chamber light. The Bambu Cam tools only read, and you do not look for another way.
 - Do not control the Bambu Studio window, with clicks or keys or any other means. The user does each step in it.
 - When something goes wrong with the print, only tell the user. The user decides each pause or stop.
+- Show a picture only when it comes with an alert. Do not call `camera_picture`: each picture goes to the user's AI provider.
 - Use the names that Bambu Cam uses: Printing, Preparing, Paused, Finished, Failed, Idle, No connection, Possible spaghetti, Possible detached part, The print is not watched, Camera pictures, Agent connection.
 - Write short, plain sentences.
 
 ## Tools
 
-- The Bambu Cam tools: `print_status`, `print_alerts`, `timelapses` and `camera_picture`. If they are not there, tell the user to add Bambu Cam to the agent and to turn on Settings → Agent → Agent connection in Bambu Cam.
+- The Bambu Cam tools: `print_status`, `print_alerts` and `timelapses`. If they are not there, tell the user to add Bambu Cam to the agent and to turn on Settings → Agent → Agent connection in Bambu Cam.
 - The helper `slicer.py` in the folder of this skill. Run it with Python 3: `python3` on Linux, `py` or `python` on Windows. It writes one JSON object. When the object has `problem`, tell the user that sentence as it is, and stop that step. If no Python 3 runs on Windows, tell the user to install Python 3 from python.org.
 
 ## 1. Prepare the print
