@@ -9,7 +9,7 @@ Config: ~/.config/bambu-cam/config.toml, on Windows %APPDATA%\\bambu-cam\\config
 (written by the first start)
     ip = "192.168.1.50"
     access_code = "12345678"
-    model = "auto"   # auto | x1 (RTSP :322) | p1 (JPEG :6000, also A1)
+    model = "auto"   # auto | x1 (RTSP :322) | p1 (JPEG :6000) | a1 (JPEG :6000)
     cert_sha256 = "…" # printer TLS certificate, pinned at the first connection
 
 Controls: drag or the arrow keys = move, wheel or + and - = resize, double-click = large or back,
@@ -278,6 +278,9 @@ def x1_frames(connect, code, stop, on_close):
         remove_playlist()
 
 
+CAMERAS = {"x1": x1_frames, "p1": p1_frames, "a1": p1_frames}  # the `model` setting: its camera stream
+
+
 class Stream(QThread):
     frame = Signal(QImage, object)  # the picture, and its JPEG bytes
     trying = Signal()
@@ -310,9 +313,9 @@ class Stream(QThread):
         while not self._stop:
             try:
                 self.trying.emit()
-                if model == "auto":
+                if model not in CAMERAS:  # "auto"
                     model = "x1" if port_open(ip, 322) else "p1"
-                source = x1_frames if model == "x1" else p1_frames
+                source = CAMERAS[model]
                 connect = lambda port: printer_tls(ip, port, trust, self._set_closer)
                 for jpg in source(connect, code, lambda: self._stop, self._set_closer):
                     if time.monotonic() - last < self.min_gap:
@@ -4728,6 +4731,9 @@ def save_config(cfg):
                                   for k in ("ip", "access_code", "model", "cert_sha256") if k in cfg))
 
 
+A1_SERIES = ("A1", "A1 mini")  # saved as model "a1"
+
+
 def model_name(serial):
     return MODELS.get((serial or "")[:3], "Bambu Lab printer")
 
@@ -4849,13 +4855,16 @@ class Probe(QThread):
         if not model:
             self.done.emit("answer", "", QImage(), "")
             return
-        source = x1_frames if model == "x1" else p1_frames
-        trust = pin_trust(self.pin, persist=False)
+        source = CAMERAS[model]
+        pin, seen = pin_trust(self.pin, persist=False), []
+        trust = lambda der: (seen.append(der), pin(der))
         connect = lambda port: printer_tls(self.ip, port, trust, self._set_closer)
         try:
             for jpg in source(connect, self.code, lambda: self._stop, self._set_closer):
                 img = decode(jpg)
                 if not img.isNull():
+                    if model == "p1" and model_name(subject_cn(seen[-1])) in A1_SERIES:
+                        model = "a1"
                     self.done.emit("", "", img, model)
                     return
         except CertificateChanged as e:

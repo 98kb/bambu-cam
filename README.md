@@ -225,7 +225,7 @@ The app writes `~/.config/bambu-cam/config.toml`
 ```toml
 ip = "192.168.1.50"
 access_code = "12345678"
-model = "auto"   # auto | x1 | p1  (p1 also covers the A1 series)
+model = "auto"   # auto | x1 | p1 | a1
 cert_sha256 = "…"  # the printer's TLS certificate, pinned at the first connection
 ```
 

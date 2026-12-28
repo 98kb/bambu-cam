@@ -233,11 +233,33 @@ def test_broken_from_camera():
     stop(app)
 
 
+def test_a1_model():
+    """The a1 setting opens the camera stream of the A1 series, and the setup saves it for an A1."""
+    stream = bambu_cam.Stream({"ip": P1S["ip"], "access_code": CODE, "model": "a1"})
+    frames = []
+    stream.frame.connect(lambda img, jpg: frames.append(jpg))
+    stream.start()
+    wait("a picture from the a1 setting", lambda: frames)
+    stream.stop()
+    stream.wait()
+
+    subject_cn = bambu_cam.subject_cn
+    bambu_cam.subject_cn = lambda der: A1["serial"]  # the simulated printer has the certificate of a P1S
+    try:
+        app, setup = start({"ip": P1S["ip"], "access_code": CODE, "model": "p1"})
+        setup.go.click()
+        wait("the camera window", lambda: app.widget.page is None)
+        check(bambu_cam.load_config()["model"] == "a1", f"the setup saved {bambu_cam.load_config()['model']}")
+        stop(app)
+    finally:
+        bambu_cam.subject_cn = subject_cn
+
+
 def main():
     bambu_cam.QSystemTrayIcon.isSystemTrayAvailable = staticmethod(lambda: True)
     try:
         printer = None
-        for test in (test_slicer_codes, test_first_start, test_codes, test_show_code, test_errors, test_certificate, test_broken_from_camera):
+        for test in (test_slicer_codes, test_first_start, test_codes, test_show_code, test_errors, test_certificate, test_broken_from_camera, test_a1_model):
             printer = test(printer) if test is test_certificate else test() or printer
             print("OK:", test.__name__.removeprefix("test_").replace("_", " "), flush=True)
     finally:
