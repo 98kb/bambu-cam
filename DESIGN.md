@@ -87,7 +87,7 @@ components:
 
 # Design System: Bambu Cam
 
-These rules come from ten sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`, the desktop around the window, `internal/prototypes/2026-12-25-vd5-desktop/signoff.md`, the website, `internal/prototypes/2026-12-25-vd6-website/signoff.md`, the agent connection, `internal/prototypes/2026-12-26-vd1-agent-connection/signoff.md`, the beta label, `internal/prototypes/2026-12-26-vd1-beta-label/signoff.md`, the updates setting, `internal/prototypes/2026-12-26-vd2-updates-setting/signoff.md`, and the bulb on the website, `internal/prototypes/2026-12-27-vd1-bulb/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
+These rules come from nine sign-offs: the look, `internal/prototypes/2026-12-25-vd1-look/signoff.md`, the camera window, `internal/prototypes/2026-12-25-vd2-camera-window/signoff.md`, the first run, `internal/prototypes/2026-12-25-vd3-first-run/signoff.md`, the settings, `internal/prototypes/2026-12-25-vd4-menu-settings/signoff.md`, the desktop around the window, `internal/prototypes/2026-12-25-vd5-desktop/signoff.md`, the website, `internal/prototypes/2026-12-25-vd6-website/signoff.md`, the beta label, `internal/prototypes/2026-12-26-vd1-beta-label/signoff.md`, the updates setting, `internal/prototypes/2026-12-26-vd2-updates-setting/signoff.md`, and the bulb on the website, `internal/prototypes/2026-12-27-vd1-bulb/signoff.md`. The shared prototype, `internal/prototypes/2026-12-25-design-system-overhaul/`, shows them in use. Where the two differ, this file is right.
 
 ## Overview
 
@@ -132,7 +132,7 @@ B612 is a typeface made for cockpit screens. It stays clear at small sizes. Use 
 - In the camera window, each fact has a fixed corner. Top left: the state and the job. Top right: the buttons. Bottom left: the percent and the time left. Bottom right: the temperatures.
 - In the camera window, a form is 480 px wide. Labels are on the left of the fields, and the buttons are at the bottom, with the main button at the far right.
 - The settings are 480 by 348 px, in the place of the camera window. On the left are the small camera picture, the list of pages, **Printer settings…** and **Quit Bambu Cam**. On the right is one page. This page is small, so its fields are 28 px high.
-- The pages are **Window**, **Timelapse**, **Alerts**, **Agent** and **Bambu Cam**, in this order.
+- The pages are **Window**, **Timelapse**, **Alerts** and **Bambu Cam**, in this order.
 - An update has a page in the settings, under **Bambu Cam**. The questions, the download, a failure and the Linux command are all there. Do not open another window or a message box. One exception: the command that adds or removes the nightly apt source is under the **Updates** choice, on the **Bambu Cam** page.
 - The camera window has no right-click menu. A right-click, the Menu key or Shift+F10 opens the settings.
 - The pages are small. Leave 10 px between fields, 14 px between groups, and 16 px at the sides of a page (14 px at the right of the settings). Parts of one group are 5 or 6 px apart.
@@ -164,13 +164,6 @@ It lies on the lower edge of the picture: white for the finished part, `track` f
 ### Print head
 A small orange print head with a round fan and a pointed nozzle, 22 by 24 px, with a dark outline. It stands on the progress tip at rest and goes away on hover. It is the one playful detail, so do not add faces, movement or other characters. It is grey when the print is paused. It is not on the picture when the print failed, or when there is no print or no connection.
 
-### Agent sign
-It shows only while an agent session keeps the agent connection open. It does not say that the agent reads now.
-
-- A `>_` prompt icon, 13 px, at the end of the state tag, at rest and on hover. While **Camera pictures** is on, an eye icon follows it.
-- When the window has no picture, the state tag is not there, so the sign has its own small tag at top left.
-- It does not move, and it has no colour. Its name and tooltip are "An agent is connected", and "It can see the camera pictures" is added while pictures are on.
-
 ### Beta tag
 It says that Bambu Cam is beta software. It is a label only: the app works the same with it.
 
@@ -197,7 +190,7 @@ Solid red, 30 px high, with a white button in it. It is always visible until the
 ### Settings
 A filled part means that it is on, as in the icons. Settings never use orange for this.
 
-- **Check box:** 16 px square with 2 px corners and an `edge` line. When it is on, it is filled with `ink` and has a tick in the colour of the sheet. When it is not available, its label is `soft` text and its edge is a `soft` line.
+- **Check box:** 16 px square with 2 px corners and an `edge` line. When it is on, it is filled with `ink` and has a tick in the colour of the sheet.
 - **Choice row:** two to four short choices in one row, 28 px high. The chosen one is filled with `ink`.
 - **Page list:** the open page is filled with `ink`.
 - **Command:** a command for a terminal that a setting needs. It is in the place of the line below the setting: one line that says why, then a 28 px read-only field in B612 Mono 12 px, and an outlined **Copy** of the same height. After a click, **Copy** says **Copied**. The command goes away when it is no longer necessary.
@@ -219,8 +212,6 @@ The same camera with three layers and no tile. The layers show the state, so do 
 | Timelapse | The top layer is orange | Bambu Cam · Timelapse is running |
 | No connection | All outlines | Bambu Cam · No connection |
 | The window is hidden, and nothing needs the camera | Only the lens is an outline | Bambu Cam · Hidden, camera not in use |
-
-While an agent is connected, the drawing does not change. The tooltip adds "· Agent connected": "Bambu Cam · Live · Agent connected".
 
 Draw it on whole pixels for each size. On a light bar, orange is only 2.3:1, so the orange layer has a 1 px `outline` edge there.
 
@@ -270,8 +261,6 @@ One name for each thing, in the window, menus, notifications and website.
 | The print is not watched (checks do not work) | |
 | Chamber light | Lamp |
 | camera window | widget |
-| Agent connection, Camera pictures (the settings) | |
-| Agent connected, 2 agents connected | Agent reading |
 | Beta (the tag), and "Bambu Cam 1.15.0 beta" (a release title) | BETA, Preview |
 | Updates, Stable, Nightly (the setting) | |
 | nightly apt source | |

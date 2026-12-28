@@ -47,7 +47,6 @@ cp "$FFMPEG/LICENSE.txt" "$APP/licenses/LGPL-3.0.txt"
 cp "$FFMPEG"/bin/{ffmpeg.exe,*.dll} "$APP/"
 cp LICENSE "$APP/licenses/bambu-cam-LICENSE.txt"
 cp packaging/windows/{THIRD-PARTY,GPL-3.0}.txt "$APP/licenses/"
-mkdir -p "$APP/skills" && cp -r skills/design-to-print "$APP/skills/"  # the agent skill, for users to link
 "$APP/ffmpeg.exe" -hide_banner -loglevel error -version >/dev/null  # all its DLLs load
 
 # Installer. ISCC reads paths relative to the .iss file, so pass absolute Windows paths.
