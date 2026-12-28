@@ -21,9 +21,9 @@ OUT.mkdir(parents=True, exist_ok=True)
 # the headings of the old page and of the new one
 PLACES = {"2-details": "Point at it to see|See how far", "3-light": "Switch the chamber light",
           "4-timelapse": "Get a timelapse|A timelapse of each", "5-alerts": "It tells you when", "6-install": "Install it",
-          "8-network": "It stays on your own|You need no cloud"}
+          "8-network": "It stays on your own|You need no cloud", "9-printers": "Supported printers"}
 CENTRE = """heading => {
-  const part = heading.closest("section"), r = part.getBoundingClientRect();
+  const part = heading.closest(".step, section"), r = part.getBoundingClientRect();
   scrollTo({top: r.top + scrollY - Math.max(0, (innerHeight - r.height) / 2), behavior: "instant"});
 }"""
 
@@ -50,7 +50,7 @@ with sync_playwright() as p:
         still("1-first-screen-light-off")
         page.evaluate('document.body.dataset.lamp = "on"')
         for place, words in PLACES.items():
-            heading = page.locator("h2").filter(has_text=re.compile(words))
+            heading = page.locator("h2, h3").filter(has_text=re.compile(words))
             if heading.count():
                 heading.first.evaluate(CENTRE)
                 still(place)
