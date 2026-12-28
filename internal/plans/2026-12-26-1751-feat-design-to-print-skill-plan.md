@@ -199,6 +199,7 @@ Results on 2026-12-27, Linux, Bambu Cam 1.15.0 (deb), Bambu Studio 2.9.2.65 (fla
 - R16: the watch also ends when `print_status` shows the job as Finished or Failed, so that it stops when the end alert is lost (KTD9).
 - R2, R3: a system printer preset matches only the profiles that name it. In 1.15.0 a printer with a 0.2, 0.6 or 0.8 nozzle also got profiles of the 0.4 nozzle (KTD3).
 - R13: a print with the name of the job before the handoff is also a new print, so the skill asks about it.
+- R19: the skill says that it shows a picture only with an alert, and that it does not call `camera_picture`. In 1.15.0 it listed that tool with no limit.
 
 ### Sources / Research
 
